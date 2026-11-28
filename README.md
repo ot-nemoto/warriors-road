@@ -21,9 +21,8 @@ GitHub プロフィールに Pin した Gist の中身を、GitHub Actions の�
 - Gist の更新には `gist` スコープの Classic PAT（Secret `GIST_PAT`）を使う。Gist の ID は `.state/` のファイル（RPG は `board.json`）に記録する
 - Pinned カードには Gist の**名前順で先頭のファイル**の、先頭 5 行（見出し + 4 行）ほどしか出ず、1 行 55 桁前後で切れる。
   各ネタはこの範囲に収まるように出力する（Gist のファイルは 1 つだけにする。1 行は `common.LINE_MAX` = 49 桁まで）
-- 記録用のデータは `.state/` に置き、workflow の最後に github-actions[bot] 名義で master に直接コミットする（PR は通さない）。
-  Variable `R2_STATE_BRANCHES` に入れたゲームは、コミットせずに Cloudflare R2 に保存する（[docs/SETUP.md](docs/SETUP.md) の「5. ゲームの状態を R2 に置く」）
-- `.state/last-run` は keepalive 用。毎日コミットし、60 日無活動による scheduled workflow の停止を防ぐ
+- 記録用のデータ（`.state/`）は Cloudflare R2 に置き、リポジトリにはコミットしない。workflow は R2 から取得して進め、R2 に保存する（[docs/SETUP.md](docs/SETUP.md) の「5. ゲームの状態を R2 に置く」）
+- 毎日のコミットがないので、60 日無活動による scheduled workflow の停止は、開発のコミットで防いでいる（止まらない仕組みは、開発が落ち着いたら決める）
 - 標準ライブラリのみで動く（Python 3.12）。GitHub API・Gist の更新・表示幅の計算は `scripts/common.py` にまとめている
 
 ## テスト・リンター・フォーマッター
@@ -45,8 +44,7 @@ ruff format .                          # フォーマッター（インデント
 1. `scripts/` にスクリプトを、`tests/` にテストを追加する（Gist の更新は `common.update_gist` を使い回せる）
 2. ネタごとに `.github/workflows/` に workflow を作る（`master-adventure.yml` を参考にする）
    - 最初に Test ステップ（`python -m unittest discover -s tests`）を置く
-   - `.state/` に書くなら `permissions: contents: write` とコミットのステップを用意する。
-     keepalive（`.state/last-run`）はどれか 1 つの毎日の workflow で更新すれば足りる（今は `master-adventure.yml`）
+   - 状態を残すなら、`update-game-state.yml` のように R2 から取得して R2 に保存する（`.github/actions/r2-state`）
 3. public Gist を作り（ファイルは 1 つ）、ID を管理するしくみ（`.state/` のファイルなど）を用意して Pin する
 4. ドキュメントを更新する: この README の「ネタ一覧」とネタごとの節、docs/SETUP.md（Gist・Variable）、
    docs/DATA_FLOW.md（図・ファイルの表）、`.state/` に書く場合は docs/STATE_FORMAT.md（データ形式）
@@ -63,7 +61,7 @@ MAP の上でもののふたちが毎日それぞれ動き、町の口入れ屋�
   本文にはもののふごとの短い欄もある。最初の毎日の実行で自動的に作られる
 - **サイト「もののふ道中」**（GitHub Pages。https://ot-nemoto.github.io/warriors-road/ ）: 最初のページは絵図（拡大・移動ができ、町や霊場の印にマウスを乗せると説明が出る。もののふの居場所はもののふのページで見る。道の上の数字は移動にかかる行動回数）。ほかに
   番付と今日の出来事、もののふの一覧、町の情報（全部の町を地方ごとのタブで切り替える。説明・口入れ屋の規模（📜 1 枚につき依頼枠 1 つ）・店・珍しい武具・道。開放していない町は説明と口入れ屋の規模だけ）、町ごとの口入れ屋の高札（地方ごとのタブ。珍しさで絞り込める）、開放した地域で手に入る武具の一覧（装備の種類ごとのタブ。珍しさで絞り込める）、開放した道に出る物の怪と主の一覧（地方ごとのタブ。その地方の街道と地形の割合の円グラフ、物の怪は Lv の順で、Lv・生息地・性質・属性・強さ。生息地で絞り込める。大物と主はそれぞれの名で絞り込める）、手引き（能力・もののふの特性・物の怪の性質・属性と相性・武具の強さ・戦いの決まりの説明）、もののふごとの詳細（ステータス・装備・持ち物・依頼・直近 30 日の冒険の記録・歴代のシーズンの記録）。
-  `scripts/website.py` が `.state/` と `world/` から書き出し、`pages.yml` が毎日の実行・もののふの登録・引退のあとと、master への push のあとに公開する（書き出したファイルはコミットしない）
+  `scripts/website.py` が状態（R2 から取得した `.state/`）と `world/` から書き出し、`pages.yml` が毎日の実行・もののふの登録・引退のあとと、master への push のあとに公開する（書き出したファイルはコミットしない）
 
 番付のカード:
 
@@ -103,12 +101,12 @@ HP ██████████ 117/123  攻33 防16  1587文
 
 | workflow | 入力 | すること |
 |---|---|---|
-| *New game (add a hero)* | もののふの名前 | もののふ管理シート `.state/heroes.json` に登録し、状態を作る（Gist は作らない。詳細はサイトのもののふのページ）。冒険は次回の毎日の実行から進む |
+| *New game (add a hero)* | もののふの名前 | もののふ管理シート（状態の `heroes.json`）に登録し、状態を作る（Gist は作らない。詳細はサイトのもののふのページ）。冒険は次回の毎日の実行から進む |
 | *Retire hero* | もののふの ID（`h1` など）または名前 | もののふを引退させる（毎日の更新の対象から外れ、番付にも出なくなる。状態は残り、サイトの詳細のページも残る。枠が 1 つ空く） |
 
-- 手動実行は 1 件ずつ、終わってから次を実行する（`.state/` への書き込みを直列にするため、待機中に別の実行が起動すると先の待機分が取り消される）
+- 手動実行は 1 件ずつ、終わってから次を実行する（状態の書き込みを直列にするため、待機中に別の実行が起動すると先の待機分が取り消される）
 - 現役のもののふは最大 30 人（`MAX_HEROES`）。引退したもののふは数えない。同じ名前の現役のもののふは作れない。名前は表示幅 32（全角 16 文字・半角 32 文字）まで
-- もののふ管理シート `.state/heroes.json` に、もののふの ID・名前・作成日・現役かどうかが入る
+- もののふ管理シート（状態の `heroes.json`）に、もののふの ID・名前・作成日・現役かどうかが入る
 
 ### 進み方
 
@@ -186,13 +184,13 @@ HP ██████████ 117/123  攻33 防16  1587文
 | `scripts/rpg.py` | もののふを登録・引退させ、現役のもののふを 1 日分ずつ進めて、状態と番付の Gist（`hero-ranking.txt`）を更新する（詳細と絵図はサイト） |
 | `scripts/view.py` | もののふの見た目（カードやページに出す文章・番付の並べ方）。状態を読むだけで、ファイルも API も触らない。`rpg.py` と `website.py` の両方から使う |
 | `scripts/store.py` | もののふ管理シート・もののふの状態・口入れ屋の高札（`.state/`）の読み書き。`rpg.py` と `website.py` の両方から使う |
-| `.state/heroes.json` | もののふ管理シート（もののふの一覧） |
-| `.state/board.json` | 番付の Gist の ID と URL |
-| `.state/guild.json` | 町ごとの口入れ屋の高札（日をまたいで残る。受付中・受注中・達成・失敗） |
-| `.state/heroes/<id>.json` | もののふごとの状態・持ち物・日誌・シーズンの記録（形式は [docs/STATE_FORMAT.md](docs/STATE_FORMAT.md)） |
-| `.github/workflows/master-adventure.yml` | 毎日 JST 7:17 に rpg.py を動かし（番付の Gist を更新）、`.state/` と `heroes/` をコミットする |
+| `.state/heroes.json`（R2） | もののふ管理シート（もののふの一覧） |
+| `.state/board.json`（R2） | 番付の Gist の ID と URL |
+| `.state/guild.json`（R2） | 町ごとの口入れ屋の高札（日をまたいで残る。受付中・受注中・達成・失敗） |
+| `.state/heroes/<id>.json`（R2） | もののふごとの状態・持ち物・日誌・シーズンの記録（形式は [docs/STATE_FORMAT.md](docs/STATE_FORMAT.md)） |
+| `.github/workflows/master-adventure.yml` | 毎日 JST 7:17 に rpg.py を動かし（番付の Gist を更新）、本番の状態を R2 に保存する |
 | `.github/workflows/new-game.yml` / `retire-hero.yml` | もののふの追加・引退（手動実行） |
-| `.github/workflows/update-game-state.yml` | 毎日の実行・追加・引退の本体（状態を読み、rpg.py で進め、コミットか R2 に保存する） |
+| `.github/workflows/update-game-state.yml` | 毎日の実行・追加・引退の本体（R2 から状態を取得し、rpg.py で進め、R2 に保存する） |
 | `.github/actions/r2-state` | ゲームの状態を Cloudflare R2 から取得する・R2 に保存する |
 | `.github/workflows/pages.yml` | CI（Ruff のリンター・フォーマット、テスト）と、サイトの公開。PR では CI だけ、master への push と毎日の実行・もののふの登録・引退のあとは CI が通ったら（CI と公開は同じコミットで行う） website.py でサイトを書き出して GitHub Pages に公開する。公開（deploy-pages）が一時的に失敗したら、30 秒待って 1 回だけやり直す（Settings → Pages の Source は「GitHub Actions」） |
 
