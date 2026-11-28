@@ -81,7 +81,9 @@ def check_candidate(base: str, candidate: str) -> None:
 
 def main() -> None:
   ap = argparse.ArgumentParser(description=__doc__)
-  ap.add_argument("--check", nargs=2, metavar=("BASE", "CANDIDATE"), help="マージ結果に .state/ がないことと VERSION を検査する")
+  ap.add_argument(
+    "--check", nargs=2, metavar=("BASE", "CANDIDATE"), help="マージ結果に .state/ がないことと VERSION を検査する"
+  )
   args = ap.parse_args()
   if args.check:
     check_candidate(*args.check)
