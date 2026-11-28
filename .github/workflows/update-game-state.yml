@@ -102,6 +102,18 @@ jobs:
           mkdir .state
           tar -xzf "$RUNNER_TEMP/state-input/state.tar.gz" -C .state
 
+      # コミットで保存するゲームなのに状態がなければ止める（R2 に置いたゲームが R2_STATE_BRANCHES から外れたとき、
+      # 空のゲームとして進めてしまわないように。#301）。最初から始めるゲームは、先に .state/heroes.json（[]）をコミットしておく
+      - name: Check the state in the branch
+        if: needs.load-state.outputs.r2 != 'true'
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          if [ ! -f .state/heroes.json ]; then
+            echo "::error::$BRANCH に .state/heroes.json がありません。状態を R2 に置いているゲームなら、Variable R2_STATE_BRANCHES に $BRANCH が入っているか確かめてください"
+            exit 1
+          fi
+
       # 保存するときに、取得してから別の実行が更新していないことを確かめるための目印
       # （R2 は最新の ETag、コミットは .state/ の tree）
       - id: source
@@ -112,19 +124,7 @@ jobs:
           if [ "$R2" = true ]; then
             echo "tree=$ETAG" >> "$GITHUB_OUTPUT"
           else
-            echo "tree=$(git rev-parse --verify -q HEAD:.state || printf absent)" >> "$GITHUB_OUTPUT"
-          fi
-
-      # コミットで保存するゲームなのに状態がなければ止める（R2 に置いたゲームが R2_STATE_BRANCHES から外れたとき、
-      # 空のゲームとして進めてしまわないように。#301）
-      - name: Check the state in the branch
-        if: needs.load-state.outputs.r2 != 'true'
-        env:
-          BRANCH: ${{ inputs.branch }}
-        run: |
-          if [ ! -f .state/heroes.json ]; then
-            echo "::error::$BRANCH に .state/heroes.json がありません。状態を R2 に置いているゲームなら、Variable R2_STATE_BRANCHES に $BRANCH が入っているか確かめてください"
-            exit 1
+            echo "tree=$(git rev-parse --verify HEAD:.state)" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/setup-python@v6
@@ -244,7 +244,7 @@ jobs:
           for attempt in 1 2; do
             git fetch --no-tags --depth=1 origin "refs/heads/$BRANCH"
             git reset --hard FETCH_HEAD
-            current=$(git rev-parse --verify -q HEAD:.state || printf absent)
+            current=$(git rev-parse --verify -q HEAD:.state || true)
             if [ "$current" != "$SOURCE" ]; then
               echo "セーブが別の実行で更新されています。最新の状態で再実行してください。"
               exit 1
