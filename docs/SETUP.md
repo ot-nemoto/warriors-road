@@ -34,8 +34,12 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
 - 機能の作業ブランチは `develop` から切り、PR の送り先も `develop` にする。ゲームを手動で進める・もののふを登録する・引退させるときは、Actions の **Use workflow from** で `master`、登録・引退は入力の **変更するゲーム** で対象を選ぶ。手動で進めるときは本番の *Advance hero adventure (text RPG)* と開発の *Advance development game* を使い分ける。
 - 開発用は本番と同じく JST 7:17 に 1 日 1 回起動する。実行されなかった日は、次の実行で最大 7 日分さかのぼって進める（#299）。
 - 番付 Gist は本番のみ。開発側は `python scripts/rpg.py --no-gist` でセーブを保存し、番付は開発版サイトで確認する。
-- 本番と開発のセーブが混ざらないように、本番へは毎回 `python tools/release.py` でリリースブランチを作る（develop を checkout して実行する）。最新の master を元に develop を取り込み、`.state/` があれば取り除き、`VERSION` の末尾を 1 つ上げる。コードの競合を解決し直す場合は、リリース準備時のエラーメッセージに従う。
-- リリースブランチから `master` への PR を作り、公開対象の Issue ごとに `Closes #番号` を書く。CI は PR のマージ結果に `.state/` がないことと、バージョンを確認する。プレビュー確認後は **Create a merge commit** で取り込む。日次処理ではバージョンを更新しない。
+- 本番へは、develop から master への PR でリリースする（release ブランチは作らない。#313）。
+  1. develop で `VERSION` の末尾を 1 つ上げる（develop 宛ての PR で。バージョンを自動で決める仕組み（#315）ができるまで）
+  2. develop から `master` への PR を作り、公開対象の Issue ごとに `Closes #番号` を書く。CI（release-check）は、PR のマージ結果に `.state/` がないことと、`VERSION` が master より 1 つ上がっていることを確かめる
+  3. プレビューを確かめ、**Create a merge commit** で取り込む。マージ画面の **Delete branch** は押さない（PR の head は develop そのもの）
+- リリース PR を開いているあいだに develop へマージすると、その変更もリリースに入る。リリースの中身を固めたいときは、マージを控える。
+- master へは直接コミットしない。直接直したときは、そのあと master を develop に取り込む（取り込まないと、次のリリースで競合する）。日次処理ではバージョンを更新しない。
 - master で `VERSION` が変わると、*Tag release*（`release-tag.yml`）がそのマージコミットに `v<VERSION>` のタグを付け、GitHub のリリースを作る（本文は GitHub が自動で作るリリースノート）。手で付ける必要はない。同じバージョンでやり直しても重ならない（#306）
 
 ## 4. Cloudflare Pages への公開
@@ -65,7 +69,7 @@ R2 の読み書きは `.github/actions/r2-state` にまとめている。
 
 - `R2_STATE_BRANCHES` は `develop master` のまま変えない。
   ゲームが外れるとコミットで保存する処理に戻るが、ブランチに `.state/heroes.json` がないので、毎日の実行・登録・引退とサイトの書き出しは止まる（空のゲームとして進めない）
-- PR に `.state/` を入れない。master 宛ての PR に入っていれば CI（release-check）が止める。`tools/release.py` はリリースブランチから `.state/` を取り除く
+- PR に `.state/` を入れない。master 宛ての PR に入っていれば CI（release-check）が止める
 - 毎日のコミットがなくなったので、keepalive（`.state/last-run` のコミット）は効かない。**リポジトリに 60 日動きがないと、定期実行が止まる**。定期実行は master のワークフローで動くので、develop へのコミットが「動き」として数えられるかは確実ではない。止まらない仕組みを決めるまでは、**少なくとも 60 日に 1 回は master へリリースする**。止まらない仕組みは、開発が落ち着いたら決める（#301）
 - Actions の Secret が渡らない PR（Dependabot・フォークなど）では、本番 PR のプレビューは作られない（R2 の状態を取得できないため）
 
@@ -137,7 +141,7 @@ npx wrangler r2 object put warriors-road-state/develop/latest.tar.gz --file stat
 | `R2 に <ゲーム> の状態（<ゲーム>/latest.tar.gz）がありません` | R2 に切り替えたのに、最新を置いていない。「ゲームを R2 に切り替える」の 1 を行う |
 | `セーブが別の実行で更新されています`（R2 に保存するとき） | 取得してから保存するまでに、別の実行が R2 の最新を置き換えた。もう一度実行する |
 | `<ゲーム> に .state/heroes.json がありません` | R2 に置いたゲームが `R2_STATE_BRANCHES` から外れている。Variable を直してから、もう一度実行する |
-| release-check が `master 宛ての PR に .state/ が含まれています` で失敗する | リリースブランチに `.state/` が入った。`git rm -r .state` してから push し直す |
-| *Tag release* が `タグ v… は別のコミット（…）に付いています` で失敗する | master の `VERSION` が、すでにタグのあるバージョンに変わった（手で戻したなど）。`tools/release.py` でリリースし直して、バージョンを上げる |
+| release-check が `master 宛ての PR に .state/ が含まれています` で失敗する | develop に `.state/` が入った。develop 宛ての PR で `git rm -r --cached .state` してから、リリースし直す |
+| *Tag release* が `タグ v… は別のコミット（…）に付いています` で失敗する | master の `VERSION` が、すでにタグのあるバージョンに変わった（手で戻したなど）。develop で `VERSION` を上げてから、リリースし直す |
 | `Cloudflare の API トークンを確かめられませんでした` | `CLOUDFLARE_API_TOKEN` が無効、または呼び出し元のワークフローから Secret が渡されていない |
 | 実行が数十分遅れる | Actions の cron は遅延することがある（仕様） |
