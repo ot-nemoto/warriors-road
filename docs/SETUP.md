@@ -59,12 +59,14 @@ Variable `R2_STATE_BRANCHES`（空白区切り）に入れたゲームは、状�
 R2 の読み書きは `.github/actions/r2-state` にまとめている。
 
 今は **master と develop の両方を R2 に置いている**（`R2_STATE_BRANCHES=develop master`。develop は 2026-11-28、master は 2026-11-29 に切り替え）。
-どちらのブランチにも `.state/` はない（master の分は、#301 のあとの最初のリリースで取り除いた）。
+develop の `.state/` は消した。master に残っている古い `.state/` は、#301 のあとの最初のリリース（v0.1.4）で `tools/release.py` が取り除く。
+`.state/` は `.gitignore` に入れてあるので、手元で展開してもコミットされない。
 
 - `R2_STATE_BRANCHES` は `develop master` のまま変えない。
   ゲームが外れるとコミットで保存する処理に戻るが、ブランチに `.state/heroes.json` がないので、毎日の実行・登録・引退とサイトの書き出しは止まる（空のゲームとして進めない）
-- PR に `.state/` を入れない（手元で R2 の状態を展開したときは、コミットする前に消す）。master 宛ての PR は CI（release-check）が止める
-- 毎日のコミットがなくなったので、keepalive（`.state/last-run` のコミット）は効かない。**リポジトリに 60 日コミットがないと、定期実行が止まる**。開発が続いているあいだは開発のコミットで止まらない。開発が落ち着く前に、止まらない仕組みを決めること（#301 で、あとで決めることにした）
+- PR に `.state/` を入れない。master 宛ての PR に入っていれば CI（release-check）が止める。
+  v0.1.4 のリリースまでは master に `.state/` が残っているので、`tools/release.py` で作ったもの以外の master 宛ての PR は release-check で止まる（master 宛ての PR はリリースだけにする）
+- 毎日のコミットがなくなったので、keepalive（`.state/last-run` のコミット）は効かない。**リポジトリに 60 日動きがないと、定期実行が止まる**。定期実行は master のワークフローで動くので、develop へのコミットが「動き」として数えられるかは確実ではない。止まらない仕組みを決めるまでは、**少なくとも 60 日に 1 回は master へリリースする**。止まらない仕組みは、開発が落ち着いたら決める（#301）
 - Actions の Secret が渡らない PR（Dependabot・フォークなど）では、本番 PR のプレビューは作られない（R2 の状態を取得できないため）
 
 | 項目 | 内容 |
@@ -131,7 +133,7 @@ npx wrangler r2 object put warriors-road-state/develop/latest.tar.gz --file stat
 | 毎日の実行が `GIST_PAT を環境変数で指定してください` で失敗する | Secret `GIST_PAT` が未登録 |
 | 警告 `番付の Gist（…）が見つからないので、新しく作ります` | 番付の Gist が消された。新しい Gist が作られるので Pin し直す |
 | `….json が JSON として読めません` / `読めません`（ジョブが失敗する） | 状態のファイルが壊れた。R2 のスナップショットから直前の正しい状態に戻す（「前の状態に戻す」） |
-| workflow が動かない | 60 日無活動で停止。Actions タブで *Enable workflow*（今は keepalive のコミットがないので、開発のコミットが 60 日ないと止まる） |
+| workflow が動かない | 60 日無活動で停止。Actions タブで *Enable workflow*（今は keepalive のコミットがない。master へのリリースが 60 日ないと止まるおそれがある） |
 | `R2 に <ゲーム> の状態（<ゲーム>/latest.tar.gz）がありません` | R2 に切り替えたのに、最新を置いていない。「ゲームを R2 に切り替える」の 1 を行う |
 | `セーブが別の実行で更新されています`（R2 に保存するとき） | 取得してから保存するまでに、別の実行が R2 の最新を置き換えた。もう一度実行する |
 | `<ゲーム> に .state/heroes.json がありません` | R2 に置いたゲームが `R2_STATE_BRANCHES` から外れている。Variable を直してから、もう一度実行する |

@@ -283,7 +283,8 @@ jobs:
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
 
-      # 本番 PR のプレビューは確かめない（毎日の実行で本番の状態が進むたびに省かれ、PR を更新するまで作り直されなくなるため）
+      # 本番 PR のプレビューは確かめない（毎日の実行で本番の状態が進むたびに省かれ、PR を更新するまで作り直されなくなるため）。
+      # そのため、同じ PR の古い実行をやり直すと、少し前の本番の状態で書き出したプレビューが公開されることがある（プレビューなので許す）
       - id: fresh
         env:
           R2: ${{ needs.load-state.outputs.r2 }}
@@ -422,7 +423,8 @@ jobs:
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
 
-      # 本番 PR のプレビューは確かめない（毎日の実行で本番の状態が進むたびに省かれ、PR を更新するまで作り直されなくなるため）
+      # 本番 PR のプレビューは確かめない（毎日の実行で本番の状態が進むたびに省かれ、PR を更新するまで作り直されなくなるため）。
+      # そのため、同じ PR の古い実行をやり直すと、少し前の本番の状態で書き出したプレビューが公開されることがある（プレビューなので許す）
       - id: fresh
         env:
           R2: ${{ needs.load-state.outputs.r2 }}
