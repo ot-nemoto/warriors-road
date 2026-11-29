@@ -22,7 +22,7 @@ GitHub プロフィールに Pin した Gist の中身を、GitHub Actions の�
 - Pinned カードには Gist の**名前順で先頭のファイル**の、先頭 5 行（見出し + 4 行）ほどしか出ず、1 行 55 桁前後で切れる。
   各ネタはこの範囲に収まるように出力する（Gist のファイルは 1 つだけにする。1 行は `common.LINE_MAX` = 49 桁まで）
 - 記録用のデータ（`.state/`）は Cloudflare R2 に置き、リポジトリにはコミットしない。workflow は R2 から取得して進め、R2 に保存する（[docs/SETUP.md](docs/SETUP.md) の「5. ゲームの状態を R2 に置く」）
-- 毎日のコミットがないので、60 日無活動で scheduled workflow が止まるおそれがある。止まらない仕組みを決めるまでは、少なくとも 60 日に 1 回は master へリリースする（[docs/SETUP.md](docs/SETUP.md) の「5. ゲームの状態を R2 に置く」）
+- 毎日のコミットがないので、60 日無活動で scheduled workflow が止まるおそれがある。止まらない仕組みを決めるまでは、少なくとも 60 日に 1 回は develop へ PR をマージするか、master へリリースする（[docs/SETUP.md](docs/SETUP.md) の「5. ゲームの状態を R2 に置く」）
 - 標準ライブラリのみで動く（Python 3.12）。GitHub API・Gist の更新・表示幅の計算は `scripts/common.py` にまとめている
 
 ## テスト・リンター・フォーマッター
