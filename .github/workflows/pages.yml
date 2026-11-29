@@ -1,7 +1,7 @@
 name: Publish site (GitHub Pages)
 
 # CI（リンター・フォーマット・テスト）と、サイトの公開をまとめたワークフロー。
-# - PR を作った・更新したとき: CI。同じリポジトリから master 宛ての PR（本番 PR）なら、Cloudflare Pages に
+# - PR を作った・更新したとき（本文の編集も）: CI。同じリポジトリから master 宛ての PR（本番 PR）なら、Cloudflare Pages に
 #   プレビュー（pr-<番号>）も公開する（GitHub Pages には公開しない）
 # - master・develop に push されたとき（世界やプログラムを変えたとき）: CI が通ったら公開する
 # - 毎日の実行・もののふの登録・引退のあと: CI が通ったら公開する（毎日の公開は、テストが通れば公開する。リンター・フォーマットの失敗では止めない）。
@@ -12,6 +12,7 @@ name: Publish site (GitHub Pages)
 # Cloudflare Pages と GitHub Pages に公開する（scripts/website.py。冒険は進めない。書き出したファイルはコミットしない）。
 # GitHub Pages は master だけで、Variable PRODUCTION_SITE_URL があれば各ページを移転先への案内にする。
 # 今の状態は R2 の <ブランチ>/latest.tar.gz から読む（Variable R2_STATE_BRANCHES にないブランチは、リポジトリの .state/）。
+# 表示する版は tools/version.py で決める（本番は v0.1.5、本番 PR のプレビューはマージしたときの版、開発は v0.1.5-dev。#315）。
 # 本番 PR のプレビューは本番（master）の状態を使う。書き出したあとで R2 の状態が更新されていたら、古い生成物は公開しない
 # （本番 PR のプレビューは除く。理由は cloudflare-deploy の fresh に書いた）。
 # 公開の deploy-pages が一時的に失敗したら、30 秒待って 1 回だけやり直す。
@@ -21,6 +22,8 @@ name: Publish site (GitHub Pages)
 
 on:
   pull_request:
+    # 本文の「バージョン:」を書き換えたときも、版を確かめ直す（edited。#315）
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [master, develop]
   workflow_run:
@@ -164,15 +167,29 @@ jobs:
   release-check:
     if: github.event_name == 'pull_request' && github.base_ref == 'master'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
+      # 前のリリース（タグ）からの歴史が要るので、すべて取る
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Check the proposed merge
-        run: python tools/release.py --check HEAD^1 HEAD
+        run: python tools/release.py --check HEAD
+
+      # 前のリリースのあとに取り込んだ PR のラベルか、本文の「バージョン:」で、リリースの版を決められるか（#315）
+      - name: Check the release version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          version=$(python tools/version.py --release --pr "$PR_NUMBER")
+          echo "この PR をマージすると $version としてリリースします。"
+          echo "### この PR をマージすると $version としてリリースします" >> "$GITHUB_STEP_SUMMARY"
 
   test:
     needs: resolve
@@ -191,13 +208,62 @@ jobs:
       - name: Test
         run: python -m unittest discover -s tests
 
+  # サイトに表示する版を決める（tools/version.py。#315）。本番は v0.1.5、本番 PR のプレビューはマージしたときの版、
+  # 開発は v0.1.5-dev
+  version:
+    needs: resolve
+    if: needs.resolve.outputs.branch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ needs.resolve.outputs.branch }}
+        # 本番 PR のプレビューは、版を決められなければ止める（release-check と同じ）。
+        # master・develop は、版を決められなくても（API の一時的な失敗など）公開を止めない。
+        # master は最新のタグ、develop は dev を表示する
+        run: |
+          case "$BRANCH" in
+            pr-*) version=$(python tools/version.py --pr "${BRANCH#pr-}") ;;
+            develop)
+              if ! version=$(python tools/version.py --dev); then
+                echo "::warning::表示する版を決められなかったので dev を表示します"
+                version=dev
+              fi
+              ;;
+            *)
+              if ! version=$(python tools/version.py); then
+                version=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+                echo "::warning::表示する版を決められなかったので、最新のタグ（${version:-dev}）を表示します"
+                version=${version:-dev}
+              fi
+              ;;
+          esac
+          echo "表示する版: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   publish:
-    needs: [resolve, load-state, lint, test]
+    needs: [resolve, load-state, lint, test, version]
     # master のときだけ公開する。テストは必ず通っていること。リンター・フォーマットは、毎日の実行のあと（workflow_run）は
     # 失敗していても公開する（コードの書き方の問題で、毎日の状態の公開を止めないため）
     if: >-
       ${{ always() && needs.resolve.outputs.branch == 'master'
           && needs.resolve.result == 'success' && needs.load-state.result == 'success' && needs.test.result == 'success'
+          && needs.version.result == 'success'
           && (needs.lint.result == 'success' || github.event_name == 'workflow_run') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -259,8 +325,9 @@ jobs:
       - name: Build site
         env:
           PRODUCTION_SITE_URL: ${{ vars.PRODUCTION_SITE_URL }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          args=()
+          args=(--version "$VERSION")
           if [ -n "$PRODUCTION_SITE_URL" ]; then
             args+=(--redirect-to "$PRODUCTION_SITE_URL")
           fi
@@ -326,8 +393,8 @@ jobs:
           && needs.test.result == 'success'
           && (needs.lint.result == 'success' || (github.event_name == 'workflow_run' && needs.resolve.outputs.branch == 'master'))
           && (needs.release-check.result == 'success' || needs.release-check.result == 'skipped')
-          && needs.load-state.result == 'success' }}
-    needs: [resolve, load-state, lint, test, release-check]
+          && needs.load-state.result == 'success' && needs.version.result == 'success' }}
+    needs: [resolve, load-state, lint, test, release-check, version]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -377,7 +444,9 @@ jobs:
           key: ${{ steps.training.outputs.key }}
 
       - name: Generate pages
-        run: python scripts/website.py _site --training-cache "$RUNNER_TEMP/cryepis-training.json"
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: python scripts/website.py _site --training-cache "$RUNNER_TEMP/cryepis-training.json" --version "$VERSION"
 
       - id: upload
         uses: actions/upload-artifact@v6

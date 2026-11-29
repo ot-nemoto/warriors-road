@@ -45,7 +45,8 @@ import world as W  # noqa: E402
 
 TITLE = common.SITE_TITLE
 TITLE_EN = "Warriors on the Road"
-VERSION = (common.ROOT / "VERSION").read_text(encoding="utf-8").strip()
+# サイトに表示する版（--version。ワークフローが tools/version.py で決める。手元では dev。#315）
+VERSION = "dev"
 PAGES = (
   ("index.html", "絵図"),
   ("ranking.html", "番付"),
@@ -222,7 +223,7 @@ def page(title: str, body: str, current: str, depth: int = 0, script: str = "") 
     f"<title>{escape(title)} | {TITLE}</title><style>{CSS}</style></head><body>"
     f'<header><div class="wrap"><h1><a href="{up}index.html">{escape(TITLE)} '
     f'<span class="site-title-en" lang="en">{escape(TITLE_EN)}</span></a></h1><nav>{nav}</nav></div></header>'
-    f'<main class="wrap">{body}<footer class="site-version">v{escape(VERSION)}</footer></main>'
+    f'<main class="wrap">{body}<footer class="site-version">{escape(VERSION)}</footer></main>'
     + (f"<script>{script}</script>" if script else "")
     + "</body></html>\n"
   )
@@ -1623,7 +1624,10 @@ def main() -> int:
   ap.add_argument("--redirect-to", help="書き出す各ページを移転先への案内にする")
   ap.add_argument("--date", help="表示する日付（既定はもののふを最後に進めた日。まだ誰も進めていなければ今日の JST）")
   ap.add_argument("--training-cache", type=Path, help="調練結果を再利用するファイル")
+  ap.add_argument("--version", default="dev", help="表示する版（例: v0.1.5、v0.1.5-dev。既定は dev）")
   a = ap.parse_args()
+  global VERSION
+  VERSION = a.version
   out = Path(a.out)
   check_out(out)
   if a.training_cache:
