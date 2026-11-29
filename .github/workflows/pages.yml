@@ -119,7 +119,8 @@ jobs:
           echo "本番の公開を master のワークフローに引き継ぎました。"
 
   # ゲームの状態を R2 に置いているとき（Variable R2_STATE_BRANCHES。#301）、書き出しに使う状態を R2 から取得する。
-  # 本番 PR のプレビューは本番（master）の状態を使う。トークンは、コードを動かすジョブには渡さない
+  # 本番 PR のプレビューは本番（master）の状態を使う。Cloudflare のトークンは、コードを動かすジョブには渡さない
+  # （PR のコードを動かす version ジョブと release-check には、PR の情報を読むための読み取りだけの github.token を渡す）
   load-state:
     needs: resolve
     if: needs.resolve.outputs.branch != ''
@@ -284,7 +285,8 @@ jobs:
               ;;
             *)
               if ! version=$(python tools/version.py); then
-                version=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+                # tools/version.py と同じく vX.Y.Z の形のタグだけを見る（v0.2.0-rc などは拾わない）
+                version=$(git tag --list 'v*' --sort=-v:refname | grep -m 1 -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || true)
                 echo "::warning::表示する版を決められなかったので、最新のタグ（${version:-dev}）を表示します"
                 version=${version:-dev}
               fi
