@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it } from "node:test";
+
+import { DAILY, EXPIRY_WORKFLOW, daysLeft, parseExpiration, run } from "../src/scheduler.js";
+
+const env = { REPOSITORY: "owner/repo", REF: "develop", GITHUB_TOKEN: "token" };
+const NOW = new Date("2027-01-01T00:00:00Z");
+
+describe("parseExpiration", () => {
+  it("UTC の形を読む", () => {
+    assert.equal(parseExpiration("2027-11-29 07:17:00 UTC").toISOString(), "2027-11-29T07:17:00.000Z");
+  });
+  it("時差の付いた形を読む", () => {
+    assert.equal(parseExpiration("2027-11-29 07:17:00 +0900").toISOString(), "2027-11-28T22:17:00.000Z");
+    assert.equal(parseExpiration("2027-11-29 07:17:00 -05:00").toISOString(), "2027-11-29T12:17:00.000Z");
+  });
+  it("ない・読めないときは null", () => {
+    assert.equal(parseExpiration(null), null);
+    assert.equal(parseExpiration(""), null);
+    assert.equal(parseExpiration("2027/11/29"), null);
+    assert.equal(parseExpiration("2027-13-40 00:00:00 UTC"), null);
+  });
+});
+
+describe("daysLeft", () => {
+  it("残りの日数を切り捨てで数える", () => {
+    assert.equal(daysLeft(new Date("2027-01-31T00:00:00Z"), NOW), 30);
+    assert.equal(daysLeft(new Date("2027-01-30T23:59:59Z"), NOW), 29);
+    assert.equal(daysLeft(new Date("2026-12-31T00:00:00Z"), NOW), -1);
+  });
+});
+
+describe("run", () => {
+  let calls;
+  let original;
+  let respond;
+
+  beforeEach(() => {
+    calls = [];
+    original = globalThis.fetch;
+    respond = () => new Response(null, { status: 204 });
+    globalThis.fetch = async (url, init) => {
+      const workflow = url.match(/workflows\/([^/]+)\/dispatches$/)[1];
+      calls.push({ url, workflow, init, body: JSON.parse(init.body) });
+      return respond(workflow);
+    };
+  });
+  afterEach(() => {
+    globalThis.fetch = original;
+  });
+
+  const withExpiration = (value) => () =>
+    new Response(null, { status: 204, headers: { "GitHub-Authentication-Token-Expiration": value } });
+
+  it("毎日の実行を 2 つとも develop で動かす", async () => {
+    await run(env, NOW);
+    assert.deepEqual(
+      calls.map((c) => c.workflow),
+      DAILY,
+    );
+    for (const call of calls) {
+      assert.equal(call.url, `https://api.github.com/repos/owner/repo/actions/workflows/${call.workflow}/dispatches`);
+      assert.equal(call.init.method, "POST");
+      assert.equal(call.init.headers.Authorization, "Bearer token");
+      assert.deepEqual(call.body, { ref: "develop" });
+    }
+  });
+
+  it("期限まで 30 日以上あれば、token-expiry.yml を動かさない", async () => {
+    respond = withExpiration("2027-01-31 00:00:00 UTC");
+    await run(env, NOW);
+    assert.deepEqual(
+      calls.map((c) => c.workflow),
+      DAILY,
+    );
+  });
+
+  it("期限まで 30 日を切ったら、残りの日数を渡して token-expiry.yml を動かす", async () => {
+    respond = withExpiration("2027-01-30 00:00:00 UTC");
+    await run(env, NOW);
+    assert.deepEqual(
+      calls.map((c) => c.workflow),
+      [...DAILY, EXPIRY_WORKFLOW],
+    );
+    assert.deepEqual(calls[2].body, { ref: "develop", inputs: { days: "29", expires: "2027-01-30 00:00:00 UTC" } });
+  });
+
+  it("期限のないトークンなら、token-expiry.yml を動かさない", async () => {
+    await run(env, NOW);
+    assert.ok(!calls.some((c) => c.workflow === EXPIRY_WORKFLOW));
+  });
+
+  it("片方が失敗しても、もう片方は動かし、最後に失敗する", async () => {
+    respond = (workflow) =>
+      workflow === DAILY[0] ? new Response("Bad credentials", { status: 401 }) : new Response(null, { status: 204 });
+    await assert.rejects(run(env, NOW), (e) => {
+      assert.match(e.message, /master-adventure\.yml を動かせませんでした: HTTP 401 Bad credentials/);
+      return true;
+    });
+    assert.deepEqual(
+      calls.map((c) => c.workflow),
+      DAILY,
+    );
+  });
+
+  it("token-expiry.yml を動かせなければ失敗する", async () => {
+    respond = (workflow) =>
+      workflow === EXPIRY_WORKFLOW
+        ? new Response("Not Found", { status: 404 })
+        : withExpiration("2027-01-10 00:00:00 UTC")();
+    await assert.rejects(run(env, NOW), /token-expiry\.yml を動かせませんでした: HTTP 404/);
+  });
+});
