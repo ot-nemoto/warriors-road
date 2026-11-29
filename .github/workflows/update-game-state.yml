@@ -103,7 +103,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/state-input/state.tar.gz" -C .state
 
       # コミットで保存するゲームなのに状態がなければ止める（R2 に置いたゲームが R2_STATE_BRANCHES から外れたとき、
-      # 空のゲームとして進めてしまわないように。#301）。最初から始めるゲームは、先に .state/heroes.json（[]）をコミットしておく
+      # 空のゲームとして進めてしまわないように。#301）。最初から始めるゲームは、先に .state/heroes.json（[]）を git add -f でコミットしておく
       - name: Check the state in the branch
         if: needs.load-state.outputs.r2 != 'true'
         env:
@@ -252,7 +252,7 @@ jobs:
             rm -rf .state
             mkdir .state
             cp -R ../state-output/. .state/
-            git add -A .state/
+            git add -A -f .state/  # .state/ は .gitignore に入れてあるので -f で追加する
             if git diff --cached --quiet; then
               exit 0
             fi

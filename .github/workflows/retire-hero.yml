@@ -1,7 +1,7 @@
 name: Retire hero
 run-name: Retire hero (${{ inputs.branch }})
 
-# もののふを引退させる: もののふの ID（h1 など）か名前を入れて手動実行すると、もののふ管理シート（.state/heroes.json）で
+# もののふを引退させる: もののふの ID（h1 など）か名前を入れて手動実行すると、選んだゲームの状態（今は master も develop も R2）のもののふ管理シート（.state/heroes.json）で
 # そのもののふが現役ではなくなり、毎日の更新の対象から外れる（状態は残り、サイトの詳細のページも残る。枠が 1 つ空く）。
 
 on:
