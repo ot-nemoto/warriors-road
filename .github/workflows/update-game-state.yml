@@ -169,12 +169,6 @@ jobs:
             *) exit 1 ;;
           esac
 
-      - name: Record the last daily run
-        if: ${{ !cancelled() && inputs.operation == 'advance' && steps.tests.outcome != 'skipped' }}
-        run: |
-          mkdir -p .state
-          TZ=Asia/Tokyo date +%F > .state/last-run
-
       # 一部のもののふが失敗しても、進められた分の日次セーブは渡す。
       - id: upload
         uses: actions/upload-artifact@v6

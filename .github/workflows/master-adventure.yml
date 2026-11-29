@@ -1,16 +1,15 @@
 name: Advance hero adventure (text RPG)
 
+# 毎日 7:17 JST に、Cloudflare の Worker（cloudflare/scheduler）が workflow_dispatch で動かす（#325）。
+# schedule は使わない（公開リポジトリに 60 日動きがないと止まり、開始も遅れるため）
 on:
-  schedule:
-    # 日本時間 7:17
-    - cron: "17 22 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  # 定期実行はデフォルトブランチ（develop）のワークフローで動く。本番は、リリース前の変更が入らないように、
+  # Worker はデフォルトブランチ（develop）のワークフローを動かす。本番は、リリース前の変更が入らないように、
   # master の update-game-state.yml で動かす（#314）。作業ブランチからは動かさない（Secret と書き込み権限を渡すため）
   advance:
     if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop'
