@@ -30,12 +30,37 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
 
 ## 3. 開発と本番リリース
 
-- デフォルトブランチは本番の `master`。初回はこの仕組みをマージした master から `develop` を作る。作成時点のセーブを初期値として、以降はそれぞれのブランチで進む。
-- 機能の作業ブランチは `develop` から切り、PR の送り先も `develop` にする。ゲームを手動で進める・もののふを登録する・引退させるときは、Actions の **Use workflow from** で `master`、登録・引退は入力の **変更するゲーム** で対象を選ぶ。手動で進めるときは本番の *Advance hero adventure (text RPG)* と開発の *Advance development game* を使い分ける。
+- デフォルトブランチは `develop`（#314）。本番は `master`。初回はこの仕組みをマージした master から `develop` を作る。作成時点のセーブを初期値として、以降はそれぞれのブランチで進む。
+- 機能の作業ブランチは `develop` から切り、PR の送り先も `develop` にする（PR の送り先の初期値も develop）。
+- ゲームを手動で進める・もののふを登録する・引退させるときは、Actions の **Use workflow from** は `develop` か `master`（作業ブランチでは動かない）。登録・引退は入力の **変更するゲーム** で対象を選ぶ。手動で進めるときは本番の *Advance hero adventure (text RPG)* と開発の *Advance development game* を使い分ける。
+- 定期実行はデフォルトブランチ（develop）のワークフローで動く。それでも本番のゲームは、リリース前の変更が入らないように、**master のワークフローで動かす**（#314）。
+  - 毎日の実行・登録・引退は、本番なら master の `update-game-state.yml`（`…/update-game-state.yml@master`）を呼ぶ。R2 を扱う action も、そのゲームのブランチのものを使う
+  - 本番の公開は、develop の `pages.yml` が受けたら、master の `pages.yml` に引き継ぐ（`workflow_dispatch` の `after_game`）
+  - 呼び出す先は `ot-nemoto/warriors-road/…@master` とリポジトリ名で書いている（`uses:` に式を書けないため）。リポジトリの名前を変えたら、`master-adventure.yml`・`new-game.yml`・`retire-hero.yml` を直す
+  - デフォルトブランチを切り替えるのは、この仕組み（#314）を master にリリースしたあと。先に切り替えると、master の古いワークフローが作業ブランチ扱いで止まり、公開の引き継ぎ（`after_game`）も受けられない
+  - github-pages environment のデプロイ用ブランチは、名前で `master` を許可している（デフォルトブランチには関係しない）
+- `Closes #番号` は、デフォルトブランチ（develop）へのマージで Issue を閉じる。master へのリリース PR の `Closes` では閉じない。
+  本番で確かめてから閉じたい Issue は、develop 宛ての PR に `Refs #番号` を書き、本番で確かめてから手で閉じる
 - 開発用は本番と同じく JST 7:17 に 1 日 1 回起動する。実行されなかった日は、次の実行で最大 7 日分さかのぼって進める（#299）。
 - 番付 Gist は本番のみ。開発側は `python scripts/rpg.py --no-gist` でセーブを保存し、番付は開発版サイトで確認する。
-- 本番と開発のセーブが混ざらないように、本番へは毎回 `python tools/release.py` でリリースブランチを作る（develop を checkout して実行する）。最新の master を元に develop を取り込み、`.state/` があれば取り除き、`VERSION` の末尾を 1 つ上げる。コードの競合を解決し直す場合は、リリース準備時のエラーメッセージに従う。
-- リリースブランチから `master` への PR を作り、公開対象の Issue ごとに `Closes #番号` を書く。CI は PR のマージ結果に `.state/` がないことと、バージョンを確認する。プレビュー確認後は **Create a merge commit** で取り込む。日次処理ではバージョンを更新しない。
+- 本番へは、develop から master への PR でリリースする（release ブランチは作らない。#313）。
+  1. develop から `master` への PR を作り、公開対象の Issue を書く（`Closes` では閉じないが、どの Issue を出すかが分かる）。CI（release-check）は、PR のマージ結果に `.state/` がないことと、リリースの版を決められることを確かめる（版は PR のチェックの Summary に出る）
+  2. 版を自分で決めるとき（メジャーを上げるときなど）は、PR の本文に `バージョン: v1.0.0` の 1 行を書く
+  3. プレビュー（表示される版も）を確かめ、**Create a merge commit** で取り込む。マージ画面の **Delete branch** は押さない（PR の head は develop そのもの）
+- リリース PR を開いているあいだに develop へマージすると、その変更もリリースに入る。リリースの中身を固めたいときは、マージを控える。
+- master へは直接コミットしない。緊急で直接直すときは、下の手順で Ruleset を一時的に止め、直したあとで master を develop に取り込む（取り込まないと、次のリリースで競合する）。日次処理ではバージョンを更新しない。
+- master には Ruleset「master」を付けている（#317）。
+  - 変更は PR からだけ（承認は求めない）
+  - `lint`・`test`・`release-check` が通らないとマージできない（版を決められないリリース PR も止まる）
+  - マージの方法は **Create a merge commit** だけ
+  - 強制 push とブランチの削除は禁止
+  - 例外（bypass）はない。緊急で master を直接直すときは、Settings → Rules → Rulesets で「master」の Enforcement を Disabled にし、直したら Active に戻す
+- バージョンはタグ（`vX.Y.Z`）だけで持つ（`VERSION` ファイルはない。#315）。次の版は `tools/version.py` が決める。
+  - 前のリリース（いちばん大きいバージョンのタグ）のあとに取り込んだ PR に `enhancement` が 1 つでもあれば、マイナーを上げる（0.1.4 → 0.2.0）。それ以外のラベルだけなら、リビジョンを上げる（0.1.4 → 0.1.5）
+  - リリース PR の本文の `バージョン: vX.Y.Z` があれば、その版にする。確かめるのは形式と、前のリリースより大きいことだけ（ラベルとの整合性は見ない）。本文を書き換えると、チェックがやり直される
+  - 前のリリースのあとに取り込んだ PR がなく、版の指定もなければ、release-check が止める（中身のないリリースを防ぐ）
+  - サイトの版の表示は、本番が `v0.1.5`、本番 PR のプレビューがマージしたときの版、開発が次に出す予定の版に `-dev` を付けたもの（`v0.1.5-dev`。いつも `-dev` を付けるので、本番と見分けられる）。版を決められない（API の一時的な失敗など）ときも公開は止めず、本番は最新のタグ、開発は `dev` を表示する。手元で書き出すと `dev`（`--version` で変えられる）
+- リリース PR をマージすると、*Tag release*（`release-tag.yml`）が同じ計算で版を決め、マージコミットにタグを付けて、GitHub のリリースを作る（本文は GitHub が自動で作るリリースノート）。手で付ける必要はない。同じ版でやり直しても重ならない。リリース PR のマージでない push（緊急の直接の修正）では何もしない（#306）
 
 ## 4. Cloudflare Pages への公開
 
@@ -59,13 +84,13 @@ Variable `R2_STATE_BRANCHES`（空白区切り）に入れたゲームは、状�
 R2 の読み書きは `.github/actions/r2-state` にまとめている。
 
 今は **master と develop の両方を R2 に置いている**（`R2_STATE_BRANCHES=develop master`。develop は 2026-11-28、master は 2026-11-29 に切り替え）。
-develop の `.state/` は消した。master に残っている古い `.state/` は、#301 のあとの最初のリリース（v0.1.4）で `tools/release.py` が取り除く。
+どちらのブランチにも `.state/` はない（master の古い `.state/` は v0.1.4 のリリースで取り除いた）。
 `.state/` は `.gitignore` に入れてあるので、手元で展開してもコミットされない。
 
 - `R2_STATE_BRANCHES` は `develop master` のまま変えない。
   ゲームが外れるとコミットで保存する処理に戻るが、ブランチに `.state/heroes.json` がないので、毎日の実行・登録・引退とサイトの書き出しは止まる（空のゲームとして進めない）
-- PR に `.state/` を入れない。master 宛ての PR に入っていれば CI（release-check）が止める。
-  v0.1.4 のリリースまでは master に `.state/` が残っているので、`tools/release.py` で作ったもの以外の master 宛ての PR は release-check で止まる（master 宛ての PR はリリースだけにする）
+  master は、コミットで保存する処理にも戻せない。Ruleset「master」が GITHUB_TOKEN による master への push を拒むため（#317）
+- PR に `.state/` を入れない。master 宛ての PR に入っていれば CI（release-check）が止める
 - 毎日のコミットがなくなったので、keepalive（`.state/last-run` のコミット）は効かない。**リポジトリに 60 日動きがないと、定期実行が止まる**。定期実行は master のワークフローで動くので、develop へのコミットが「動き」として数えられるかは確実ではない。止まらない仕組みを決めるまでは、**少なくとも 60 日に 1 回は master へリリースする**。止まらない仕組みは、開発が落ち着いたら決める（#301）
 - Actions の Secret が渡らない PR（Dependabot・フォークなど）では、本番 PR のプレビューは作られない（R2 の状態を取得できないため）
 
@@ -137,6 +162,11 @@ npx wrangler r2 object put warriors-road-state/develop/latest.tar.gz --file stat
 | `R2 に <ゲーム> の状態（<ゲーム>/latest.tar.gz）がありません` | R2 に切り替えたのに、最新を置いていない。「ゲームを R2 に切り替える」の 1 を行う |
 | `セーブが別の実行で更新されています`（R2 に保存するとき） | 取得してから保存するまでに、別の実行が R2 の最新を置き換えた。もう一度実行する |
 | `<ゲーム> に .state/heroes.json がありません` | R2 に置いたゲームが `R2_STATE_BRANCHES` から外れている。Variable を直してから、もう一度実行する |
-| release-check が `master 宛ての PR に .state/ が含まれています` で失敗する | リリースブランチに `.state/` が入った。`git rm -r .state` してから push し直す |
+| release-check が `master 宛ての PR に .state/ が含まれています` で失敗する | develop に `.state/` が入った。develop 宛ての PR で `git rm -r --cached .state` してから、リリースし直す |
+| *Tag release* が `タグ v… は別のコミット（…）に付いています` で失敗する | その版のタグが、手で別のコミットに付けられている。タグを確かめて、リリース PR の本文の `バージョン:` で別の版を指定し、リリースし直す |
+| release-check が `前のリリースのあとに取り込んだ PR がありません` で失敗する | 公開する変更がない。develop に変更を入れてからリリースする |
+| release-check が `「バージョン:」の版は…` / `…より大きくありません` で失敗する | リリース PR の本文の `バージョン:` の書き方か版が違う。`v1.2.3` の形で、前のリリースより大きい版を書く（書き換えるとチェックがやり直される） |
+| master 宛ての PR のマージボタンが押せない | 必須のチェック（`lint`・`test`・`release-check`）が通っていない。release-check なら、版を決められるか（上の 2 行）と、`.state/` が入っていないかを確かめる |
+| master への push が `GH013: Repository rule violations` で拒まれる | Ruleset「master」で、直接の push を禁止している。develop から PR でリリースする。緊急で直すときは「3. 開発と本番リリース」の手順で Ruleset を一時的に Disabled にする。毎日の実行などの保存で出たときは、master が `R2_STATE_BRANCHES` から外れている（Variable を直す） |
 | `Cloudflare の API トークンを確かめられませんでした` | `CLOUDFLARE_API_TOKEN` が無効、または呼び出し元のワークフローから Secret が渡されていない |
 | 実行が数十分遅れる | Actions の cron は遅延することがある（仕様） |

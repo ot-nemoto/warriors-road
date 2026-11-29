@@ -1,0 +1,72 @@
+name: Tag release
+
+# master に push されたら（リリース PR をマージしたら）、そのコミットにタグを付け、GitHub のリリースを作る（#306）。
+# 版は tools/version.py で決める（前のリリースのあとに取り込んだ PR のラベルか、リリース PR の本文の「バージョン:」。#315）。
+# 本文は GitHub が自動で作るリリースノート。master へは PR からしか入らない（Ruleset。#317）。
+# リリース PR のマージでない push（緊急の直接の修正など）では何もしない。
+# 同じ版でやり直しても、タグとリリースがあれば何もしない。同じタグが別のコミットに付いていたら止める。
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      # 前のリリース（タグ）からの歴史が要るので、すべて取る
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # リリース PR（master 宛て）のマージでなければ何もしない（緊急で master を直接直したときなど）
+          release=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq '[.[] | select(.base.ref == "master" and .merge_commit_sha == env.GITHUB_SHA)] | length')
+          if [ "$release" = 0 ]; then
+            echo "リリース PR のマージではないので、タグを作りません。"
+            exit 0
+          fi
+
+          tag=$(python tools/version.py --release)
+
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")
+          if [ -n "$existing" ]; then
+            # 注釈付きタグでも比べられるように、タグが指すコミットで比べる
+            commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)
+            if [ "$commit" != "$GITHUB_SHA" ]; then
+              echo "::error::タグ $tag は別のコミット（$commit）に付いています。リリース PR の本文の「バージョン:」を確かめてください"
+              exit 1
+            fi
+          fi
+
+          if gh release view "$tag" --json tagName > /dev/null 2>&1; then
+            echo "$tag のリリースはすでにあります。"
+            exit 0
+          fi
+          if [ -n "$existing" ]; then
+            gh release create "$tag" --verify-tag --title "$tag" --generate-notes
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          fi
+          echo "$tag のタグとリリースを作りました。"

@@ -28,11 +28,24 @@ permissions:
   contents: write
 
 jobs:
-  new-game:
-    if: github.ref == 'refs/heads/master'
+  # 本番（master）のゲームは、リリース前の変更が入らないように master の update-game-state.yml で動かす。
+  # 開発（develop）のゲームは、このワークフローと同じコミットのものを使う（#314）。作業ブランチからは動かさない
+  new-game-master:
+    if: inputs.branch == 'master' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop')
+    uses: ot-nemoto/warriors-road/.github/workflows/update-game-state.yml@master
+    with:
+      branch: master
+      operation: new-game
+      hero: ${{ inputs.hero_name }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  new-game-develop:
+    if: inputs.branch == 'develop' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop')
     uses: ./.github/workflows/update-game-state.yml
     with:
-      branch: ${{ inputs.branch }}
+      branch: develop
       operation: new-game
       hero: ${{ inputs.hero_name }}
     secrets:

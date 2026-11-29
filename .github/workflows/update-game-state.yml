@@ -34,6 +34,7 @@ jobs:
       r2: ${{ steps.storage.outputs.r2 }}
       etag: ${{ steps.get.outputs.etag }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
+      action-sha: ${{ steps.action.outputs.sha }}
     steps:
       - id: storage
         env:
@@ -46,13 +47,19 @@ jobs:
           done
           echo "r2=$r2" >> "$GITHUB_OUTPUT"
 
-      # R2 を扱う action は、いま動いているワークフローと同じコミット（master）のものを使う
+      # R2 を扱う action は、そのゲームのブランチ（master か develop）のものを使う。呼び出し元（デフォルトブランチの
+      # ワークフロー）のコミットではなく、本番は master のものにするため（#314）
       - if: steps.storage.outputs.r2 == 'true'
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.workflow_sha }}
+          ref: ${{ inputs.branch }}
           sparse-checkout: .github/actions
           persist-credentials: false
+
+      # 保存のときも同じコミットの action を使う（取得と保存のあいだにブランチが進んでも、版を変えない）
+      - id: action
+        if: steps.storage.outputs.r2 == 'true'
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - id: get
         if: steps.storage.outputs.r2 == 'true'
@@ -104,6 +111,7 @@ jobs:
 
       # コミットで保存するゲームなのに状態がなければ止める（R2 に置いたゲームが R2_STATE_BRANCHES から外れたとき、
       # 空のゲームとして進めてしまわないように。#301）。最初から始めるゲームは、先に .state/heroes.json（[]）を git add -f でコミットしておく
+      # （master はコミットで保存する処理に戻せない。master 宛ての PR に .state/ があると、release-check が拒むため）
       - name: Check the state in the branch
         if: needs.load-state.outputs.r2 != 'true'
         env:
@@ -124,7 +132,9 @@ jobs:
           if [ "$R2" = true ]; then
             echo "tree=$ETAG" >> "$GITHUB_OUTPUT"
           else
-            echo "tree=$(git rev-parse --verify HEAD:.state)" >> "$GITHUB_OUTPUT"
+            # 取れなかったら止める（空の目印のまま進むと、保存を飛ばして成功扱いになるため）
+            tree=$(git rev-parse --verify HEAD:.state)
+            echo "tree=$tree" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/setup-python@v6
@@ -187,11 +197,11 @@ jobs:
     timeout-minutes: 5
     steps:
       # 生成元のコードは実行しない。
-      # R2: 状態をまとめて、R2 に保存する（R2 を扱う action は、いま動いているワークフローと同じコミットのもの）
+      # R2: 状態をまとめて、R2 に保存する（R2 を扱う action は、load-state で取得に使ったものと同じコミット。#314）
       - if: needs.load-state.outputs.r2 == 'true'
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.workflow_sha }}
+          ref: ${{ needs.load-state.outputs.action-sha }}
           sparse-checkout: .github/actions
           persist-credentials: false
 
