@@ -2,7 +2,8 @@ name: New game (add a hero)
 run-name: New game (${{ inputs.branch }})
 
 # 新しいもののふを登録する: もののふの名前を入れて手動実行すると、もののふ管理シート（.state/heroes.json）・
-# もののふの状態（.state/heroes/<id>.json）を作り、選んだゲームの状態として R2 に保存する（Gist は作らない。もののふの詳細はサイトで見る）。
+# もののふの状態（.state/heroes/<id>.json）を作り、選んだゲームの状態として保存する（R2_STATE_BRANCHES に入っているゲームは R2、
+# それ以外はブランチにコミット。今は master も develop も R2。Gist は作らない。もののふの詳細はサイトで見る）。
 # もののふは最大 30 人（引退したもののふは数えない）。冒険は次回の毎日の実行（master-adventure.yml）から進む。
 
 on:
