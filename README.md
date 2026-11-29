@@ -2,7 +2,7 @@
 
 *Warriors on the Road*
 
-GitHub プロフィールに Pin した Gist の中身を、GitHub Actions の定期実行で生成・更新する仕組みです。
+GitHub プロフィールに Pin した Gist の中身を、毎日の GitHub Actions の実行で生成・更新する仕組みです（毎日の実行は Cloudflare の Worker が動かす）。
 ネタ（Pin に載せる内容）ごとにスクリプトと workflow を持ち、今後ネタを追加していく想定です。
 
 ## ネタ一覧
@@ -22,7 +22,7 @@ GitHub プロフィールに Pin した Gist の中身を、GitHub Actions の�
 - Pinned カードには Gist の**名前順で先頭のファイル**の、先頭 5 行（見出し + 4 行）ほどしか出ず、1 行 55 桁前後で切れる。
   各ネタはこの範囲に収まるように出力する（Gist のファイルは 1 つだけにする。1 行は `common.LINE_MAX` = 49 桁まで）
 - 記録用のデータ（`.state/`）は Cloudflare R2 に置き、リポジトリにはコミットしない。workflow は R2 から取得して進め、R2 に保存する（[docs/SETUP.md](docs/SETUP.md) の「5. ゲームの状態を R2 に置く」）
-- 毎日のコミットがないので、60 日無活動で scheduled workflow が止まるおそれがある。止まらない仕組みを決めるまでは、少なくとも 60 日に 1 回は develop へ PR をマージするか、master へリリースする（[docs/SETUP.md](docs/SETUP.md) の「5. ゲームの状態を R2 に置く」）
+- 毎日の実行は、Cloudflare Workers の Cron Trigger（`cloudflare/scheduler`）が毎日 JST 7:17 に `workflow_dispatch` で動かす。GitHub Actions の `schedule` は使わない（公開リポジトリに 60 日動きがないと止まり、開始も遅れるため。[docs/SETUP.md](docs/SETUP.md) の「6. 毎日の実行を動かす Worker」）
 - 標準ライブラリのみで動く（Python 3.12）。GitHub API・Gist の更新・表示幅の計算は `scripts/common.py` にまとめている
 
 ## テスト・リンター・フォーマッター
@@ -33,6 +33,7 @@ CRYEPIS_SLOW_TESTS=1 python -m unittest tests.test_worldgen_stages.RegenerationT
 pip install ruff==0.17.4               # リンターとフォーマッター（開発と CI でだけ使う）
 ruff check .                           # リンター（--fix で直せるものは直す）
 ruff format .                          # フォーマッター（インデントはスペース 2。--check で確かめるだけ）
+(cd cloudflare/scheduler && npm test)  # 毎日の実行を動かす Worker のテスト（Node.js。依存はない）
 ```
 
 - 設定は `pyproject.toml`（Ruff）と `.editorconfig`（エディタ。インデントはスペース 2）
@@ -188,7 +189,9 @@ HP ██████████ 117/123  攻33 防16  1587文
 | `.state/board.json`（R2） | 番付の Gist の ID と URL |
 | `.state/guild.json`（R2） | 町ごとの口入れ屋の高札（日をまたいで残る。受付中・受注中・達成・失敗） |
 | `.state/heroes/<id>.json`（R2） | もののふごとの状態・持ち物・日誌・シーズンの記録（形式は [docs/STATE_FORMAT.md](docs/STATE_FORMAT.md)） |
-| `.github/workflows/master-adventure.yml` | 毎日 JST 7:17 に rpg.py を動かし（番付の Gist を更新）、本番の状態を R2 に保存する |
+| `.github/workflows/master-adventure.yml` | 毎日 JST 7:17 に rpg.py を動かし（番付の Gist を更新）、本番の状態を R2 に保存する（`develop-adventure.yml` は開発のゲーム） |
+| `cloudflare/scheduler/` | 毎日 JST 7:17 に、本番と開発の毎日の実行を `workflow_dispatch` で動かす Cloudflare の Worker。GitHub のトークンの期限が近いと `token-expiry.yml` を動かす |
+| `.github/workflows/token-expiry.yml` | Worker の GitHub のトークンの期限が近いと、作り直す Issue を作る |
 | `.github/workflows/new-game.yml` / `retire-hero.yml` | もののふの追加・引退（手動実行） |
 | `.github/workflows/update-game-state.yml` | 毎日の実行・追加・引退の本体（R2 から状態を取得し、rpg.py で進め、R2 に保存する） |
 | `.github/actions/r2-state` | ゲームの状態を Cloudflare R2 から取得する・R2 に保存する |

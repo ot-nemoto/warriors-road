@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart LR
-    subgraph daily["master-adventure.yml（毎日 JST 7:17）"]
+    subgraph daily["master-adventure.yml（毎日 JST 7:17。Cloudflare の Worker が動かす）"]
         direction TB
         test["Test<br/>（unittest）"]
         rpg["rpg.py（world.py・game.py・store.py・view.py）<br/>現役のもののふを全員 1 日進める"]
@@ -23,7 +23,6 @@ flowchart LR
         heroes[("heroes.json<br/>もののふ管理シート")]
         board[("board.json<br/>番付の Gist の ID")]
         heroState[("heroes/&lt;id&gt;.json<br/>もののふごとの状態・持ち物・日誌・シーズンの記録")]
-        lastRun[("last-run<br/>最終実行日")]
     end
 
     world[("world/*.json<br/>シーズン・MAP・敵・武具・依頼")]
@@ -40,7 +39,6 @@ flowchart LR
     newgame -->|"もののふを登録"| heroes
     newgame -->|"初期状態"| heroState
     retire -->|"active を false に"| heroes
-    commit -->|"日付を更新"| lastRun
 ```
 
 - 太線（`master-adventure.yml` の中）: ステップの実行順。各ステップの実行条件は下の「毎日の workflow の処理順」を参照
@@ -58,7 +56,6 @@ flowchart LR
 | `.state/board.json` | `rpg.py`（最初の毎日の実行） | 番付の Gist の ID と URL | 毎日更新する番付の Gist |
 | `.state/guild.json` | `rpg.py`（毎日の実行） | 町ごとの口入れ屋の高札（日をまたいで残る。受付中・受注中・達成・失敗） | もののふが依頼を受ける（早い者勝ち）。サイトの口入れ屋のページで、受付の残り日数と受けたもののふを出す |
 | サイト（GitHub Pages） | `website.py`（`pages.yml`） | 地図・番付・口入れ屋の今日の依頼・もののふの詳細の HTML（`.state/` と `world/` から書き出す。コミットしない） | ブラウザで見る。番付の Gist からリンクする |
-| `.state/last-run` | Record the last daily run ステップ | 最終実行日（JST） | 記録だけ（R2 に置くので、keepalive にはならない） |
 
 `.state/` の各ファイルの JSON 構成・項目の意味・例は [STATE_FORMAT.md](STATE_FORMAT.md) を参照してください。
 
@@ -66,7 +63,6 @@ flowchart LR
 - `heroes/<id>.json` は毎日上書きします（日誌は直近 30 日分、シーズンの記録と持ち物は無制限）。引退したもののふのファイルはそのまま残ります。
 - `heroes.json` はもののふの追加・引退のときだけ書き換えます。
 - `board.json` は番付の Gist を作ったときに 1 回だけ書きます。
-- `last-run` は毎回上書きします。
 
 ## 毎日の workflow の処理順
 
@@ -88,7 +84,6 @@ sequenceDiagram
     end
     RP->>G: 番付の Gist を更新（board.json がなければ作って記録）
     Note over WF,M: 保存は前のステップが失敗しても実行（!cancelled()）
-    WF->>S: last-run を更新
     WF->>M: .state/* を tar.gz にまとめ、R2 にスナップショットを書いてから最新を置き換える
 ```
 
