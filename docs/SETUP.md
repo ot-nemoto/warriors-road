@@ -35,18 +35,23 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
 - 開発用は本番と同じく JST 7:17 に 1 日 1 回起動する。実行されなかった日は、次の実行で最大 7 日分さかのぼって進める（#299）。
 - 番付 Gist は本番のみ。開発側は `python scripts/rpg.py --no-gist` でセーブを保存し、番付は開発版サイトで確認する。
 - 本番へは、develop から master への PR でリリースする（release ブランチは作らない。#313）。
-  1. develop で `VERSION` の末尾を 1 つ上げる（develop 宛ての PR で。バージョンを自動で決める仕組み（#315）ができるまで）
-  2. develop から `master` への PR を作り、公開対象の Issue ごとに `Closes #番号` を書く。CI（release-check）は、PR のマージ結果に `.state/` がないことと、`VERSION` が master より 1 つ上がっていることを確かめる
-  3. プレビューを確かめ、**Create a merge commit** で取り込む。マージ画面の **Delete branch** は押さない（PR の head は develop そのもの）
+  1. develop から `master` への PR を作り、公開対象の Issue ごとに `Closes #番号` を書く。CI（release-check）は、PR のマージ結果に `.state/` がないことと、リリースの版を決められることを確かめる（版は PR のチェックの Summary に出る）
+  2. 版を自分で決めるとき（メジャーを上げるときなど）は、PR の本文に `バージョン: v1.0.0` の 1 行を書く
+  3. プレビュー（表示される版も）を確かめ、**Create a merge commit** で取り込む。マージ画面の **Delete branch** は押さない（PR の head は develop そのもの）
 - リリース PR を開いているあいだに develop へマージすると、その変更もリリースに入る。リリースの中身を固めたいときは、マージを控える。
 - master へは直接コミットしない。緊急で直接直すときは、下の手順で Ruleset を一時的に止め、直したあとで master を develop に取り込む（取り込まないと、次のリリースで競合する）。日次処理ではバージョンを更新しない。
 - master には Ruleset「master」を付けている（#317）。
   - 変更は PR からだけ（承認は求めない）
-  - `lint`・`test`・`release-check` が通らないとマージできない（`VERSION` を上げていないリリース PR も止まる）
+  - `lint`・`test`・`release-check` が通らないとマージできない（版を決められないリリース PR も止まる）
   - マージの方法は **Create a merge commit** だけ
   - 強制 push とブランチの削除は禁止
   - 例外（bypass）はない。緊急で master を直接直すときは、Settings → Rules → Rulesets で「master」の Enforcement を Disabled にし、直したら Active に戻す
-- master で `VERSION` が変わると、*Tag release*（`release-tag.yml`）がそのマージコミットに `v<VERSION>` のタグを付け、GitHub のリリースを作る（本文は GitHub が自動で作るリリースノート）。手で付ける必要はない。同じバージョンでやり直しても重ならない（#306）
+- バージョンはタグ（`vX.Y.Z`）だけで持つ（`VERSION` ファイルはない。#315）。次の版は `tools/version.py` が決める。
+  - 前のリリース（いちばん大きいバージョンのタグ）のあとに取り込んだ PR に `enhancement` が 1 つでもあれば、マイナーを上げる（0.1.4 → 0.2.0）。それ以外のラベルだけなら、リビジョンを上げる（0.1.4 → 0.1.5）
+  - リリース PR の本文の `バージョン: vX.Y.Z` があれば、その版にする。確かめるのは形式と、前のリリースより大きいことだけ（ラベルとの整合性は見ない）。本文を書き換えると、チェックがやり直される
+  - 前のリリースのあとに取り込んだ PR がなく、版の指定もなければ、release-check が止める（中身のないリリースを防ぐ）
+  - サイトの版の表示は、本番が `v0.1.5`、本番 PR のプレビューがマージしたときの版、開発が次に出す予定の版に `-dev` を付けたもの（`v0.1.5-dev`。取り込んだ PR がなければ前のリリースの版）。手元で書き出すと `dev`（`--version` で変えられる）
+- master に push されると（リリース PR をマージすると）、*Tag release*（`release-tag.yml`）が同じ計算で版を決め、マージコミットにタグを付けて、GitHub のリリースを作る（本文は GitHub が自動で作るリリースノート）。手で付ける必要はない。同じ版でやり直しても重ならない（#306）
 
 ## 4. Cloudflare Pages への公開
 
@@ -149,8 +154,10 @@ npx wrangler r2 object put warriors-road-state/develop/latest.tar.gz --file stat
 | `セーブが別の実行で更新されています`（R2 に保存するとき） | 取得してから保存するまでに、別の実行が R2 の最新を置き換えた。もう一度実行する |
 | `<ゲーム> に .state/heroes.json がありません` | R2 に置いたゲームが `R2_STATE_BRANCHES` から外れている。Variable を直してから、もう一度実行する |
 | release-check が `master 宛ての PR に .state/ が含まれています` で失敗する | develop に `.state/` が入った。develop 宛ての PR で `git rm -r --cached .state` してから、リリースし直す |
-| *Tag release* が `タグ v… は別のコミット（…）に付いています` で失敗する | master の `VERSION` が、すでにタグのあるバージョンに変わった（手で戻したなど）。develop で `VERSION` を上げてから、リリースし直す |
-| master 宛ての PR のマージボタンが押せない | 必須のチェック（`lint`・`test`・`release-check`）が通っていない。release-check なら `VERSION` を上げたか、`.state/` が入っていないかを確かめる |
+| *Tag release* が `タグ v… は別のコミット（…）に付いています` で失敗する | その版のタグが、手で別のコミットに付けられている。タグを確かめて、リリース PR の本文の `バージョン:` で別の版を指定し、リリースし直す |
+| release-check が `前のリリースのあとに取り込んだ PR がありません` で失敗する | 公開する変更がない。develop に変更を入れてからリリースする |
+| release-check が `「バージョン:」の版は…` / `…より大きくありません` で失敗する | リリース PR の本文の `バージョン:` の書き方か版が違う。`v1.2.3` の形で、前のリリースより大きい版を書く（書き換えるとチェックがやり直される） |
+| master 宛ての PR のマージボタンが押せない | 必須のチェック（`lint`・`test`・`release-check`）が通っていない。release-check なら、版を決められるか（上の 2 行）と、`.state/` が入っていないかを確かめる |
 | master への push が `GH013: Repository rule violations` で拒まれる | Ruleset「master」で、直接の push を禁止している。develop から PR でリリースする。緊急で直すときは「3. 開発と本番リリース」の手順で Ruleset を一時的に Disabled にする。毎日の実行などの保存で出たときは、master が `R2_STATE_BRANCHES` から外れている（Variable を直す） |
 | `Cloudflare の API トークンを確かめられませんでした` | `CLOUDFLARE_API_TOKEN` が無効、または呼び出し元のワークフローから Secret が渡されていない |
 | 実行が数十分遅れる | Actions の cron は遅延することがある（仕様） |
