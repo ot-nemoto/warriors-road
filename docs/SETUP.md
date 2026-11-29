@@ -36,6 +36,7 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
 - 番付 Gist は本番のみ。開発側は `python scripts/rpg.py --no-gist` でセーブを保存し、番付は開発版サイトで確認する。
 - 本番と開発のセーブが混ざらないように、本番へは毎回 `python tools/release.py` でリリースブランチを作る（develop を checkout して実行する）。最新の master を元に develop を取り込み、`.state/` があれば取り除き、`VERSION` の末尾を 1 つ上げる。コードの競合を解決し直す場合は、リリース準備時のエラーメッセージに従う。
 - リリースブランチから `master` への PR を作り、公開対象の Issue ごとに `Closes #番号` を書く。CI は PR のマージ結果に `.state/` がないことと、バージョンを確認する。プレビュー確認後は **Create a merge commit** で取り込む。日次処理ではバージョンを更新しない。
+- master で `VERSION` が変わると、*Tag release*（`release-tag.yml`）がそのマージコミットに `v<VERSION>` のタグを付け、GitHub のリリースを作る（本文は GitHub が自動で作るリリースノート）。手で付ける必要はない。同じバージョンでやり直しても重ならない（#306）
 
 ## 4. Cloudflare Pages への公開
 
@@ -59,13 +60,12 @@ Variable `R2_STATE_BRANCHES`（空白区切り）に入れたゲームは、状�
 R2 の読み書きは `.github/actions/r2-state` にまとめている。
 
 今は **master と develop の両方を R2 に置いている**（`R2_STATE_BRANCHES=develop master`。develop は 2026-11-28、master は 2026-11-29 に切り替え）。
-develop の `.state/` は消した。master に残っている古い `.state/` は、#301 のあとの最初のリリース（v0.1.4）で `tools/release.py` が取り除く。
+どちらのブランチにも `.state/` はない（master の古い `.state/` は v0.1.4 のリリースで取り除いた）。
 `.state/` は `.gitignore` に入れてあるので、手元で展開してもコミットされない。
 
 - `R2_STATE_BRANCHES` は `develop master` のまま変えない。
   ゲームが外れるとコミットで保存する処理に戻るが、ブランチに `.state/heroes.json` がないので、毎日の実行・登録・引退とサイトの書き出しは止まる（空のゲームとして進めない）
-- PR に `.state/` を入れない。master 宛ての PR に入っていれば CI（release-check）が止める。
-  v0.1.4 のリリースまでは master に `.state/` が残っているので、`tools/release.py` で作ったもの以外の master 宛ての PR は release-check で止まる（master 宛ての PR はリリースだけにする）
+- PR に `.state/` を入れない。master 宛ての PR に入っていれば CI（release-check）が止める。`tools/release.py` はリリースブランチから `.state/` を取り除く
 - 毎日のコミットがなくなったので、keepalive（`.state/last-run` のコミット）は効かない。**リポジトリに 60 日動きがないと、定期実行が止まる**。定期実行は master のワークフローで動くので、develop へのコミットが「動き」として数えられるかは確実ではない。止まらない仕組みを決めるまでは、**少なくとも 60 日に 1 回は master へリリースする**。止まらない仕組みは、開発が落ち着いたら決める（#301）
 - Actions の Secret が渡らない PR（Dependabot・フォークなど）では、本番 PR のプレビューは作られない（R2 の状態を取得できないため）
 
@@ -138,5 +138,6 @@ npx wrangler r2 object put warriors-road-state/develop/latest.tar.gz --file stat
 | `セーブが別の実行で更新されています`（R2 に保存するとき） | 取得してから保存するまでに、別の実行が R2 の最新を置き換えた。もう一度実行する |
 | `<ゲーム> に .state/heroes.json がありません` | R2 に置いたゲームが `R2_STATE_BRANCHES` から外れている。Variable を直してから、もう一度実行する |
 | release-check が `master 宛ての PR に .state/ が含まれています` で失敗する | リリースブランチに `.state/` が入った。`git rm -r .state` してから push し直す |
+| *Tag release* が `タグ v… は別のコミット（…）に付いています` で失敗する | master の `VERSION` が、すでにタグのあるバージョンに変わった（手で戻したなど）。`tools/release.py` でリリースし直して、バージョンを上げる |
 | `Cloudflare の API トークンを確かめられませんでした` | `CLOUDFLARE_API_TOKEN` が無効、または呼び出し元のワークフローから Secret が渡されていない |
 | 実行が数十分遅れる | Actions の cron は遅延することがある（仕様） |
