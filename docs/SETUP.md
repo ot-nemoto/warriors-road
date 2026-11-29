@@ -194,7 +194,7 @@ Issue「毎日の実行を動かす Worker の GitHub のトークンを作り�
 
 1. GitHub → Settings → Developer settings → Fine-grained tokens で、そのトークンの **Regenerate token** を押す（期限は 1 年。権限はそのまま）。古いトークンはすぐ使えなくなるので、続けて 2 を行う
 2. `cd cloudflare/scheduler && npx wrangler@4.168.0 secret put GITHUB_TOKEN` で、新しいトークンに置き換える
-3. Issue を閉じる（置き換えずに閉じると、次の日にまた作られる）
+3. Issue を閉じる（置き換えずに閉じると、期限までは次の日にまた作られる。**期限が切れたあとは、Worker が GitHub を呼べないので作られない**。置き換えてから閉じる）
 
 ### 止まったとき
 

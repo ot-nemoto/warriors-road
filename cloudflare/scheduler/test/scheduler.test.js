@@ -85,9 +85,34 @@ describe("run", () => {
     assert.deepEqual(calls[2].body, { ref: "develop", inputs: { days: "29", expires: "2027-01-30 00:00:00 UTC" } });
   });
 
-  it("期限のないトークンなら、token-expiry.yml を動かさない", async () => {
+  it("期限を読めなければ、token-expiry.yml を動かさない", async () => {
+    respond = withExpiration("2027/01/10");
     await run(env, NOW);
-    assert.ok(!calls.some((c) => c.workflow === EXPIRY_WORKFLOW));
+    assert.deepEqual(
+      calls.map((c) => c.workflow),
+      DAILY,
+    );
+  });
+
+  it("期限が片方の応答にしかなくても、その期限で判定する", async () => {
+    respond = (workflow) =>
+      workflow === DAILY[0] ? withExpiration("2027-01-10 00:00:00 UTC")() : new Response(null, { status: 204 });
+    await run(env, NOW);
+    assert.deepEqual(
+      calls.map((c) => c.workflow),
+      [...DAILY, EXPIRY_WORKFLOW],
+    );
+  });
+
+  it("毎日の実行が 2 つとも失敗しても、失敗した応答の期限で判定する", async () => {
+    const headers = { "GitHub-Authentication-Token-Expiration": "2027-01-10 00:00:00 UTC" };
+    respond = (workflow) =>
+      workflow === EXPIRY_WORKFLOW ? new Response(null, { status: 204 }) : new Response("Not Found", { status: 404, headers });
+    await assert.rejects(run(env, NOW), /develop-adventure\.yml を動かせませんでした: HTTP 404/);
+    assert.deepEqual(
+      calls.map((c) => c.workflow),
+      [...DAILY, EXPIRY_WORKFLOW],
+    );
   });
 
   it("片方が失敗しても、もう片方は動かし、最後に失敗する", async () => {

@@ -26,6 +26,7 @@ export function daysLeft(expiration, now) {
   return Math.floor((expiration.getTime() - now.getTime()) / DAY);
 }
 
+/** workflow_dispatch を呼ぶ。返すのは、成功したかと、応答のトークンの期限（失敗した応答にも付く）。 */
 async function dispatch(env, workflow, inputs) {
   const response = await fetch(`https://api.github.com/repos/${env.REPOSITORY}/actions/workflows/${workflow}/dispatches`, {
     method: "POST",
@@ -38,26 +39,26 @@ async function dispatch(env, workflow, inputs) {
     },
     body: JSON.stringify(inputs ? { ref: env.REF, inputs } : { ref: env.REF }),
   });
-  if (!response.ok) {
-    const text = (await response.text()).replace(/\s+/g, " ").trim().slice(0, 300);
-    throw new Error(`${workflow} を動かせませんでした: HTTP ${response.status} ${text}`);
+  const expiration = response.headers.get("github-authentication-token-expiration");
+  if (response.ok) {
+    console.log(`${workflow} を動かしました`);
+    return { error: null, expiration };
   }
-  return response.headers.get("github-authentication-token-expiration");
+  const text = (await response.text()).replace(/\s+/g, " ").trim().slice(0, 300);
+  const error = new Error(`${workflow} を動かせませんでした: HTTP ${response.status} ${text}`);
+  console.error(error.message);
+  return { error, expiration };
 }
 
 /** 毎日の実行を動かし、トークンの期限が近ければ token-expiry.yml も動かす。どれかが失敗したら、最後に例外を投げる（Worker の失敗として記録される）。 */
 export async function run(env, now = new Date()) {
   const errors = [];
   let expiration = null;
-  // 片方が失敗しても、もう片方は動かす
+  // 片方が失敗しても、もう片方は動かす。期限は失敗した応答からも読む（ワークフローの名前が違うなどで、トークンは有効なとき）
   for (const workflow of DAILY) {
-    try {
-      expiration = (await dispatch(env, workflow)) ?? expiration;
-      console.log(`${workflow} を動かしました`);
-    } catch (e) {
-      errors.push(e);
-      console.error(e.message);
-    }
+    const result = await dispatch(env, workflow);
+    if (result.error) errors.push(result.error);
+    expiration = result.expiration ?? expiration;
   }
 
   const expires = parseExpiration(expiration);
@@ -65,13 +66,8 @@ export async function run(env, now = new Date()) {
     const days = daysLeft(expires, now);
     console.log(`トークンの期限: ${expiration}（残り ${days} 日）`);
     if (days < WARN_DAYS) {
-      try {
-        await dispatch(env, EXPIRY_WORKFLOW, { days: String(days), expires: expiration });
-        console.log(`${EXPIRY_WORKFLOW} を動かしました`);
-      } catch (e) {
-        errors.push(e);
-        console.error(e.message);
-      }
+      const result = await dispatch(env, EXPIRY_WORKFLOW, { days: String(days), expires: expiration });
+      if (result.error) errors.push(result.error);
     }
   } else if (expiration) {
     console.warn(`トークンの期限を読めませんでした: ${expiration}`);
