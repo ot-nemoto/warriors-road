@@ -1,0 +1,58 @@
+name: Tag release
+
+# master で VERSION が変わったら（リリース PR をマージしたら）、そのコミットに v<VERSION> のタグを付け、
+# GitHub のリリースを作る（#306）。本文は GitHub が自動で作るリリースノート。
+# 毎日の実行・登録・引退は VERSION を変えないので動かない。
+# 同じバージョンでやり直しても、タグとリリースがあれば何もしない。同じタグが別のコミットに付いていたら止める。
+
+on:
+  push:
+    branches: [master]
+    paths: [VERSION]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::VERSION が 0.1.0 の形式ではありません: $version"
+            exit 1
+          fi
+          tag="v$version"
+
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
+          if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
+            echo "::error::タグ $tag は別のコミット（$existing）に付いています。VERSION を上げ忘れていないか確かめてください"
+            exit 1
+          fi
+
+          if gh release view "$tag" --json tagName > /dev/null 2>&1; then
+            echo "$tag のリリースはすでにあります。"
+            exit 0
+          fi
+          if [ -n "$existing" ]; then
+            gh release create "$tag" --verify-tag --title "$tag" --generate-notes
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          fi
+          echo "$tag のタグとリリースを作りました。"
