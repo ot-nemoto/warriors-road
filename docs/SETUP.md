@@ -40,6 +40,12 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
   3. プレビューを確かめ、**Create a merge commit** で取り込む。マージ画面の **Delete branch** は押さない（PR の head は develop そのもの）
 - リリース PR を開いているあいだに develop へマージすると、その変更もリリースに入る。リリースの中身を固めたいときは、マージを控える。
 - master へは直接コミットしない。直接直したときは、そのあと master を develop に取り込む（取り込まないと、次のリリースで競合する）。日次処理ではバージョンを更新しない。
+- master には Ruleset「master」を付けている（#317）。
+  - 変更は PR からだけ（承認は求めない）
+  - `lint`・`test`・`release-check` が通らないとマージできない（`VERSION` を上げていないリリース PR も止まる）
+  - マージの方法は **Create a merge commit** だけ
+  - 強制 push とブランチの削除は禁止
+  - 例外（bypass）はない。緊急で master を直接直すときは、Settings → Rules → Rulesets で「master」の Enforcement を Disabled にし、直したら Active に戻す
 - master で `VERSION` が変わると、*Tag release*（`release-tag.yml`）がそのマージコミットに `v<VERSION>` のタグを付け、GitHub のリリースを作る（本文は GitHub が自動で作るリリースノート）。手で付ける必要はない。同じバージョンでやり直しても重ならない（#306）
 
 ## 4. Cloudflare Pages への公開
@@ -143,5 +149,7 @@ npx wrangler r2 object put warriors-road-state/develop/latest.tar.gz --file stat
 | `<ゲーム> に .state/heroes.json がありません` | R2 に置いたゲームが `R2_STATE_BRANCHES` から外れている。Variable を直してから、もう一度実行する |
 | release-check が `master 宛ての PR に .state/ が含まれています` で失敗する | develop に `.state/` が入った。develop 宛ての PR で `git rm -r --cached .state` してから、リリースし直す |
 | *Tag release* が `タグ v… は別のコミット（…）に付いています` で失敗する | master の `VERSION` が、すでにタグのあるバージョンに変わった（手で戻したなど）。develop で `VERSION` を上げてから、リリースし直す |
+| master 宛ての PR のマージボタンが押せない | 必須のチェック（`lint`・`test`・`release-check`）が通っていない。release-check なら `VERSION` を上げたか、`.state/` が入っていないかを確かめる |
+| master への push が `GH013: Repository rule violations` で拒まれる | Ruleset「master」で、直接の push を禁止している。develop から PR でリリースする |
 | `Cloudflare の API トークンを確かめられませんでした` | `CLOUDFLARE_API_TOKEN` が無効、または呼び出し元のワークフローから Secret が渡されていない |
 | 実行が数十分遅れる | Actions の cron は遅延することがある（仕様） |
