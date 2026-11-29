@@ -1,4 +1,7 @@
-"""本番リリースの作業ブランチを作る。GitHub Actions ではマージ結果を検査する。"""
+"""本番リリースの作業ブランチを作る。GitHub Actions ではマージ結果を検査する。
+
+ゲームの状態（.state/）は Cloudflare R2 に置くので、リポジトリには入れない（#301）。
+"""
 
 from __future__ import annotations
 
@@ -42,7 +45,8 @@ def prepare() -> None:
   merge = git("merge", "--no-ff", "--no-commit", develop, check=False)
   if merge.returncode and git("rev-parse", "--verify", "-q", "MERGE_HEAD", check=False).returncode:
     raise SystemExit("develop のマージを開始できませんでした")
-  git("restore", f"--source={master}", "--staged", "--worktree", "--", ".state/")
+  # 状態は R2 に置くので、リポジトリの .state/ は取り除く（master に残っていた分も、この取り込みで消える）
+  git("rm", "-r", "-q", "--ignore-unmatch", "--", ":(top).state/")
   git("restore", f"--source={master}", "--staged", "--worktree", "--", "VERSION")
   if git("diff", "--cached", "--quiet", check=False).returncode == 0:
     git("merge", "--abort")
@@ -56,15 +60,15 @@ def prepare() -> None:
   git("add", "--", ":(top)VERSION")
   if git("diff", "--name-only", "--diff-filter=U").stdout:
     raise SystemExit(
-      "VERSION と本番セーブを準備しました。コードの競合のみ解決し、git commit でマージを完了してください"
+      "VERSION を準備し、.state/ を取り除きました。コードの競合のみ解決し、git commit でマージを完了してください"
     )
   git("commit", "-m", f"Release v{version}")
   print(f"{branch} を作成しました。master 宛ての PR を作ってください。")
 
 
 def check_candidate(base: str, candidate: str) -> None:
-  if git("diff", "--name-only", base, candidate, "--", ".state/").stdout:
-    raise SystemExit("master 宛ての PR に .state/ の変更が含まれています")
+  if git("ls-tree", "-r", "--name-only", candidate, "--", ".state/").stdout:
+    raise SystemExit("master 宛ての PR に .state/ が含まれています（ゲームの状態は R2 に置く）")
   old = git("show", f"{base}:VERSION", check=False)
   new = git("show", f"{candidate}:VERSION").stdout.strip()
   if old.returncode:
@@ -77,7 +81,9 @@ def check_candidate(base: str, candidate: str) -> None:
 
 def main() -> None:
   ap = argparse.ArgumentParser(description=__doc__)
-  ap.add_argument("--check", nargs=2, metavar=("BASE", "CANDIDATE"), help="マージ結果の .state/ と VERSION を検査する")
+  ap.add_argument(
+    "--check", nargs=2, metavar=("BASE", "CANDIDATE"), help="マージ結果に .state/ がないことと VERSION を検査する"
+  )
   args = ap.parse_args()
   if args.check:
     check_candidate(*args.check)

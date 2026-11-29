@@ -10,7 +10,7 @@ flowchart LR
         direction TB
         test["Test<br/>（unittest）"]
         rpg["rpg.py（world.py・game.py・store.py・view.py）<br/>現役のもののふを全員 1 日進める"]
-        commit["Commit state<br/>（master に直接コミット）"]
+        commit["Save state to R2<br/>（R2 の最新を置き換える。コミットしない）"]
         test ==> rpg ==> commit
     end
 
@@ -19,11 +19,11 @@ flowchart LR
         retire["retire-hero.yml<br/>もののふを引退"]
     end
 
-    subgraph state[".state/（master にコミット）"]
+    subgraph state[".state/（R2 の master/latest.tar.gz）"]
         heroes[("heroes.json<br/>もののふ管理シート")]
         board[("board.json<br/>番付の Gist の ID")]
         heroState[("heroes/&lt;id&gt;.json<br/>もののふごとの状態・持ち物・日誌・シーズンの記録")]
-        lastRun[("last-run<br/>keepalive 用の日付")]
+        lastRun[("last-run<br/>最終実行日")]
     end
 
     world[("world/*.json<br/>シーズン・MAP・敵・武具・依頼")]
@@ -45,8 +45,8 @@ flowchart LR
 
 - 太線（`master-adventure.yml` の中）: ステップの実行順。各ステップの実行条件は下の「毎日の workflow の処理順」を参照
 - 実線: データの読み書き
-- 手動実行の workflow は毎日の workflow と同じ `concurrency` グループで、`.state/` への書き込みが重ならないようにしている
-- Variable `R2_STATE_BRANCHES` に入れたゲームは、`.state/` をブランチにコミットせず Cloudflare R2 に置く（下の「状態を R2 に置くゲーム」）
+- 手動実行の workflow は毎日の workflow と同じ `concurrency` グループで、状態の書き込みが重ならないようにしている
+- `.state/` はリポジトリにコミットせず Cloudflare R2 に置く（下の「状態を R2 に置く」）。図の `.state/` は、R2 から取得して展開したもの
 
 ## ファイルごとの役割
 
@@ -58,7 +58,7 @@ flowchart LR
 | `.state/board.json` | `rpg.py`（最初の毎日の実行） | 番付の Gist の ID と URL | 毎日更新する番付の Gist |
 | `.state/guild.json` | `rpg.py`（毎日の実行） | 町ごとの口入れ屋の高札（日をまたいで残る。受付中・受注中・達成・失敗） | もののふが依頼を受ける（早い者勝ち）。サイトの口入れ屋のページで、受付の残り日数と受けたもののふを出す |
 | サイト（GitHub Pages） | `website.py`（`pages.yml`） | 地図・番付・口入れ屋の今日の依頼・もののふの詳細の HTML（`.state/` と `world/` から書き出す。コミットしない） | ブラウザで見る。番付の Gist からリンクする |
-| `.state/last-run` | Commit state ステップ | 最終実行日（JST） | 60 日無活動で scheduled workflow が止まるのを防ぐ（keepalive） |
+| `.state/last-run` | Record the last daily run ステップ | 最終実行日（JST） | 記録だけ（R2 に置くので、keepalive にはならない） |
 
 `.state/` の各ファイルの JSON 構成・項目の意味・例は [STATE_FORMAT.md](STATE_FORMAT.md) を参照してください。
 
@@ -77,7 +77,7 @@ sequenceDiagram
     participant RP as rpg.py
     participant G as 番付の Gist
     participant S as .state/*
-    participant M as master
+    participant M as R2
 
     WF->>WF: Test（unittest）
     Note over WF,RP: Test が失敗したら rpg.py はスキップ。もののふがいなければ何もしない
@@ -87,17 +87,16 @@ sequenceDiagram
         RP->>S: heroes/<id>.json を 1 日分進める（行動回数は毎日同じ、出来事は乱数。シーズンが変わったら持ち物以外をリセット。処理済みなら進めない。実行されなかった日があればさかのぼって進める）
     end
     RP->>G: 番付の Gist を更新（board.json がなければ作って記録）
-    Note over WF,M: Commit state は前のステップが失敗しても実行（!cancelled()）
+    Note over WF,M: 保存は前のステップが失敗しても実行（!cancelled()）
     WF->>S: last-run を更新
-    WF->>M: .state/* に変更があればコミットし、pull --rebase してから push
+    WF->>M: .state/* を tar.gz にまとめ、R2 にスナップショットを書いてから最新を置き換える
 ```
 
-毎日の実行が終わると（成功・失敗にかかわらず）、`pages.yml` がコミットされた最新の状態で CI（リンター・フォーマット・テスト）を確かめ、通ったらサイトを書き出して GitHub Pages に公開する。
-毎日の実行のコミットは GITHUB_TOKEN で push するので push では動かず、`workflow_run` で受ける（もののふの登録・引退のあとも同じ）。
+毎日の実行が終わると（成功・失敗にかかわらず）、`pages.yml` が `workflow_run` で動き、ブランチの先端のコードで CI（リンター・フォーマット・テスト）を確かめる。通ったら、R2 の最新の状態からサイトを書き出して公開する（もののふの登録・引退のあとも同じ）。
 
-## 状態を R2 に置くゲーム
+## 状態を R2 に置く
 
-Variable `R2_STATE_BRANCHES` に入れたゲームは、`.state/` の中身を tar.gz にまとめて Cloudflare R2 に置く（#301。設定は [SETUP.md](SETUP.md) の「5. ゲームの状態を R2 に置く」）。
+Variable `R2_STATE_BRANCHES` に入れたゲーム（今は `develop master`）は、`.state/` の中身を tar.gz にまとめて Cloudflare R2 に置く（#301。設定は [SETUP.md](SETUP.md) の「5. ゲームの状態を R2 に置く」）。
 
 ```mermaid
 sequenceDiagram
@@ -128,12 +127,12 @@ sequenceDiagram
     participant U as 手動実行
     participant RP as rpg.py
     participant S as .state/*
-    participant M as master
+    participant M as R2
 
     U->>RP: new-game.yml（もののふの名前）
     RP->>S: heroes.json に登録、heroes/<id>.json を作る（Gist は作らない）
-    S->>M: コミット
+    S->>M: 保存
     U->>RP: retire-hero.yml（ID か名前）
     RP->>S: heroes.json の active を false に
-    S->>M: コミット
+    S->>M: 保存
 ```
