@@ -40,10 +40,14 @@ jobs:
           tag="v$version"
 
           existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
-            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
-          if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
-            echo "::error::タグ $tag は別のコミット（$existing）に付いています。VERSION を上げ忘れていないか確かめてください"
-            exit 1
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")
+          if [ -n "$existing" ]; then
+            # 注釈付きタグでも比べられるように、タグが指すコミットで比べる
+            commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)
+            if [ "$commit" != "$GITHUB_SHA" ]; then
+              echo "::error::タグ $tag は別のコミット（$commit）に付いています。VERSION を上げ忘れていないか確かめてください"
+              exit 1
+            fi
           fi
 
           if gh release view "$tag" --json tagName > /dev/null 2>&1; then
