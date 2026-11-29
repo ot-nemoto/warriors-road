@@ -233,11 +233,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ needs.resolve.outputs.branch }}
+        # 本番 PR のプレビューは、版を決められなければ止める（release-check と同じ）。
+        # master・develop は、版を決められなくても（API の一時的な失敗など）公開を止めない。
+        # master は最新のタグ、develop は dev を表示する
         run: |
           case "$BRANCH" in
-            develop) version=$(python tools/version.py --dev) ;;
             pr-*) version=$(python tools/version.py --pr "${BRANCH#pr-}") ;;
-            *) version=$(python tools/version.py) ;;
+            develop)
+              if ! version=$(python tools/version.py --dev); then
+                echo "::warning::表示する版を決められなかったので dev を表示します"
+                version=dev
+              fi
+              ;;
+            *)
+              if ! version=$(python tools/version.py); then
+                version=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+                echo "::warning::表示する版を決められなかったので、最新のタグ（${version:-dev}）を表示します"
+                version=${version:-dev}
+              fi
+              ;;
           esac
           echo "表示する版: $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
