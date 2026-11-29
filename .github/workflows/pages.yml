@@ -1,16 +1,19 @@
 name: Publish site (GitHub Pages)
 
 # CI（リンター・フォーマット・テスト）と、サイトの公開をまとめたワークフロー。
-# - PR を作った・更新したとき: CI だけ（公開はしない）
-# - master に push されたとき（世界やプログラムを変えたとき）: CI が通ったら公開する
-# - 毎日の実行・もののふの登録・引退のあと（状態は R2 に保存してコミットしないので、push ではなく workflow_run で受ける）:
-#   CI が通ったら公開する（毎日の公開は、テストが通れば公開する。リンター・フォーマットの失敗では止めない）
-# - 手動: 選んだブランチで CI を走らせ、master のときだけ公開する
+# - PR を作った・更新したとき: CI。同じリポジトリから master 宛ての PR（本番 PR）なら、Cloudflare Pages に
+#   プレビュー（pr-<番号>）も公開する（GitHub Pages には公開しない）
+# - master・develop に push されたとき（世界やプログラムを変えたとき）: CI が通ったら公開する
+# - 毎日の実行・もののふの登録・引退のあと: CI が通ったら公開する（毎日の公開は、テストが通れば公開する。リンター・フォーマットの失敗では止めない）。
+#   状態は R2 に保存してコミットしない。R2 に置いていないゲームはコミットするが、GITHUB_TOKEN による push なので push では動かない。
+#   そのため workflow_run で受ける
+# - 手動: 選んだブランチで CI を走らせ、master・develop のときだけ公開する
 # 公開: 今の状態と世界（world/）から、絵図・番付・町・口入れ屋・武具のサイトを書き出して
 # Cloudflare Pages と GitHub Pages に公開する（scripts/website.py。冒険は進めない。書き出したファイルはコミットしない）。
 # GitHub Pages は master だけで、Variable PRODUCTION_SITE_URL があれば各ページを移転先への案内にする。
 # 今の状態は R2 の <ブランチ>/latest.tar.gz から読む（Variable R2_STATE_BRANCHES にないブランチは、リポジトリの .state/）。
-# 本番 PR のプレビューは本番（master）の状態を使う。書き出したあとで R2 の状態が更新されていたら、古い生成物は公開しない。
+# 本番 PR のプレビューは本番（master）の状態を使う。書き出したあとで R2 の状態が更新されていたら、古い生成物は公開しない
+# （本番 PR のプレビューは除く。理由は cloudflare-deploy の fresh に書いた）。
 # 公開の deploy-pages が一時的に失敗したら、30 秒待って 1 回だけやり直す。
 # CI と公開は、最初に決めた同じコミット（resolve の sha）で行う（途中で master が進んでも、確かめていないものは公開しない）。
 # リポジトリの Settings → Pages の Source を「GitHub Actions」にしておくこと。
@@ -290,7 +293,6 @@ jobs:
       - id: fresh
         env:
           R2: ${{ needs.load-state.outputs.r2 }}
-          BRANCH: ${{ needs.resolve.outputs.branch }}
           BUILT: ${{ needs.load-state.outputs.etag }}
           LATEST: ${{ steps.latest.outputs.etag }}
         run: |
