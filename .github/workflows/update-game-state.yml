@@ -104,6 +104,7 @@ jobs:
 
       # コミットで保存するゲームなのに状態がなければ止める（R2 に置いたゲームが R2_STATE_BRANCHES から外れたとき、
       # 空のゲームとして進めてしまわないように。#301）。最初から始めるゲームは、先に .state/heroes.json（[]）を git add -f でコミットしておく
+      # （master はコミットで保存する処理に戻せない。リリースのたびに tools/release.py が .state/ を消し、release-check も .state/ を拒むため）
       - name: Check the state in the branch
         if: needs.load-state.outputs.r2 != 'true'
         env:
@@ -124,7 +125,9 @@ jobs:
           if [ "$R2" = true ]; then
             echo "tree=$ETAG" >> "$GITHUB_OUTPUT"
           else
-            echo "tree=$(git rev-parse --verify HEAD:.state)" >> "$GITHUB_OUTPUT"
+            # 取れなかったら止める（空の目印のまま進むと、保存を飛ばして成功扱いになるため）
+            tree=$(git rev-parse --verify HEAD:.state)
+            echo "tree=$tree" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/setup-python@v6
