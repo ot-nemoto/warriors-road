@@ -2,3 +2,6 @@ __pycache__/
 
 # 地図づくりの途中のファイル（tools/worldgen/make.py）
 tools/worldgen/.cache/
+
+# ゲームの状態は Cloudflare R2 に置き、リポジトリには入れない（#301。手元で展開してもコミットしない）
+/.state/
