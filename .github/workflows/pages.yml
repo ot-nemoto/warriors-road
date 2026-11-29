@@ -7,6 +7,8 @@ name: Publish site (GitHub Pages)
 # - 毎日の実行・もののふの登録・引退のあと: CI が通ったら公開する（毎日の公開は、テストが通れば公開する。リンター・フォーマットの失敗では止めない）。
 #   状態は R2 に保存してコミットしない。R2 に置いていないゲームはコミットするが、GITHUB_TOKEN による push なので push では動かない。
 #   そのため workflow_run で受ける
+#   workflow_run はデフォルトブランチ（develop）の pages.yml で動くので、本番のゲームの公開は master の pages.yml に引き継ぐ
+#   （handoff。workflow_dispatch の after_game。リリース前の変更を本番の公開に入れない。#314）
 # - 手動: 選んだブランチで CI を走らせ、master・develop のときだけ公開する
 # 公開: 今の状態と世界（world/）から、絵図・番付・町・口入れ屋・武具のサイトを書き出して
 # Cloudflare Pages と GitHub Pages に公開する（scripts/website.py。冒険は進めない。書き出したファイルはコミットしない）。
@@ -29,8 +31,14 @@ on:
   workflow_run:
     workflows: ["Advance hero adventure (text RPG)", "Advance development game", "New game (add a hero)", "Retire hero"]
     types: [completed]
-    branches: [master]
+    # 定期実行はデフォルトブランチ（develop）で、手動実行は選んだブランチで動く
+    branches: [master, develop]
   workflow_dispatch:
+    inputs:
+      after_game:
+        description: "本番のゲームを進めたあとの公開（develop のワークフローから引き継いだもの。手で選ばない）"
+        type: boolean
+        default: false
 
 # PR は同じ PR の古い実行を取り消す。それ以外は取り消さない（コミットごとに CI の結果を残す）。
 # 公開どうしの順番は、publish ジョブの concurrency で決める
@@ -54,6 +62,7 @@ jobs:
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
       branch: ${{ steps.sha.outputs.branch }}
+      handoff: ${{ steps.sha.outputs.handoff }}
     steps:
       - id: sha
         env:
@@ -81,11 +90,32 @@ jobs:
             if [ -z "$sha" ]; then
               branch=''
             fi
+            # 本番のゲームの公開は、master のワークフローで行う（リリース前の変更を本番に入れない。#314）。
+            # ここが master のワークフローでなければ（デフォルトブランチの develop で動いたとき）、master に引き継ぐ
+            if [ "$branch" = master ] && [ "$GITHUB_REF" != refs/heads/master ]; then
+              echo "handoff=true" >> "$GITHUB_OUTPUT"
+              branch=''
+            fi
           elif [[ "$GITHUB_REF" == refs/heads/master || "$GITHUB_REF" == refs/heads/develop ]]; then
             branch="$GITHUB_REF_NAME"
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+  # 本番のゲームを進めたあとの公開を、master の pages.yml に引き継ぐ（#314）
+  handoff:
+    needs: resolve
+    if: needs.resolve.outputs.handoff == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref master -f after_game=true
+          echo "本番の公開を master のワークフローに引き継ぎました。"
 
   # ゲームの状態を R2 に置いているとき（Variable R2_STATE_BRANCHES。#301）、書き出しに使う状態を R2 から取得する。
   # 本番 PR のプレビューは本番（master）の状態を使う。トークンは、コードを動かすジョブには渡さない
@@ -114,11 +144,11 @@ jobs:
           echo "game=$game" >> "$GITHUB_OUTPUT"
           echo "r2=$r2" >> "$GITHUB_OUTPUT"
 
-      # R2 を扱う action は master のものを使う（PR のコードは動かさない）
+      # R2 を扱う action は、そのゲームのブランチ（master か develop）のものを使う（PR のコードは動かさない。#314）
       - if: steps.storage.outputs.r2 == 'true'
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ steps.storage.outputs.game }}
           sparse-checkout: .github/actions
           persist-credentials: false
 
@@ -264,7 +294,7 @@ jobs:
       ${{ always() && needs.resolve.outputs.branch == 'master'
           && needs.resolve.result == 'success' && needs.load-state.result == 'success' && needs.test.result == 'success'
           && needs.version.result == 'success'
-          && (needs.lint.result == 'success' || github.event_name == 'workflow_run') }}
+          && (needs.lint.result == 'success' || github.event_name == 'workflow_run' || inputs.after_game) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # 公開は途中で止めると壊れることがあるので、実行中のものは止めない（待っている古い公開は、新しいものに置き換わる）
@@ -342,7 +372,7 @@ jobs:
       - if: needs.load-state.outputs.r2 == 'true'
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ needs.load-state.outputs.game }}
           sparse-checkout: .github/actions
           path: r2-action
           persist-credentials: false
@@ -391,7 +421,7 @@ jobs:
       ${{ always() && !cancelled() && needs.resolve.result == 'success'
           && vars.CLOUDFLARE_PAGES_PROJECT != '' && needs.resolve.outputs.branch != ''
           && needs.test.result == 'success'
-          && (needs.lint.result == 'success' || (github.event_name == 'workflow_run' && needs.resolve.outputs.branch == 'master'))
+          && (needs.lint.result == 'success' || ((github.event_name == 'workflow_run' || inputs.after_game) && needs.resolve.outputs.branch == 'master'))
           && (needs.release-check.result == 'success' || needs.release-check.result == 'skipped')
           && needs.load-state.result == 'success' && needs.version.result == 'success' }}
     needs: [resolve, load-state, lint, test, release-check, version]
@@ -482,7 +512,7 @@ jobs:
       - if: needs.load-state.outputs.r2 == 'true'
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ needs.load-state.outputs.game }}
           sparse-checkout: .github/actions
           path: r2-action
           persist-credentials: false
