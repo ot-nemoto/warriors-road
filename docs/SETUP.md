@@ -39,7 +39,7 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
   2. develop から `master` への PR を作り、公開対象の Issue ごとに `Closes #番号` を書く。CI（release-check）は、PR のマージ結果に `.state/` がないことと、`VERSION` が master より 1 つ上がっていることを確かめる
   3. プレビューを確かめ、**Create a merge commit** で取り込む。マージ画面の **Delete branch** は押さない（PR の head は develop そのもの）
 - リリース PR を開いているあいだに develop へマージすると、その変更もリリースに入る。リリースの中身を固めたいときは、マージを控える。
-- master へは直接コミットしない。直接直したときは、そのあと master を develop に取り込む（取り込まないと、次のリリースで競合する）。日次処理ではバージョンを更新しない。
+- master へは直接コミットしない。緊急で直接直すときは、下の手順で Ruleset を一時的に止め、直したあとで master を develop に取り込む（取り込まないと、次のリリースで競合する）。日次処理ではバージョンを更新しない。
 - master には Ruleset「master」を付けている（#317）。
   - 変更は PR からだけ（承認は求めない）
   - `lint`・`test`・`release-check` が通らないとマージできない（`VERSION` を上げていないリリース PR も止まる）
@@ -75,6 +75,7 @@ R2 の読み書きは `.github/actions/r2-state` にまとめている。
 
 - `R2_STATE_BRANCHES` は `develop master` のまま変えない。
   ゲームが外れるとコミットで保存する処理に戻るが、ブランチに `.state/heroes.json` がないので、毎日の実行・登録・引退とサイトの書き出しは止まる（空のゲームとして進めない）
+  master は、コミットで保存する処理にも戻せない。Ruleset「master」が GITHUB_TOKEN による master への push を拒むため（#317）
 - PR に `.state/` を入れない。master 宛ての PR に入っていれば CI（release-check）が止める
 - 毎日のコミットがなくなったので、keepalive（`.state/last-run` のコミット）は効かない。**リポジトリに 60 日動きがないと、定期実行が止まる**。定期実行は master のワークフローで動くので、develop へのコミットが「動き」として数えられるかは確実ではない。止まらない仕組みを決めるまでは、**少なくとも 60 日に 1 回は master へリリースする**。止まらない仕組みは、開発が落ち着いたら決める（#301）
 - Actions の Secret が渡らない PR（Dependabot・フォークなど）では、本番 PR のプレビューは作られない（R2 の状態を取得できないため）
@@ -150,6 +151,6 @@ npx wrangler r2 object put warriors-road-state/develop/latest.tar.gz --file stat
 | release-check が `master 宛ての PR に .state/ が含まれています` で失敗する | develop に `.state/` が入った。develop 宛ての PR で `git rm -r --cached .state` してから、リリースし直す |
 | *Tag release* が `タグ v… は別のコミット（…）に付いています` で失敗する | master の `VERSION` が、すでにタグのあるバージョンに変わった（手で戻したなど）。develop で `VERSION` を上げてから、リリースし直す |
 | master 宛ての PR のマージボタンが押せない | 必須のチェック（`lint`・`test`・`release-check`）が通っていない。release-check なら `VERSION` を上げたか、`.state/` が入っていないかを確かめる |
-| master への push が `GH013: Repository rule violations` で拒まれる | Ruleset「master」で、直接の push を禁止している。develop から PR でリリースする |
+| master への push が `GH013: Repository rule violations` で拒まれる | Ruleset「master」で、直接の push を禁止している。develop から PR でリリースする。緊急で直すときは「3. 開発と本番リリース」の手順で Ruleset を一時的に Disabled にする。毎日の実行などの保存で出たときは、master が `R2_STATE_BRANCHES` から外れている（Variable を直す） |
 | `Cloudflare の API トークンを確かめられませんでした` | `CLOUDFLARE_API_TOKEN` が無効、または呼び出し元のワークフローから Secret が渡されていない |
 | 実行が数十分遅れる | Actions の cron は遅延することがある（仕様） |
