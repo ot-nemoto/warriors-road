@@ -10,14 +10,16 @@ permissions:
   contents: read
 
 jobs:
+  # 定期実行はデフォルトブランチ（develop）のワークフローで動く。本番は、リリース前の変更が入らないように、
+  # master の update-game-state.yml で動かす（#314）。作業ブランチからは動かさない（Secret と書き込み権限を渡すため）
   advance:
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop'
     concurrency:
       group: hero-adventure-master
       cancel-in-progress: false
     permissions:
       contents: write
-    uses: ./.github/workflows/update-game-state.yml
+    uses: ot-nemoto/warriors-road/.github/workflows/update-game-state.yml@master
     with:
       branch: master
       operation: advance

@@ -10,8 +10,9 @@ permissions:
   contents: read
 
 jobs:
+  # 作業ブランチからは動かさない（Secret と書き込み権限を渡すため）
   target:
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     outputs:
       exists: ${{ steps.develop.outputs.exists }}
