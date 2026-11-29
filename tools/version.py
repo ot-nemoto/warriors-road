@@ -10,7 +10,7 @@
 使い方（結果の版を「v0.1.5」の形で出力する）:
 - python tools/version.py --release [--pr N]  リリースの版。取り込んだ PR も版の指定もなければ止める
 - python tools/version.py [--pr N]            本番・本番 PR のプレビューに表示する版
-- python tools/version.py --dev               開発サイトに表示する版（v0.1.5-dev）
+- python tools/version.py --dev               開発サイトに表示する版（次に出す予定の版に -dev。v0.1.5-dev）
 
 --pr はリリース PR の番号（本番 PR のプレビューと release-check）。省くと、REV のコミットが
 リリース PR のマージコミットなら、その PR を使う。PR の情報は gh api で取る（GH_TOKEN が要る）。
@@ -27,8 +27,10 @@ import sys
 Version = tuple[int, int, int]
 
 TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
-SPEC = re.compile(r"^[ \t]*バージョン[ \t]*[:：][ \t]*(\S*)[ \t]*$", re.M)
-# マージコミット（Merge pull request #N from …）と、Squash のコミット（… (#N)）から PR の番号を取る
+# 「バージョン:」の行。箇条書き（- ）や太字（**）が付いていても読む
+SPEC = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?バージョン[ \t]*(?:\*\*|__)?[ \t]*[:：][ \t]*(?:\*\*|__)?")
+# マージコミット（Merge pull request #N from …）と、Squash のコミット（… (#N)）から PR の番号を取る。
+# 件名だけでは Issue の番号や PR の中のコミットも拾うので、PR のマージコミットがそのコミットかを API で確かめる
 PR_SUBJECT = re.compile(r"^Merge pull request #([0-9]+) |\(#([0-9]+)\)$")
 RELEASE_BASE = "master"
 
@@ -61,9 +63,16 @@ def bump(last: Version | None, labels: list[list[str]]) -> Version:
 
 
 def specified(body: str | None) -> str | None:
-  """リリース PR の本文の「バージョン: vX.Y.Z」。書いていなければ None。"""
+  """リリース PR の本文の「バージョン: vX.Y.Z」。書いていなければ None。
+
+  行の頭が「バージョン:」なら、その後ろを版として読む（形式が違えば decide で止まる。書き方の違いで黙って無視しない）。
+  """
+  found = []
   # Web で書いた本文は改行が CRLF になる
-  found = SPEC.findall((body or "").replace("\r\n", "\n"))
+  for line in (body or "").replace("\r\n", "\n").split("\n"):
+    match = SPEC.match(line)
+    if match:
+      found.append(line[match.end() :].strip().strip("*_`").strip())
   if len(found) > 1:
     raise VersionError("本文に「バージョン:」の行が 2 つ以上あります。1 つにしてください")
   return found[0] if found else None
@@ -84,43 +93,57 @@ def decide(last: Version | None, labels: list[list[str]], spec: str | None) -> V
 
 
 def display(last: Version | None, labels: list[list[str]], spec: str | None, dev: bool) -> str:
-  """サイトに表示する版。取り込んだ PR がなければ前のリリースの版。"""
+  """サイトに表示する版。開発は、次に出す予定の版に -dev を付ける（本番と見分けられるように、いつも付ける）。"""
   if dev:
-    return show(bump(last, labels)) + "-dev" if labels else show(last or (0, 0, 0))
+    return show(bump(last, labels)) + "-dev"
   if spec is None and not labels:
     return show(last or (0, 0, 0))
   return show(decide(last, labels, spec))
 
 
-def pr_numbers(subjects: list[str]) -> list[int]:
-  numbers = []
-  for subject in subjects:
+def pr_candidates(log: list[str]) -> list[tuple[str, int]]:
+  """「<sha> <件名>」の行から、PR のマージコミットらしいものを (sha, 番号) で返す。"""
+  found = []
+  for line in log:
+    sha, _, subject = line.partition(" ")
     match = PR_SUBJECT.search(subject)
     if match:
-      number = int(match.group(1) or match.group(2))
-      if number not in numbers:
-        numbers.append(number)
-  return numbers
+      found.append((sha, int(match.group(1) or match.group(2))))
+  return found
 
 
 def git(*args: str) -> str:
   return subprocess.run(["git", *args], check=True, text=True, stdout=subprocess.PIPE).stdout
 
 
-def fetch_pr(number: int) -> dict:
-  out = subprocess.run(
+def fetch_pr(number: int) -> dict | None:
+  """PR の情報。その番号の PR がなければ（Issue の番号など）None。"""
+  run = subprocess.run(
     [
       "gh",
       "api",
       f"repos/{{owner}}/{{repo}}/pulls/{number}",
       "--jq",
-      "{number, base: .base.ref, labels: [.labels[].name], body}",
+      "{number, base: .base.ref, labels: [.labels[].name], body, merge_commit_sha}",
     ],
-    check=True,
     text=True,
-    stdout=subprocess.PIPE,
-  ).stdout
-  return json.loads(out)
+    capture_output=True,
+  )
+  if run.returncode:
+    if "HTTP 404" in run.stderr:
+      return None
+    raise SystemExit(f"PR #{number} を取得できませんでした: {run.stderr.strip()}")
+  return json.loads(run.stdout)
+
+
+def merged_prs(log: list[str]) -> list[dict]:
+  """範囲のコミットのうち、PR のマージコミットであるもの。"""
+  prs = []
+  for sha, number in pr_candidates(log):
+    pr = fetch_pr(number)
+    if pr and pr["merge_commit_sha"] == sha and all(p["number"] != number for p in prs):
+      prs.append(pr)
+  return prs
 
 
 def main() -> int:
@@ -142,8 +165,7 @@ def main() -> int:
       return 0
 
   span = a.rev if last is None else f"{show(last)}..{a.rev}"
-  subjects = git("log", "--format=%s", span).splitlines()
-  prs = [fetch_pr(n) for n in pr_numbers(subjects)]
+  prs = merged_prs(git("log", "--format=%H %s", span).splitlines())
   release = fetch_pr(a.pr) if a.pr else next((p for p in prs if p["base"] == RELEASE_BASE), None)
   labels = [p["labels"] for p in prs if p["base"] != RELEASE_BASE and (not release or p["number"] != release["number"])]
   try:

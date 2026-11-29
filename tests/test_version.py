@@ -1,6 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -47,23 +48,58 @@ class VersionTest(unittest.TestCase):
     with self.assertRaisesRegex(V.VersionError, "2 つ以上"):
       V.specified("バージョン: v1.0.0\nバージョン: v2.0.0")
 
+  def test_specified_reads_list_and_bold_lines(self):
+    for body in (
+      "- バージョン: v1.0.0",
+      "* **バージョン:** v1.0.0",
+      "**バージョン**: `v1.0.0`",
+      "  バージョン ： v1.0.0  ",
+    ):
+      with self.subTest(body=body):
+        self.assertEqual(V.specified(body), "v1.0.0")
+    # 文の途中の「バージョン:」は読まない
+    self.assertIsNone(V.specified("本文に `バージョン: v1.0.0` を書けば、その版にできる"))
+
+  def test_specified_with_extra_words_stops_instead_of_being_ignored(self):
+    spec = V.specified("バージョン: v1.0.0（メジャー）")
+    self.assertIsNotNone(spec)
+    with self.assertRaisesRegex(V.VersionError, "v1.2.3 の形"):
+      V.decide((0, 1, 4), [["fix"]], spec)
+
   def test_display(self):
     self.assertEqual(V.display((0, 1, 4), [["ci"]], None, dev=True), "v0.1.5-dev")
     self.assertEqual(V.display((0, 1, 4), [["enhancement"]], None, dev=True), "v0.2.0-dev")
-    self.assertEqual(V.display((0, 1, 4), [], None, dev=True), "v0.1.4")
+    self.assertEqual(V.display((0, 1, 4), [], None, dev=True), "v0.1.5-dev")
+    self.assertEqual(V.display(None, [], None, dev=True), "v0.1.0-dev")
     self.assertEqual(V.display((0, 1, 4), [], None, dev=False), "v0.1.4")
     self.assertEqual(V.display((0, 1, 4), [["fix"]], None, dev=False), "v0.1.5")
     self.assertEqual(V.display((0, 1, 4), [["fix"]], "v1.0.0", dev=False), "v1.0.0")
 
-  def test_pr_numbers_from_merge_and_squash_subjects(self):
-    subjects = [
-      "Merge pull request #318 from ot-nemoto/feature/317-master-ruleset",
-      "SETUP.md を直す",
-      "Fix the build (#42)",
-      "Merge pull request #318 from ot-nemoto/feature/317-master-ruleset",
-      "Merge 1234 into 5678",
+  def test_pr_candidates_from_merge_and_squash_subjects(self):
+    log = [
+      "a1 Merge pull request #318 from ot-nemoto/feature/317-master-ruleset",
+      "b2 SETUP.md を直す",
+      "c3 Fix the build (#42)",
+      "d4 Merge 1234 into 5678",
     ]
-    self.assertEqual(V.pr_numbers(subjects), [318, 42])
+    self.assertEqual(V.pr_candidates(log), [("a1", 318), ("c3", 42)])
+
+  def test_merged_prs_keeps_only_real_merge_commits(self):
+    prs = {
+      318: {"number": 318, "merge_commit_sha": "a1"},
+      # Issue の番号（PR がない）
+      315: None,
+      # PR はあるが、マージコミットは別のコミット（PR の中のコミットの件名など）
+      42: {"number": 42, "merge_commit_sha": "zz"},
+    }
+    log = [
+      "a1 Merge pull request #318 from x",
+      "b2 Fix footer (#315)",
+      "c3 Fix (#42)",
+      "d4 Merge pull request #318 from x",
+    ]
+    with mock.patch.object(V, "fetch_pr", side_effect=lambda n: prs[n]):
+      self.assertEqual([p["number"] for p in V.merged_prs(log)], [318])
 
 
 if __name__ == "__main__":
