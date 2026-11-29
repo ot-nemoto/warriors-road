@@ -1,14 +1,13 @@
 name: Tag release
 
-# master で VERSION が変わったら（リリース PR をマージしたら）、そのコミットに v<VERSION> のタグを付け、
-# GitHub のリリースを作る（#306）。本文は GitHub が自動で作るリリースノート。
-# 毎日の実行・登録・引退は VERSION を変えないので動かない。
-# 同じバージョンでやり直しても、タグとリリースがあれば何もしない。同じタグが別のコミットに付いていたら止める。
+# master に push されたら（リリース PR をマージしたら）、そのコミットにタグを付け、GitHub のリリースを作る（#306）。
+# 版は tools/version.py で決める（前のリリースのあとに取り込んだ PR のラベルか、リリース PR の本文の「バージョン:」。#315）。
+# 本文は GitHub が自動で作るリリースノート。master へは PR からしか入らない（Ruleset。#317）。
+# 同じ版でやり直しても、タグとリリースがあれば何もしない。同じタグが別のコミットに付いていたら止める。
 
 on:
   push:
     branches: [master]
-    paths: [VERSION]
 
 permissions:
   contents: read
@@ -23,21 +22,23 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      pull-requests: read
     steps:
+      # 前のリリース（タグ）からの歴史が要るので、すべて取る
       - uses: actions/checkout@v5
         with:
+          fetch-depth: 0
           persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
 
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          version=$(tr -d '[:space:]' < VERSION)
-          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::VERSION が 0.1.0 の形式ではありません: $version"
-            exit 1
-          fi
-          tag="v$version"
+          tag=$(python tools/version.py --release)
 
           existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
             --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")
@@ -45,7 +46,7 @@ jobs:
             # 注釈付きタグでも比べられるように、タグが指すコミットで比べる
             commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)
             if [ "$commit" != "$GITHUB_SHA" ]; then
-              echo "::error::タグ $tag は別のコミット（$commit）に付いています。VERSION を上げ忘れていないか確かめてください"
+              echo "::error::タグ $tag は別のコミット（$commit）に付いています。リリース PR の本文の「バージョン:」を確かめてください"
               exit 1
             fi
           fi
