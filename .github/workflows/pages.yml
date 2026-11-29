@@ -120,7 +120,8 @@ jobs:
 
   # ゲームの状態を R2 に置いているとき（Variable R2_STATE_BRANCHES。#301）、書き出しに使う状態を R2 から取得する。
   # 本番 PR のプレビューは本番（master）の状態を使う。Cloudflare のトークンは、コードを動かすジョブには渡さない
-  # （PR のコードを動かす version ジョブと release-check には、PR の情報を読むための読み取りだけの github.token を渡す）
+  # （PR のコードを動かすジョブのうち、github.token を渡すのは version ジョブと release-check だけ。PR の情報を読むための読み取りだけの
+  # トークン。ほかの checkout も persist-credentials: false にして、.git/config にトークンを残さない）
   load-state:
     needs: resolve
     if: needs.resolve.outputs.branch != ''
@@ -188,6 +189,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
 
       - uses: actions/setup-python@v6
         with:
@@ -238,6 +240,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
 
       - uses: actions/setup-python@v6
         with:
@@ -321,6 +324,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
 
       - if: needs.load-state.outputs.r2 == 'true'
         uses: actions/download-artifact@v7
