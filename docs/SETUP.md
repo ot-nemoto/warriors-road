@@ -11,9 +11,9 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
 ## 2. もののふの冒険（テキスト RPG）
 
 1. **Actions** → *New game (add a hero)* → **Run workflow** で、もののふの名前を入れて実行する。
-   もののふ管理シート `.state/heroes.json` に登録される（Gist は作らない。冒険はまだ進まない。詳細はサイトのもののふのページで見る）
+   もののふ管理シート（状態の `heroes.json`）に登録される（Gist は作らない。冒険はまだ進まない。詳細はサイトのもののふのページで見る）
 2. 本番の冒険は次回の定期実行（JST 7:17）から進む。すぐ進めたいときは *Advance hero adventure (text RPG)* を **Run workflow** で手動実行する
-3. 最初の毎日の実行で**番付の Gist**（`hero-ranking.txt`）が作られる（URL は実行結果の **Summary** と `.state/board.json`）。
+3. 最初の毎日の実行で**番付の Gist**（`hero-ranking.txt`）が作られる（URL は実行結果の **Summary** と、状態の `board.json`）。
    プロフィールの **Customize your pins** でこれを Pin する（Pin は repo と合わせて 6 件まで）
 4. もののふを増やすときは 1 を繰り返す（現役は最大 30 人）。やめさせるときは *Retire hero* にもののふの ID（`h1` など）か名前を入れて実行する
 
@@ -23,12 +23,10 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
 |---|---|---|
 | Secret | `GIST_PAT` | 手順 1 の Classic PAT |
 
-本番の番付 Gist の ID は master の `.state/board.json` に記録される。
-もののふがいない間、毎日の実行は何もしない（keepalive だけコミットする）。
+本番の番付 Gist の ID は、本番の状態（R2 の `master/latest.tar.gz`）の `board.json` に記録される。
+もののふがいない間、毎日の実行は何もしない。
 
-`.state/` の記録は github-actions[bot] 名義で 対象のブランチに直接コミットされます（PR は通しません）。
-ブランチ保護を設定する場合は、日次進行・登録・引退で使う Actions の直接 push を許可してください。
-Variable `R2_STATE_BRANCHES` に入れたゲームは、コミットせずに Cloudflare R2 に保存します（「5. ゲームの状態を R2 に置く」）。
+ゲームの状態（`.state/`）は Cloudflare R2 に保存し、リポジトリにはコミットしない（「5. ゲームの状態を R2 に置く」）。
 
 ## 3. 開発と本番リリース
 
@@ -36,8 +34,8 @@ Variable `R2_STATE_BRANCHES` に入れたゲームは、コミットせずに Cl
 - 機能の作業ブランチは `develop` から切り、PR の送り先も `develop` にする。ゲームを手動で進める・もののふを登録する・引退させるときは、Actions の **Use workflow from** で `master`、登録・引退は入力の **変更するゲーム** で対象を選ぶ。手動で進めるときは本番の *Advance hero adventure (text RPG)* と開発の *Advance development game* を使い分ける。
 - 開発用は本番と同じく JST 7:17 に 1 日 1 回起動する。実行されなかった日は、次の実行で最大 7 日分さかのぼって進める（#299）。
 - 番付 Gist は本番のみ。開発側は `python scripts/rpg.py --no-gist` でセーブを保存し、番付は開発版サイトで確認する。
-- 本番と開発のセーブが混ざらないように、本番へは毎回 `python tools/release.py` でリリースブランチを作る。最新の master を元に develop を取り込み、`.state/` は master の内容を保持し、`VERSION` の末尾を 1 つ上げる。コードの競合を解決し直す場合は、リリース準備時のエラーメッセージに従う。
-- リリースブランチから `master` への PR を作り、公開対象の Issue ごとに `Closes #番号` を書く。CI は PR のマージ結果で `.state/` の差分とバージョンを確認する。プレビュー確認後は **Create a merge commit** で取り込む。日次処理ではバージョンを更新しない。
+- 本番と開発のセーブが混ざらないように、本番へは毎回 `python tools/release.py` でリリースブランチを作る（develop を checkout して実行する）。最新の master を元に develop を取り込み、`.state/` があれば取り除き、`VERSION` の末尾を 1 つ上げる。コードの競合を解決し直す場合は、リリース準備時のエラーメッセージに従う。
+- リリースブランチから `master` への PR を作り、公開対象の Issue ごとに `Closes #番号` を書く。CI は PR のマージ結果に `.state/` がないことと、バージョンを確認する。プレビュー確認後は **Create a merge commit** で取り込む。日次処理ではバージョンを更新しない。
 
 ## 4. Cloudflare Pages への公開
 
@@ -50,22 +48,24 @@ Cloudflare Pages で Direct Upload のプロジェクトを作成し、本番ブ
 | Variable | `CLOUDFLARE_PAGES_PROJECT` | Direct Upload プロジェクトの実際の名前 |
 | Variable | `PRODUCTION_SITE_URL` | 切り替え確認後に設定する Cloudflare の本番 HTTPS URL |
 
-`CLOUDFLARE_PAGES_PROJECT` を設定すると、`pages.yml` が Cloudflare にも配信する。GitHub Actions の実行結果の **Summary** に公開 URL が載る。本番 PR のプレビューは、GitHub が作るマージ結果に含まれる本番セーブの写しで生成する。PR の番号が 123 なら、プレビュー名は `pr-123`。
+`CLOUDFLARE_PAGES_PROJECT` を設定すると、`pages.yml` が Cloudflare にも配信する。GitHub Actions の実行結果の **Summary** に公開 URL が載る。本番 PR のプレビューは、GitHub が作るマージ結果のコードと、R2 の本番の状態で生成する。PR の番号が 123 なら、プレビュー名は `pr-123`。
 
 本番・開発・本番 PR のプレビューが表示できることを確認してから `PRODUCTION_SITE_URL` を登録する。次回の公開で旧 GitHub Pages が移転案内になり、次回の本番実行で番付 Gist のリンクも更新される。切り替えを戻す場合は `PRODUCTION_SITE_URL` を消して、master で公開を再実行する。
 
 ## 5. ゲームの状態を R2 に置く（#301）
 
-Variable `R2_STATE_BRANCHES`（空白区切り。例: `develop`）に入れたゲームは、状態（`.state/`）をブランチにコミットせず、Cloudflare R2 に保存する。
+Variable `R2_STATE_BRANCHES`（空白区切り）に入れたゲームは、状態（`.state/`）をブランチにコミットせず、Cloudflare R2 に保存する。
 毎日の実行・登録・引退は R2 から最新を取得して進め、R2 に保存する。サイトの書き出し（`pages.yml`）も R2 の状態を使う（本番 PR のプレビューは master の状態）。
 R2 の読み書きは `.github/actions/r2-state` にまとめている。
 
-今は **develop を R2 に置いている**（2026-11-28 に切り替え。develop ブランチの `.state/` は消した）。master はまだブランチにコミットしている。
-develop に `.state/` がなくても、`tools/release.py` はリリースブランチの `.state/` を master の内容に戻すので、本番のセーブはそのまま残る。
+今は **master と develop の両方を R2 に置いている**（`R2_STATE_BRANCHES=develop master`。develop は 2026-11-28、master は 2026-11-29 に切り替え）。
+どちらのブランチにも `.state/` はない（master の分は、#301 のあとの最初のリリースで取り除いた）。
 
-- `R2_STATE_BRANCHES` から develop を外さない。master を加えるときは `develop master` と両方書く（`gh variable set R2_STATE_BRANCHES --body "develop master"`）。
-  外れると develop はコミットで保存する処理に戻る。そのときブランチに `.state/heroes.json` がなければ、毎日の実行・登録・引退とサイトの書き出しは止まる（空のゲームとして進めない）
-- develop 宛ての PR に `.state/` を入れない（手元で R2 の状態を展開したときは、コミットする前に消す）
+- `R2_STATE_BRANCHES` は `develop master` のまま変えない。
+  ゲームが外れるとコミットで保存する処理に戻るが、ブランチに `.state/heroes.json` がないので、毎日の実行・登録・引退とサイトの書き出しは止まる（空のゲームとして進めない）
+- PR に `.state/` を入れない（手元で R2 の状態を展開したときは、コミットする前に消す）。master 宛ての PR は CI（release-check）が止める
+- 毎日のコミットがなくなったので、keepalive（`.state/last-run` のコミット）は効かない。**リポジトリに 60 日コミットがないと、定期実行が止まる**。開発が続いているあいだは開発のコミットで止まらない。開発が落ち着く前に、止まらない仕組みを決めること（#301 で、あとで決めることにした）
+- Actions の Secret が渡らない PR（Dependabot・フォークなど）では、本番 PR のプレビューは作られない（R2 の状態を取得できないため）
 
 | 項目 | 内容 |
 |---|---|
@@ -80,11 +80,12 @@ develop に `.state/` がなくても、`tools/release.py` はリリースブラ
 定期実行は master にあるワークフローで動くので、ワークフローの変更は master にリリースしてから効く。
 
 - R2 に切り替えたゲームは、ブランチの `.state/` を使わない（取得した R2 の最新で置き換える）。切り替えたあとに状態を直すときは、ブランチの `.state/` ではなく R2 の最新を直す（「前の状態に戻す」と同じく、取得して直し、置き換える）
-- R2 に切り替えたゲームは `.state/last-run` をコミットしないので、keepalive にならない。**master を切り替える前に**、60 日無活動で定期実行が止まらない仕組みを決めること（#301 で、開発が落ち着いてから決めることにした）
+
 
 ### ゲームを R2 に切り替える
 
-実行が重ならない時間（JST 7:17 の前後を避ける）に行う。
+master と develop は切り替え済み。新しいゲーム（ブランチ）を R2 に置くときの手順として残す。
+実行が重ならない時間（JST 7:17 の前後と、遅れて始まる定期実行を避ける）に行う。
 
 1. 切り替えるブランチの今の `.state/` を R2 の最新に置く（手元で。wrangler で Cloudflare にログインしておく。例は master）
 
@@ -123,17 +124,17 @@ npx wrangler r2 object put warriors-road-state/develop/latest.tar.gz --file stat
 | 症状 | 原因 |
 |---|---|
 | `Gist API エラー 403/404` | PAT の `gist` スコープ不足・期限切れ、または Gist ID の誤り |
-| *Commit state* ステップで push が失敗する | master のブランチ保護で bot の直接 push が拒否されている |
 | 警告 `…を進められませんでした: …`（ジョブが失敗する） | そのもののふだけの失敗（状態ファイルが読めないなど）。ほかのもののふは進んでいる。警告の中身を確認して、もう一度実行する |
 | 警告 `番付の Gist を更新できませんでした: …`（ジョブが失敗する） | PAT の期限切れ・スコープ不足など。もののふの状態は保存されている。PAT を確認して、もう一度実行する |
 | 手動実行（*New game* / *Retire hero*）が `Cancelled` になる | 同じ `concurrency` グループ（毎日の実行を含む）で待てるのは 1 件だけで、さらに後から起動した実行が先の待機中の実行を置き換える。1 件終わってから次を実行する（取り消された分はもう一度実行する） |
 | *New game* が `もののふは最大 30 人です` で失敗する | 現役のもののふが上限。*Retire hero* で引退させてから実行する |
 | 毎日の実行が `GIST_PAT を環境変数で指定してください` で失敗する | Secret `GIST_PAT` が未登録 |
 | 警告 `番付の Gist（…）が見つからないので、新しく作ります` | 番付の Gist が消された。新しい Gist が作られるので Pin し直す |
-| `….json が JSON として読めません` / `読めません`（ジョブが失敗する） | マージ衝突などでファイルが壊れた。master の履歴から直前の正しい内容に戻す |
-| workflow が動かない | 60 日無活動で停止。Actions タブで *Enable workflow*（keepalive で通常は防げる） |
+| `….json が JSON として読めません` / `読めません`（ジョブが失敗する） | 状態のファイルが壊れた。R2 のスナップショットから直前の正しい状態に戻す（「前の状態に戻す」） |
+| workflow が動かない | 60 日無活動で停止。Actions タブで *Enable workflow*（今は keepalive のコミットがないので、開発のコミットが 60 日ないと止まる） |
 | `R2 に <ゲーム> の状態（<ゲーム>/latest.tar.gz）がありません` | R2 に切り替えたのに、最新を置いていない。「ゲームを R2 に切り替える」の 1 を行う |
 | `セーブが別の実行で更新されています`（R2 に保存するとき） | 取得してから保存するまでに、別の実行が R2 の最新を置き換えた。もう一度実行する |
 | `<ゲーム> に .state/heroes.json がありません` | R2 に置いたゲームが `R2_STATE_BRANCHES` から外れている。Variable を直してから、もう一度実行する |
+| release-check が `master 宛ての PR に .state/ が含まれています` で失敗する | リリースブランチに `.state/` が入った。`git rm -r .state` してから push し直す |
 | `Cloudflare の API トークンを確かめられませんでした` | `CLOUDFLARE_API_TOKEN` が無効、または呼び出し元のワークフローから Secret が渡されていない |
 | 実行が数十分遅れる | Actions の cron は遅延することがある（仕様） |

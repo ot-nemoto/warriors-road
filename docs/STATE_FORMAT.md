@@ -15,9 +15,8 @@
 
 - 日付はすべて JST の `YYYY-MM-DD`（文字列）
 - インデント（2 スペース）付きの整形済み JSON（UTF-8）で保存する
-- workflow の最後に github-actions[bot] が master に直接コミットする（変更が無ければコミットしない）。
-  Variable `R2_STATE_BRANCHES` に入れたゲームは、コミットせずに Cloudflare R2 に置く（[SETUP.md](SETUP.md) の「5. ゲームの状態を R2 に置く」）。
-  そのゲームではブランチの `.state/` は使わないので、状態を直すときは R2 の最新を直す
+- リポジトリにはコミットせず、`.state/` の中身を tar.gz にまとめて Cloudflare R2 に置く（[SETUP.md](SETUP.md) の「5. ゲームの状態を R2 に置く」）。
+  状態を直すときは R2 の最新を直す（取得して直し、置き換える）
 
 ---
 
@@ -166,8 +165,8 @@
 2026-10-01
 ```
 
-毎日の workflow で上書きします。60 日間コミットが無いと scheduled workflow が止まるのを防ぐための keepalive 用で、
-データとしての使い道はありません。
+毎日の workflow で上書きします。以前はこれを毎日コミットして、60 日間コミットが無いと scheduled workflow が止まるのを防いでいました（keepalive）。
+状態を R2 に置くようになったので、今は最終実行日の記録だけで、keepalive にはなりません（#301）。
 
 ---
 
