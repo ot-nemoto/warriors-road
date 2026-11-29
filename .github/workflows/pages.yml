@@ -36,7 +36,7 @@ on:
   workflow_dispatch:
     inputs:
       after_game:
-        description: "本番のゲームを進めたあとの公開（develop のワークフローから引き継いだもの。手で選ばない）"
+        description: "本番のゲームを進めたあとの公開（handoff が使う。手で選んでも効かない）"
         type: boolean
         default: false
 
@@ -95,6 +95,7 @@ jobs:
             if [ "$branch" = master ] && [ "$GITHUB_REF" != refs/heads/master ]; then
               echo "handoff=true" >> "$GITHUB_OUTPUT"
               branch=''
+              sha=''
             fi
           elif [[ "$GITHUB_REF" == refs/heads/master || "$GITHUB_REF" == refs/heads/develop ]]; then
             branch="$GITHUB_REF_NAME"
@@ -129,6 +130,7 @@ jobs:
       game: ${{ steps.storage.outputs.game }}
       etag: ${{ steps.get.outputs.etag }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
+      action-sha: ${{ steps.action.outputs.sha }}
     steps:
       - id: storage
         env:
@@ -151,6 +153,11 @@ jobs:
           ref: ${{ steps.storage.outputs.game }}
           sparse-checkout: .github/actions
           persist-credentials: false
+
+      # 公開の前の確かめ（etag）でも同じコミットの action を使う
+      - id: action
+        if: steps.storage.outputs.r2 == 'true'
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - id: get
         if: steps.storage.outputs.r2 == 'true'
@@ -294,7 +301,7 @@ jobs:
       ${{ always() && needs.resolve.outputs.branch == 'master'
           && needs.resolve.result == 'success' && needs.load-state.result == 'success' && needs.test.result == 'success'
           && needs.version.result == 'success'
-          && (needs.lint.result == 'success' || github.event_name == 'workflow_run' || inputs.after_game) }}
+          && (needs.lint.result == 'success' || github.event_name == 'workflow_run' || (inputs.after_game && github.triggering_actor == 'github-actions[bot]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # 公開は途中で止めると壊れることがあるので、実行中のものは止めない（待っている古い公開は、新しいものに置き換わる）
@@ -372,7 +379,7 @@ jobs:
       - if: needs.load-state.outputs.r2 == 'true'
         uses: actions/checkout@v5
         with:
-          ref: ${{ needs.load-state.outputs.game }}
+          ref: ${{ needs.load-state.outputs.action-sha || needs.load-state.outputs.game }}
           sparse-checkout: .github/actions
           path: r2-action
           persist-credentials: false
@@ -421,7 +428,7 @@ jobs:
       ${{ always() && !cancelled() && needs.resolve.result == 'success'
           && vars.CLOUDFLARE_PAGES_PROJECT != '' && needs.resolve.outputs.branch != ''
           && needs.test.result == 'success'
-          && (needs.lint.result == 'success' || ((github.event_name == 'workflow_run' || inputs.after_game) && needs.resolve.outputs.branch == 'master'))
+          && (needs.lint.result == 'success' || ((github.event_name == 'workflow_run' || (inputs.after_game && github.triggering_actor == 'github-actions[bot]')) && needs.resolve.outputs.branch == 'master'))
           && (needs.release-check.result == 'success' || needs.release-check.result == 'skipped')
           && needs.load-state.result == 'success' && needs.version.result == 'success' }}
     needs: [resolve, load-state, lint, test, release-check, version]
@@ -512,7 +519,7 @@ jobs:
       - if: needs.load-state.outputs.r2 == 'true'
         uses: actions/checkout@v5
         with:
-          ref: ${{ needs.load-state.outputs.game }}
+          ref: ${{ needs.load-state.outputs.action-sha || needs.load-state.outputs.game }}
           sparse-checkout: .github/actions
           path: r2-action
           persist-credentials: false

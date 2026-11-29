@@ -36,6 +36,9 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
 - 定期実行はデフォルトブランチ（develop）のワークフローで動く。それでも本番のゲームは、リリース前の変更が入らないように、**master のワークフローで動かす**（#314）。
   - 毎日の実行・登録・引退は、本番なら master の `update-game-state.yml`（`…/update-game-state.yml@master`）を呼ぶ。R2 を扱う action も、そのゲームのブランチのものを使う
   - 本番の公開は、develop の `pages.yml` が受けたら、master の `pages.yml` に引き継ぐ（`workflow_dispatch` の `after_game`）
+  - 呼び出す先は `ot-nemoto/warriors-road/…@master` とリポジトリ名で書いている（`uses:` に式を書けないため）。リポジトリの名前を変えたら、`master-adventure.yml`・`new-game.yml`・`retire-hero.yml` を直す
+  - デフォルトブランチを切り替えるのは、この仕組み（#314）を master にリリースしたあと。先に切り替えると、master の古いワークフローが作業ブランチ扱いで止まり、公開の引き継ぎ（`after_game`）も受けられない
+  - github-pages environment のデプロイ用ブランチは、名前で `master` を許可している（デフォルトブランチには関係しない）
 - `Closes #番号` は、デフォルトブランチ（develop）へのマージで Issue を閉じる。master へのリリース PR の `Closes` では閉じない。
   本番で確かめてから閉じたい Issue は、develop 宛ての PR に `Refs #番号` を書き、本番で確かめてから手で閉じる
 - 開発用は本番と同じく JST 7:17 に 1 日 1 回起動する。実行されなかった日は、次の実行で最大 7 日分さかのぼって進める（#299）。
