@@ -218,6 +218,7 @@ class HeroesTest(unittest.TestCase):
       (store, "HERO_DIR", self.dir / "heroes"),
       (rpg, "BOARD_PATH", self.dir / "board.json"),
       (store, "GUILD_PATH", self.dir / "guild.json"),
+      (store, "MEMBERS_PATH", self.dir / "members.json"),
     ):
       patcher = mock.patch.object(module, target, value)
       patcher.start()
@@ -309,8 +310,80 @@ class HeroesTest(unittest.TestCase):
   def test_trait_change_keeps_hp_within_the_new_max(self):
     state = game.new_state(WORLD, "h1", "アリス")
     state["hero"]["hp"] = 10_000
-    store.apply_roster(WORLD, [(row(1, "アリス", trait="sturdy"), state)])
+    store.apply_roster(WORLD, row(1, "アリス", trait="sturdy"), state)
     self.assertEqual(state["hero"]["hp"], state["hero"]["max_hp"])
+
+  def test_missing_state_file_is_an_error_not_a_reset(self):
+    self.new_game("アリス")
+    self.new_game("ボブ")
+    self.daily("2026-12-01")
+    store.hero_state_path("h1").unlink()  # 加わったもののふの状態が消えた（取得やマージの不具合）
+    with mock.patch.object(common, "warn") as warn:
+      self.assertEqual(self.daily("2026-12-02"), 1)
+    warn.assert_called_once()
+    self.assertIn("h1.json がありません", warn.call_args.args[0])
+    self.assertFalse(store.hero_state_path("h1").exists())  # Lv1 から作り直さない
+    self.assertEqual(load("h2")["day"], 2)
+
+  def test_heroes_before_the_roster_count_as_joined(self):
+    # #328 より前の状態（members.json がない）は、状態のファイルがあるもののふを、加わったものとして扱う
+    store.HERO_DIR.mkdir(parents=True)
+    old = game.new_state(WORLD, "h1", "GOLD HILDR")
+    old["journal"] = [
+      {"date": "2026-11-30", "actions": 6, "text": "GOLD HILDR・ボブで鵺に挑んだ / GOLD HILDRの影を見た"}
+    ]
+    game.save_state(old, store.hero_state_path("h1"))
+    self.new_game("千代")
+    self.new_game("ボブ")
+    self.daily("2026-12-01")
+    self.assertEqual(
+      json.loads(store.MEMBERS_PATH.read_text())["heroes"], {"h1": ["GOLD HILDR", "千代"], "h2": ["ボブ"]}
+    )
+    # 名前の区切り（行の頭・「・」・空白のあとから「・」「で」の前まで）だけを置き換える
+    self.assertEqual(load("h1")["journal"][-1]["text"], "千代・ボブで鵺に挑んだ / GOLD HILDRの影を見た")
+
+  def test_names_are_replaced_only_as_whole_names(self):
+    members = {"h1": ["太郎", "千代"], "h2": ["太郎丸"]}
+    rename = store.renamer(members, [row(1, "千代"), row(2, "太郎丸")])
+    self.assertEqual(rename("太郎丸・太郎で鵺に挑んだ"), "太郎丸・千代で鵺に挑んだ")
+    self.assertEqual(rename("太郎で浅草へ"), "千代で浅草へ")
+    # 前の名前が、別のもののふの今の名前なら置き換えない（どちらか分からない）
+    rename = store.renamer({"h1": ["権六", "千代"], "h2": ["権六"]}, [row(1, "千代"), row(2, "権六")])
+    self.assertEqual(rename("権六・千代で鵺に挑んだ"), "権六・千代で鵺に挑んだ")
+
+  def test_renames_reach_heroes_that_failed_on_the_day(self):
+    self.new_game("アリス")
+    self.new_game("ボブ")
+    self.daily("2026-12-01")
+    bob = load("h2")
+    bob["journal"][0]["text"] = "アリス・ボブで鵺に挑んだ"
+    game.save_state(bob, store.hero_state_path("h2"))
+    self.write_roster([row(1, "千代"), row(2, "ボブ")])
+    original = game.load_state
+
+    def fail_bob(world, path, *args):
+      if path.stem == "h2":
+        raise SystemExit("読めない")
+      return original(world, path, *args)
+
+    with mock.patch.object(game, "load_state", side_effect=fail_bob), mock.patch.object(common, "warn"):
+      self.assertEqual(self.daily("2026-12-02"), 1)  # アリスは千代になって保存され、ボブは保存されない
+    self.assertEqual(load("h1")["name"], "千代")
+    self.daily("2026-12-03")
+    self.assertIn("千代・ボブで鵺に挑んだ", [e["text"] for e in load("h2")["journal"]])
+
+  def test_a_broken_state_shape_fails_only_that_hero(self):
+    self.new_game("アリス")
+    self.new_game("ボブ")
+    self.daily("2026-12-01")
+    self.write_roster([row(1, "千代"), row(2, "ボブ")])
+    alice = load("h1")
+    alice["last"] = {"date": "2026-12-01"}  # events がない
+    game.save_state(alice, store.hero_state_path("h1"))
+    with mock.patch.object(common, "warn") as warn:
+      self.assertEqual(self.daily("2026-12-02"), 1)
+    warn.assert_called_once()
+    self.assertEqual(load("h2")["day"], 2)
 
   def test_a_state_missing_from_the_roster_stops_the_daily(self):
     self.new_game("アリス")
@@ -602,6 +675,11 @@ class RosterTest(unittest.TestCase):
     self.assertTrue(errors({**row(1, "アリス"), "active": True}))  # 知らない項目
     self.assertTrue(errors(*(row(i, f"も{i}") for i in range(1, store.MAX_HEROES + 2))))
     self.assertTrue(store.roster_errors(WORLD, []))
+    self.assertTrue(errors(row(1, "千代・霞")))  # 日誌で名前の区切りに使う文字
+    # 値の型が違っても、落ちずに誤りとして知らせる
+    self.assertTrue(errors({**row(1, "アリス"), "trait": ["strong"]}))
+    self.assertTrue(errors({**row(1, "アリス"), "personality": {}}))
+    self.assertTrue(errors({**row(1, "アリス"), "id": [1]}))
     self.assertEqual(len(errors(*(row(i, f"も{i}") for i in range(1, store.MAX_HEROES + 1)))), 0)
 
   def test_full_name(self):

@@ -271,20 +271,34 @@ def advance_all(world: dict, today: date, actions: int | None, dry_run: bool, *,
     failed += 1
     common.warn(f"{hero['name']}（{hero['id']}）を進められませんでした: {e}")
 
+  # 加わったもののふ（members）に状態がなければ、作り直さずに失敗にする（取得やマージで消えた。育成を失わない）
+  members = store.load_members()
   states = []
   for hero in roster:
     path = store.hero_state_path(hero["id"])
     try:
       if path.exists():
         states.append((hero, game.load_state(world, path, hero["id"], hero["name"])))
+      elif hero["id"] in members:
+        raise SystemExit(
+          f"{path} がありません（加わったもののふの状態が消えています。R2 のスナップショットから戻してください）"
+        )
       else:
         states.append((hero, store.new_state(world, hero)))
         print(f"{hero['name']}（{hero['id']}）が名簿から加わりました")
     except (Exception, SystemExit) as e:  # noqa: BLE001
       fail(hero, e)
-  store.apply_roster(world, states)  # 名前・特性・性格は名簿のもの
+  # 前の名前を今の名前にする対応（この実行で加わるもののふも入れる。記録に残すのは、状態を保存できたもののふだけ）
+  existing = {hero["id"] for hero in roster if store.hero_state_path(hero["id"]).exists()}
+  names = copy.deepcopy(members)
+  store.record_names(names, roster, {hero["id"] for hero, _ in states})
+  rename = store.renamer(names, roster)
   for hero, state in states:
-    loaded[hero["id"]] = (hero, state, pending_days(state, today))
+    try:  # 名前・特性・性格は名簿のもの。日誌に残る前の名前も今の名前にする
+      store.apply_roster(world, hero, state, rename)
+      loaded[hero["id"]] = (hero, state, pending_days(state, today))
+    except (Exception, SystemExit) as e:  # noqa: BLE001
+      fail(hero, e)
   guild = store.load_guild()
   errors = advance_heroes(world, loaded, today, actions, guild)
   # 読めなかった・進められなかったもののふの依頼は残す（名簿にない ID が持っていた依頼は、翌日の朝に受付中に戻す）
@@ -305,12 +319,16 @@ def advance_all(world: dict, today: date, actions: int | None, dry_run: bool, *,
     try:
       if not dry_run:  # 進めていなくても保存する（名簿で変えた名前・特性を状態にも残す）
         game.save_state(state, store.hero_state_path(hero["id"]))
+        existing.add(hero["id"])
       entries.append((hero, state))
       print(view.build_text(world, state))
     except (Exception, SystemExit) as e:  # noqa: BLE001
       fail(hero, e)
   if not dry_run:
     store.save_guild(guild)
+    # 状態があるもののふだけを記録する（失敗したもののふの日誌の前の名前も、次に読んだときに置き換えられる）
+    store.record_names(members, roster, existing)
+    store.save_members(members)
   if entries and not no_gist:
     try:
       update_board(world, entries, today, dry_run, token)
