@@ -1,25 +1,23 @@
 #!/usr/bin/env python3
-"""シーズン制のテキスト RPG。もののふ（最大 MAX_HEROES 人）を 1 日分ずつ進め、番付の Gist を更新する。
+"""シーズン制のテキスト RPG。もののふ（最大 store.MAX_HEROES 人）を 1 日分ずつ進め、番付の Gist を更新する。
 
-もののふは heroes.json（もののふ管理シート）に登録する。世界（MAP・敵・武具・依頼）は world/ の下のデータで、
+もののふは名簿（world/roster.json）に書いて投入する（登録・引退の操作はない。名簿に足したもののふは、次の毎日の実行で加わる。#328）。世界（MAP・敵・武具・依頼）は world/ の下のデータで、
 1 日分の進め方は game.py にある。もののふは毎日、乱数で決まる回数だけ行動し、町の口入れ屋の依頼をこなして育つ。
 シーズン（world/season.json）が変わると、武具以外は最初に戻る。
 workflow が動かなかった日があれば、次の実行で最大 CATCH_UP_DAYS 日分までさかのぼって進める。
 
-状態は .state/heroes.json（もののふの一覧）と .state/heroes/<id>.json（もののふごとの状態）に保存し、
+状態は .state/heroes/<id>.json（もののふごとの状態）に保存し、
 もののふごとの詳細（ステータス・装備・持ち物・日誌）と絵図は、サイト（scripts/website.py）で見る（Gist は作らない）。
 番付の Gist の ID は .state/board.json に記録する（なければ毎日の実行で作る）。
-workflow の最後のステップで master にコミットする。
+状態は workflow が Cloudflare R2 から取得し、R2 に保存する。
 乱数は「日付＋シーズン＋もののふの ID」を種にするので、同じ日に何度実行しても結果は同じ（その日の分が処理済みなら進めない）。
 
 環境変数:
   GIST_PAT   番付の Gist の作成・更新に使う（gist スコープの Classic PAT）
 
 使い方:
-  python scripts/rpg.py                          # 登録済みのもののふを全員 1 日分進めて Gist を更新する（毎日の workflow）
+  python scripts/rpg.py                          # 名簿のもののふを全員 1 日分進めて Gist を更新する（毎日の workflow）
   python scripts/rpg.py --dry-run --actions 4    # 記録せずに 1 日分を試す
-  python scripts/rpg.py --new-game 名前                # 新しいもののふを登録する
-  python scripts/rpg.py --retire 名前または ID         # もののふを引退させる（毎日の更新の対象から外れる）
 """
 
 from __future__ import annotations
@@ -29,7 +27,6 @@ import copy
 import json
 import os
 import random
-import re
 import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -44,36 +41,13 @@ import world as W  # noqa: E402
 
 BOARD_PATH = common.ROOT / ".state" / "board.json"
 BOARD_FILENAME = "hero-ranking.txt"
-MAX_HEROES = 30  # 同時に冒険できる（引退していない）もののふの数
 BOARD_NAME_WIDTH = 8  # 番付のカードに出す名前の表示幅
 MEDALS = ("🥇", "🥈", "🥉")
-NAME_WIDTH_MAX = 32  # もののふの名前の表示幅（全角 = 2。全角 16 文字・半角 32 文字）
 CATCH_UP_DAYS = 7  # 実行されなかった日をさかのぼって進める最大の日数
 
 
 def load_world() -> dict:
   return W.load_world()
-
-
-# ---- もののふ管理シート（heroes.json）-----------------------------------------------------
-
-
-def clean_name(raw: str) -> str:
-  """制御文字を除き、表示幅 NAME_WIDTH_MAX 以内に切り詰める。空なら SystemExit。"""
-  name = "".join(c for c in raw if c.isprintable()).strip()
-  while common.width(name) > NAME_WIDTH_MAX:
-    name = name[:-1]
-  name = name.strip()
-  if not name:
-    raise SystemExit("もののふの名前を指定してください")
-  if re.fullmatch(r"h\d+", name):  # 引退の指定で ID と取り違えないように
-    raise SystemExit(f"「{name}」はもののふの ID と紛らわしいので、名前には使えません")
-  return name
-
-
-def md_escape(text: str) -> str:
-  """GitHub Actions のサマリー（Markdown）に名前をそのまま出さないよう、記号をエスケープする。"""
-  return re.sub(r"([\\`*_{}\[\]<>()#+\-.!|~&])", r"\\\1", text)
 
 
 # ---- 表示 ---------------------------------------------------------------------------
@@ -98,16 +72,6 @@ def site_url() -> str | None:
   return f"https://{owner.lower()}.github.io/{name}/"
 
 
-def hero_link(hero_id: str) -> str:
-  """登録・引退のときの案内に出す、もののふの詳細のページへの案内（ページはサイトの次の公開で書き出される）。"""
-  url = site_url()
-  return (
-    f"サイトのもののふのページ（{url}heroes/{hero_id}.html。次のサイトの公開のあとに見られる）"
-    if url
-    else "サイトのもののふのページ"
-  )
-
-
 def write_map_grid(world: dict, out: str) -> int:
   """座標の目盛りと場所の ID を重ねた確認用の地図を out に書き出す（pos を決めるときに使う。コミットしない）。"""
   svg = mapsvg.render(world, store.current_entries(world), grid=True)
@@ -122,7 +86,7 @@ def write_map_grid(world: dict, out: str) -> int:
 
 
 def build_board(world: dict, entries: list[tuple[dict, dict]], today: date) -> str:
-  """Pin 用の番付の Gist の中身。entries は現役のもののふの (heroes.json の行, 状態)。"""
+  """Pin 用の番付の Gist の中身。entries は名簿のもののふの (名簿の行, 状態)。カードは名前だけ、本文は二つ名＋名前。"""
   season = game.season_of(world, today)
   first, last = game.season_range(world, season)
   views = [(hero, view.season_view(world, state, season)) for hero, state in entries]
@@ -151,7 +115,7 @@ def build_board(world: dict, entries: list[tuple[dict, dict]], today: date) -> s
   for title, _, key, value, unit in view.RANKINGS:
     detail += ["", f"── {title} ──"]
     detail += [
-      f"{r:>2}. {h['name']}  " + (f"Lv.{value(s)}" if title == "レベル" else f"{value(s)}{unit}")
+      f"{r:>2}. {store.full_name(h)}  " + (f"Lv.{value(s)}" if title == "レベル" else f"{value(s)}{unit}")
       for r, h, s in view.ranked(views, key)[: view.RANKING_TOP]
     ]
   detail += ["", "── 今日の出来事 ──"] + (today_news or ["まだない"])
@@ -166,13 +130,13 @@ def build_board(world: dict, entries: list[tuple[dict, dict]], today: date) -> s
       lv_hero, lv = max(recs, key=lambda x: x[1]["level"])
       kill_hero, kill = max(recs, key=lambda x: x[1]["kills"])
       detail.append(
-        f"シーズン{n}: 最高レベル {lv_hero['name']} Lv.{lv['level']}  討伐数 {kill_hero['name']} {kill['kills']}体"
+        f"シーズン{n}: 最高レベル {store.full_name(lv_hero)} Lv.{lv['level']}  討伐数 {store.full_name(kill_hero)} {kill['kills']}体"
       )
   return "\n".join(card + detail) + "\n"
 
 
 def hero_summary(world: dict, entry: dict, state: dict, today: date) -> list[str]:
-  """番付の本文に載せる、もののふごとの短い欄（entry は heroes.json の行）。"""
+  """番付の本文に載せる、もののふごとの短い欄（entry は名簿の行）。"""
   hero, s = state["hero"], game.stats(world, state)
   rares = sorted(
     {x["id"] for x in game.owned(state) if world["items"][x["id"]]["rarity"] != "common"},
@@ -181,7 +145,7 @@ def hero_summary(world: dict, entry: dict, state: dict, today: date) -> list[str
   last = state["last"]
   events = view.highlights(last["events"]) if last and last["date"] == today.isoformat() and last["events"] else []
   return [
-    f"■ {entry['name']}  Lv.{hero['level']}  {view.location(world, state)}",
+    f"■ {store.full_name(entry)}  Lv.{hero['level']}  {view.location(world, state)}",
     f"  HP {hero['hp']}/{s['max_hp']}  攻{s['atk']} 防{s['def']}  {hero['gold']}文  丸薬 {hero['potions']}",
     f"  装備: {view.gear_text(world, state)}",
     f"  レア: {'、'.join(view.item_label(world, i) for i in rares) or 'まだない'}",
@@ -251,51 +215,8 @@ def write_summary(text: str) -> None:
       f.write(text + "\n")
 
 
-def new_game(world: dict, raw_name: str, today: date) -> int:
-  """新しいもののふを登録し、状態を作る（冒険は翌日から進む）。"""
-  name = clean_name(raw_name)
-  heroes = store.load_heroes()
-  active = [h for h in heroes if h["active"]]
-  if len(active) >= MAX_HEROES:
-    raise SystemExit(f"もののふは最大 {MAX_HEROES} 人です。先に retire-hero で引退させてください")
-  if any(h["name"] == name for h in active):
-    raise SystemExit(f"もののふ「{name}」はすでにいます")
-  hero_id = f"h{max((int(h['id'][1:]) for h in heroes), default=0) + 1}"
-  state = game.new_state(world, hero_id, name)
-  heroes.append({"id": hero_id, "name": name, "created": today.isoformat(), "active": True})
-  game.save_state(state, store.hero_state_path(hero_id))
-  store.save_heroes(heroes)
-  board = load_board()
-  where = f"番付の Gist（{board['gist_url']}）" if board else "番付の Gist（次回の毎日の実行で作られます）"
-  write_summary(
-    f"## もののふ「{md_escape(name)}」({hero_id}) が旅立ちます\n\n"
-    f"冒険は次回の毎日の実行から進みます。様子は{where}と、{hero_link(hero_id)}で見られます。"
-  )
-  return 0
-
-
-def retire(key: str) -> int:
-  """ID か名前でもののふを引退させる（状態は残し、サイトの詳細のページも残る）。"""
-  heroes = store.load_heroes()
-  active = [h for h in heroes if h["active"]]
-  # ID を優先して照合する（名前が ID と同じもののふは作れない）
-  for h in [h for h in active if h["id"] == key] + [h for h in active if h["name"] == key]:
-    h["active"] = False
-    store.save_heroes(heroes)
-    write_summary(f"もののふ「{md_escape(h['name'])}」({h['id']}) を引退させました（記録: {hero_link(h['id'])}）")
-    return 0
-  raise SystemExit(f"引退させられるもののふ「{key}」がいません（ID か名前で、現役のもののふを指定してください）")
-
-
-def load_hero(world: dict, hero: dict) -> dict:
-  path = store.hero_state_path(hero["id"])
-  if not path.exists():  # 登録済みのもののふの状態が無いのは異常。黙って最初からにしない
-    raise SystemExit(f"{path} がありません（削除やマージで消えた可能性があります）")
-  return game.load_state(world, path, hero["id"], hero["name"])
-
-
 def advance_heroes(world: dict, loaded: dict, today: date, actions: int | None, guild: dict) -> dict:
-  """もののふたちを 1 日ずつそろえて進める（loaded はもののふの ID → (heroes.json の行, 状態, 進める日)）。
+  """もののふたちを 1 日ずつそろえて進める（loaded はもののふの ID → (名簿の行, 状態, 進める日)）。
   口入れ屋の依頼は早い者勝ちなので、日ごとにもののふの順番を混ぜて、毎回同じもののふが先にならないようにする。
   進められなかったもののふは、その日以降は進めない。戻り値は失敗したもののふの ID → エラー。"""
   errors: dict = {}
@@ -328,11 +249,17 @@ def advance_heroes(world: dict, loaded: dict, today: date, actions: int | None, 
 
 
 def advance_all(world: dict, today: date, actions: int | None, dry_run: bool, *, no_gist: bool = False) -> int:
-  """現役のもののふを全員進めて、状態と、番付の Gist を更新する（詳細と絵図はサイトで見る）。
+  """名簿のもののふを全員進めて、状態と、番付の Gist を更新する（詳細と絵図はサイトで見る）。
+  名簿に足したもののふは、ここで状態を作って加える（その日から進む）。
   1 人が失敗しても残りは続け、1 つでも失敗したら終了コード 1。"""
-  heroes = [h for h in store.load_heroes() if h["active"]]
-  if not heroes:
-    print("現役のもののふがいません（new-game で作れます）")
+  roster = store.load_roster(world)
+  stray = store.stray_states(roster)
+  if stray:  # 引退はない。名簿から消すと、そのもののふの依頼や記録の扱いが決まらないので止める
+    raise SystemExit(
+      f"名簿（world/roster.json）にないもののふの状態があります: {', '.join(stray)}。名簿に戻してください"
+    )
+  if not roster:
+    print("名簿にもののふがいません（world/roster.json に書きます）")
     return 0
   token = os.environ.get("GIST_PAT")
   if not token and not dry_run and not no_gist:
@@ -344,21 +271,29 @@ def advance_all(world: dict, today: date, actions: int | None, dry_run: bool, *,
     failed += 1
     common.warn(f"{hero['name']}（{hero['id']}）を進められませんでした: {e}")
 
-  for hero in heroes:
+  states = []
+  for hero in roster:
+    path = store.hero_state_path(hero["id"])
     try:
-      state = load_hero(world, hero)
-      loaded[hero["id"]] = (hero, state, pending_days(state, today))
+      if path.exists():
+        states.append((hero, game.load_state(world, path, hero["id"], hero["name"])))
+      else:
+        states.append((hero, store.new_state(world, hero)))
+        print(f"{hero['name']}（{hero['id']}）が名簿から加わりました")
     except (Exception, SystemExit) as e:  # noqa: BLE001
       fail(hero, e)
+  store.apply_roster(world, states)  # 名前・特性・性格は名簿のもの
+  for hero, state in states:
+    loaded[hero["id"]] = (hero, state, pending_days(state, today))
   guild = store.load_guild()
   errors = advance_heroes(world, loaded, today, actions, guild)
-  # 引退したもののふなどが持っていた依頼は、翌日の朝に受付中に戻す（読めなかった・進められなかったもののふの依頼は残す）
+  # 読めなかった・進められなかったもののふの依頼は残す（名簿にない ID が持っていた依頼は、翌日の朝に受付中に戻す）
   game.release_orphans(
     guild,
     {hid: st for hid, (_, st, _) in loaded.items()},
-    keep={h["id"] for h in heroes if h["id"] not in loaded} | set(errors),
+    keep={h["id"] for h in roster if h["id"] not in loaded} | set(errors),
   )
-  for hero in heroes:
+  for hero in roster:
     if hero["id"] not in loaded:
       continue
     if hero["id"] in errors:
@@ -368,7 +303,7 @@ def advance_all(world: dict, today: date, actions: int | None, dry_run: bool, *,
     if not days:
       print(f"{hero['name']}: {today} の分は処理済みのため進めません（表示だけ更新します）")
     try:
-      if days and not dry_run:
+      if not dry_run:  # 進めていなくても保存する（名簿で変えた名前・特性を状態にも残す）
         game.save_state(state, store.hero_state_path(hero["id"]))
       entries.append((hero, state))
       print(view.build_text(world, state))
@@ -393,24 +328,17 @@ def main() -> int:
   ap.add_argument(
     "--actions", type=int, help="その日の行動回数を指定する（試すとき用。ふだんは season.json の actions_per_day）"
   )
-  mode = ap.add_mutually_exclusive_group()
-  mode.add_argument("--new-game", metavar="NAME", help="新しいもののふを登録する（冒険は進めない）")
-  mode.add_argument("--retire", metavar="NAME_OR_ID", help="もののふを引退させる")
-  mode.add_argument(
+  ap.add_argument(
     "--map-grid", metavar="OUT.svg", help="座標の目盛りを重ねた確認用の地図を書き出す（pos を決めるときに使う）"
   )
   a = ap.parse_args()
-  if (a.new_game is not None or a.retire is not None or a.map_grid) and (a.dry_run or a.date or a.actions is not None):
-    ap.error("--new-game / --retire / --map-grid は --dry-run / --date / --actions と一緒に指定できません")
+  if a.map_grid and (a.dry_run or a.date or a.actions is not None):
+    ap.error("--map-grid は --dry-run / --date / --actions と一緒に指定できません")
 
-  if a.retire is not None:
-    return retire(a.retire)
   world = load_world()
   if a.map_grid:
     return write_map_grid(world, a.map_grid)
   today = date.fromisoformat(a.date) if a.date else datetime.now(UTC).astimezone(common.JST).date()
-  if a.new_game is not None:
-    return new_game(world, a.new_game, today)
   return advance_all(world, today, a.actions, a.dry_run, no_gist=a.no_gist)
 
 

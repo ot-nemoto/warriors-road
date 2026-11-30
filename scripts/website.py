@@ -269,7 +269,7 @@ def build_ranking(world: dict, entries: list[tuple[dict, dict]], today: date) ->
   cards = []
   for title, _, key, value, unit in view.RANKINGS:
     rows = "".join(
-      f'<tr><td class="num">{r}</td><td><a href="{hero_href(h["id"])}">{escape(h["name"])}</a></td>'
+      f'<tr><td class="num">{r}</td><td><a href="{hero_href(h["id"])}">{escape(store.full_name(h))}</a></td>'
       f'<td class="num">{"Lv." if title == "レベル" else ""}{value(s)}{"" if title == "レベル" else unit}</td></tr>'
       for r, h, s in view.ranked(views, key)[: view.RANKING_TOP]
     )
@@ -296,7 +296,7 @@ def build_heroes(world: dict, entries: list[tuple[dict, dict]], today: date) -> 
       view.highlights(last_["events"]) if last_ and last_["date"] == today.isoformat() and last_["events"] else []
     )
     heroes.append(
-      f'<div class="card"><h3><a href="{hero_href(h["id"])}">{escape(h["name"])}</a> '
+      f'<div class="card"><h3><a href="{hero_href(h["id"])}">{escape(store.full_name(h))}</a> '
       f"Lv.{hero['level']}</h3><div>{escape(view.location(world, s))}</div>"
       f"<div>HP {hero['hp']}/{st['max_hp']}　攻{st['atk']} 防{st['def']} 速{st['spd']} 器{st['dex']}　{hero['gold']}文</div>"
       f"<div>"
@@ -1517,11 +1517,11 @@ def build_training(world: dict, report: dict | None) -> str:
 # ---- もののふの詳細 ---------------------------------------------------------------------------
 def build_hero(world: dict, hero: dict, state: dict) -> str:
   body = (
-    f"<h2>{escape(hero['name'])}（{escape(hero['id'])}）</h2>"
+    f"<h2>{escape(store.full_name(hero))}（{escape(hero['id'])}）</h2>"
     f"<pre>{escape(view.build_text(world, state))}</pre>"
     '<p><a href="../heroes.html">もののふの一覧へ戻る</a></p>'
   )
-  return page(hero["name"], body, "", depth=1)
+  return page(store.full_name(hero), body, "", depth=1)
 
 
 # ---- 書き出し -----------------------------------------------------------------------------
@@ -1563,12 +1563,10 @@ def write_site(
   today: date,
   guild: dict,
   out: Path,
-  retired: list[tuple[dict, dict]] | None = None,
   *,
   training_report: dict | None = None,
 ) -> list[Path]:
-  """サイトを out に書き出す（out の中身は作り直す）。書き出したファイルの一覧を返す。
-  retired（引退したもののふ）は、詳細のページだけを書き出す（一覧や番付には出さない）。"""
+  """サイトを out に書き出す（out の中身は作り直す）。書き出したファイルの一覧を返す。"""
   check_out(out)
   if out.exists():
     shutil.rmtree(out)
@@ -1585,7 +1583,7 @@ def write_site(
     "training.html": build_training(world, training_report),
     "towns.html": build_towns(world),
   }
-  for hero, state in entries + (retired or []):
+  for hero, state in entries:
     files[f"heroes/{hero['id']}.html"] = build_hero(world, hero, state)
   written = []
   for rel, text in files.items():
@@ -1639,9 +1637,8 @@ def main() -> int:
   world = W.load_world()
   entries = store.current_entries(world)
   today = date.fromisoformat(a.date) if a.date else shown_day(entries)
-  retired = store.current_entries(world, retired=True)
   report = None if a.redirect_to else training.cached_report(world, a.training_cache)
-  written = write_site(world, entries, today, store.load_guild(), out, retired, training_report=report)
+  written = write_site(world, entries, today, store.load_guild(), out, training_report=report)
   if a.redirect_to:
     redirect_pages(written, out, a.redirect_to)
   print(f"{a.out} に {len(written)} ファイルを書き出しました")
