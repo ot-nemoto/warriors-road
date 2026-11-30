@@ -26,7 +26,7 @@ class LoadersTest(unittest.TestCase):
   def loaders(self):
     """(名前, パスを受け取って読む関数)。"""
     return (
-      ("もののふ管理シート", store.load_heroes),
+      ("名簿", lambda path: store.load_roster(WORLD, path)),
       ("番付の Gist の記録", rpg.load_board),
       ("口入れ屋の高札", store.load_guild),
       ("もののふの状態", lambda path: game.load_state(WORLD, path)),
@@ -43,7 +43,8 @@ class LoadersTest(unittest.TestCase):
 
   def test_missing_files(self):
     gone = self.path.with_name("gone.json")
-    self.assertEqual(store.load_heroes(gone), [])  # まだ誰も登録していない
+    with self.assertRaises(SystemExit):
+      store.load_roster(WORLD, gone)  # 名簿は、なくてはならない
     self.assertIsNone(rpg.load_board(gone))  # 番付の Gist はこれから作る
     self.assertEqual(store.load_guild(gone), game.new_guild())  # 高札は貼り直す
     self.assertEqual(game.load_state(WORLD, gone, "h3", "アリス"), game.new_state(WORLD, "h3", "アリス"))
@@ -51,11 +52,11 @@ class LoadersTest(unittest.TestCase):
       W.read_json(gone)  # world/ のデータは、なくてはならない
     self.assertIn("がありません", str(cm.exception))
 
-  def test_heroes_file_without_the_heroes_key(self):
+  def test_roster_without_the_heroes_key(self):
     self.path.write_text('{"もののふ": []}', encoding="utf-8")
     with self.assertRaises(SystemExit) as cm:
-      store.load_heroes(self.path)
-    self.assertIn(str(self.path), str(cm.exception))
+      store.load_roster(WORLD, self.path)
+    self.assertIn("roster.json", str(cm.exception))
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ on:
   push:
     branches: [master, develop]
   workflow_run:
-    workflows: ["Advance hero adventure (text RPG)", "Advance development game", "New game (add a hero)", "Retire hero"]
+    workflows: ["Advance hero adventure (text RPG)", "Advance development game"]
     types: [completed]
     # 毎日の実行は Worker がデフォルトブランチ（develop）で動かし、手動実行は選んだブランチで動く
     branches: [master, develop]
@@ -83,7 +83,7 @@ jobs:
           elif [ "$EVENT" = workflow_run ]; then
             branch=master
             case "$STATE_WORKFLOW:$STATE_TITLE" in
-              'Advance development game:'*|*':New game (develop)'|*':Retire hero (develop)') branch=develop ;;
+              'Advance development game:'*) branch=develop ;;
             esac
             sha=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$branch" \
               --jq ".[] | select(.ref == \"refs/heads/$branch\") | .object.sha")
@@ -351,8 +351,8 @@ jobs:
         env:
           GAME: ${{ needs.load-state.outputs.game }}
         run: |
-          if [ ! -f .state/heroes.json ]; then
-            echo "::error::$GAME の .state/heroes.json がありません。状態を R2 に置いているゲームなら、Variable R2_STATE_BRANCHES に $GAME が入っているか確かめてください"
+          if [ ! -d .state/heroes ]; then
+            echo "::error::$GAME の .state/heroes/ がありません。状態を R2 に置いているゲームなら、Variable R2_STATE_BRANCHES に $GAME が入っているか確かめてください"
             exit 1
           fi
 
@@ -473,8 +473,8 @@ jobs:
         env:
           GAME: ${{ needs.load-state.outputs.game }}
         run: |
-          if [ ! -f .state/heroes.json ]; then
-            echo "::error::$GAME の .state/heroes.json がありません。状態を R2 に置いているゲームなら、Variable R2_STATE_BRANCHES に $GAME が入っているか確かめてください"
+          if [ ! -d .state/heroes ]; then
+            echo "::error::$GAME の .state/heroes/ がありません。状態を R2 に置いているゲームなら、Variable R2_STATE_BRANCHES に $GAME が入っているか確かめてください"
             exit 1
           fi
 

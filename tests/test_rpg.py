@@ -191,18 +191,34 @@ class DisplayTest(unittest.TestCase):
     self.assertEqual(rpg.pending_days(state, DAY), [])
 
 
+TRAITS = sorted(WORLD["season"]["hero_traits"])
+PERSONALITIES = sorted(WORLD["season"]["personalities"])
+
+
+def row(n, name, title="", trait=None, personality=None):
+  """名簿の 1 行（特性・性格は、指定しなければ順に割り当てる）。"""
+  return {
+    "id": f"h{n}",
+    "name": name,
+    "title": title,
+    "trait": trait or TRAITS[(n - 1) % len(TRAITS)],
+    "personality": personality or PERSONALITIES[(n - 1) % len(PERSONALITIES)],
+  }
+
+
 class HeroesTest(unittest.TestCase):
-  """もののふ管理シート（heroes.json）・状態・詳細のページを一時ディレクトリに向けて、main を動かす。"""
+  """名簿・状態・番付を一時ディレクトリに向けて、main を動かす。"""
 
   def setUp(self):
     tmp = tempfile.TemporaryDirectory()
     self.addCleanup(tmp.cleanup)
     self.dir = Path(tmp.name)
     for module, target, value in (
-      (store, "HEROES_PATH", self.dir / "heroes.json"),
+      (store, "ROSTER_PATH", self.dir / "roster.json"),
       (store, "HERO_DIR", self.dir / "heroes"),
       (rpg, "BOARD_PATH", self.dir / "board.json"),
       (store, "GUILD_PATH", self.dir / "guild.json"),
+      (store, "MEMBERS_PATH", self.dir / "members.json"),
     ):
       patcher = mock.patch.object(module, target, value)
       patcher.start()
@@ -223,17 +239,17 @@ class HeroesTest(unittest.TestCase):
     ):
       return rpg.main()
 
-  def new_game(self, name):
-    return self.run_main(["--new-game", name])
+  def new_game(self, name, **kw):
+    """名簿にもののふを足す（状態は次の毎日の実行で作られる）。"""
+    rows = json.loads(store.ROSTER_PATH.read_text(encoding="utf-8"))["heroes"] if store.ROSTER_PATH.exists() else []
+    rows.append(row(len(rows) + 1, name, **kw))
+    self.write_roster(rows)
+
+  def write_roster(self, rows):
+    store.ROSTER_PATH.write_text(json.dumps({"heroes": rows}, ensure_ascii=False), encoding="utf-8")
 
   def daily(self, day="2026-12-01"):
     return self.run_main(["--date", day], {"GIST_PAT": "p"})
-
-  def test_clean_name(self):
-    self.assertEqual(rpg.clean_name("  アリス\n"), "アリス")
-    self.assertLessEqual(common.width(rpg.clean_name("あ" * 30)), rpg.NAME_WIDTH_MAX)
-    self.assertEqual(rpg.clean_name("あ" * 20), "あ" * 16)  # 全角は 16 文字まで
-    self.assertEqual(rpg.clean_name("a" * 40), "a" * 32)  # 半角は 32 文字まで
 
   def test_long_names(self):
     # 表示幅 32 の名前でも、番付のカードの出来事が読める。もののふの文章は詰めないので、名前も Lv・日も全部出る
@@ -247,56 +263,10 @@ class HeroesTest(unittest.TestCase):
     news = view.news([(hero, state)], DAY, rpg.BOARD_NAME_WIDTH)
     self.assertTrue(news[0].startswith(view.shorten(name, rpg.BOARD_NAME_WIDTH) + ": "), news)
     self.assertLessEqual(common.width(news[0].split(": ")[0]), rpg.BOARD_NAME_WIDTH)
-    with self.assertRaises(SystemExit):
-      rpg.clean_name(" \t ")
-    with self.assertRaises(SystemExit):
-      rpg.clean_name("h12")  # ID と紛らわしい
 
-  def test_md_escape(self):
-    self.assertEqual(rpg.md_escape("[x](u)<b>"), r"\[x\]\(u\)\<b\>")
-
-  def test_new_game_registers_hero_without_a_gist(self):
-    self.assertEqual(self.new_game("アリス"), 0)  # GIST_PAT は要らない
-    self.create_board.assert_not_called()
-    (hero,) = store.load_heroes()
-    self.assertEqual(hero, {"id": "h1", "name": "アリス", "created": hero["created"], "active": True})
-    self.assertEqual(load("h1")["name"], "アリス")
-    self.assertFalse(
-      (rpg.common.ROOT / "heroes" / "h1.md").exists()
-    )  # 詳細のページはリポジトリに書かない（サイトで見る）
-
-  def test_new_game_rejects_bad_names_and_options(self):
-    with self.assertRaises(SystemExit):
-      self.new_game(" ")
-    with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
-      self.run_main(["--new-game", "アリス", "--dry-run"])
-    self.assertEqual(store.load_heroes(), [])
-
-  def test_new_game_rejects_duplicates_and_more_than_max(self):
-    self.new_game("アリス")
-    with self.assertRaises(SystemExit):
-      self.new_game("アリス")
-    for i in range(2, rpg.MAX_HEROES + 1):
-      self.new_game(f"もののふ{i}")
-    with self.assertRaises(SystemExit):
-      self.new_game("あふれたもののふ")
-    self.assertEqual(len(store.load_heroes()), rpg.MAX_HEROES)
-
-  def test_retire_frees_a_slot_and_ids_are_not_reused(self):
-    for i in range(1, rpg.MAX_HEROES + 1):
-      self.new_game(f"もののふ{i}")
-    self.run_main(["--retire", "もののふ2"])
-    self.assertEqual([h["active"] for h in store.load_heroes()], [True, False] + [True] * (rpg.MAX_HEROES - 2))
-    self.new_game("新人")
-    self.assertEqual(store.load_heroes()[-1]["id"], f"h{rpg.MAX_HEROES + 1}")
-    with self.assertRaises(SystemExit):
-      self.run_main(["--retire", "もののふ2"])  # 引退済み
-
-  def test_daily_advances_active_heroes_and_only_the_board_gist(self):
-    self.new_game("アリス")
+  def test_daily_advances_the_roster_and_only_the_board_gist(self):
+    self.new_game("アリス", title="鉄壁の")
     self.new_game("ボブ")
-    self.new_game("引退者")
-    self.run_main(["--retire", "h3"])
     self.assertEqual(self.daily(), 0)
     # Gist は番付の 1 つだけ（最初の実行で作られ、board.json に記録される）
     self.assertEqual(self.create_board.call_count, 1)
@@ -304,15 +274,132 @@ class HeroesTest(unittest.TestCase):
     self.update_gist.assert_not_called()
     self.assertEqual(rpg.load_board()["gist_id"], "board")
     board = self.create_board.call_args.args[2]
-    self.assertIn("■ アリス", board)
-    self.assertNotIn("引退者", board)
-    self.assertEqual((load("h1")["day"], load("h3")["day"]), (1, 0))  # 引退者は進まない
+    self.assertIn("■ 鉄壁のアリス", board)  # 本文は二つ名＋名前
+    self.assertIn("🥇アリス", board.split("\n\n")[0])  # カードは名前だけ
+    self.assertEqual((load("h1")["day"], load("h2")["day"]), (1, 1))  # 名簿に書いたもののふは、最初の実行から進む
+
+  def test_heroes_added_to_the_roster_join_on_the_next_daily(self):
+    self.new_game("アリス")
+    self.daily("2026-12-01")
+    self.new_game("ボブ")
+    self.assertFalse(store.hero_state_path("h2").exists())  # 名簿に足しただけでは、まだ状態はない
+    self.assertEqual([h["id"] for h, _ in store.current_entries(WORLD)], ["h1"])  # サイトにも、まだ出ない
+    self.daily("2026-12-02")
+    self.assertEqual((load("h1")["day"], load("h2")["day"]), (2, 1))  # 加わった日から進む
+    self.assertEqual((load("h2")["trait"], load("h2")["personality"]), (TRAITS[1], PERSONALITIES[1]))
+
+  def test_roster_changes_rename_and_retrain_heroes(self):
+    self.new_game("アリス")
+    self.new_game("ボブ")
+    self.daily("2026-12-01")
+    state = load("h2")
+    state["journal"][0]["text"] = "アリス・ボブで大物に挑んだ"
+    state["last"]["events"] = ["アリス・ボブで大物に挑んだ"]
+    game.save_state(state, store.hero_state_path("h2"))
+    self.write_roster([row(1, "千代", "大槌の", "guard"), row(2, "権六")])
+    entries = dict((h["id"], s) for h, s in store.current_entries(WORLD))  # サイトの書き出しでも、すぐに名簿のとおり
+    self.assertEqual(entries["h2"]["journal"][0]["text"], "千代・権六で大物に挑んだ")
+    self.assertEqual(entries["h1"]["trait"], "guard")
+    self.daily("2026-12-02")
+    alice, bob = load("h1"), load("h2")
+    self.assertEqual((alice["name"], alice["trait"]), ("千代", "guard"))
+    self.assertEqual(alice["hero"]["max_hp"], game.base_stats(WORLD, "guard", alice["hero"]["level"])["max_hp"])
+    self.assertIn("千代・権六で大物に挑んだ", [e["text"] for e in bob["journal"]])
+    self.assertNotIn("アリス", json.dumps(bob, ensure_ascii=False))
+
+  def test_trait_change_keeps_hp_within_the_new_max(self):
+    state = game.new_state(WORLD, "h1", "アリス")
+    state["hero"]["hp"] = 10_000
+    store.apply_roster(WORLD, row(1, "アリス", trait="sturdy"), state)
+    self.assertEqual(state["hero"]["hp"], state["hero"]["max_hp"])
+
+  def test_missing_state_file_is_an_error_not_a_reset(self):
+    self.new_game("アリス")
+    self.new_game("ボブ")
+    self.daily("2026-12-01")
+    store.hero_state_path("h1").unlink()  # 加わったもののふの状態が消えた（取得やマージの不具合）
+    with mock.patch.object(common, "warn") as warn:
+      self.assertEqual(self.daily("2026-12-02"), 1)
+    warn.assert_called_once()
+    self.assertIn("h1.json がありません", warn.call_args.args[0])
+    self.assertFalse(store.hero_state_path("h1").exists())  # Lv1 から作り直さない
+    self.assertEqual(load("h2")["day"], 2)
+
+  def test_heroes_before_the_roster_count_as_joined(self):
+    # #328 より前の状態（members.json がない）は、状態のファイルがあるもののふを、加わったものとして扱う
+    store.HERO_DIR.mkdir(parents=True)
+    old = game.new_state(WORLD, "h1", "GOLD HILDR")
+    old["journal"] = [
+      {"date": "2026-11-30", "actions": 6, "text": "GOLD HILDR・ボブで鵺に挑んだ / GOLD HILDRの影を見た"}
+    ]
+    game.save_state(old, store.hero_state_path("h1"))
+    self.new_game("千代")
+    self.new_game("ボブ")
+    self.daily("2026-12-01")
+    self.assertEqual(
+      json.loads(store.MEMBERS_PATH.read_text())["heroes"], {"h1": ["GOLD HILDR", "千代"], "h2": ["ボブ"]}
+    )
+    # 名前の区切り（行の頭・「・」・空白のあとから「・」「で」の前まで）だけを置き換える
+    self.assertEqual(load("h1")["journal"][-1]["text"], "千代・ボブで鵺に挑んだ / GOLD HILDRの影を見た")
+
+  def test_names_are_replaced_only_as_whole_names(self):
+    members = {"h1": ["太郎", "千代"], "h2": ["太郎丸"]}
+    rename = store.renamer(members, [row(1, "千代"), row(2, "太郎丸")])
+    self.assertEqual(rename("太郎丸・太郎で鵺に挑んだ"), "太郎丸・千代で鵺に挑んだ")
+    self.assertEqual(rename("太郎で浅草へ"), "千代で浅草へ")
+    # 前の名前が、別のもののふの今の名前なら置き換えない（どちらか分からない）
+    rename = store.renamer({"h1": ["権六", "千代"], "h2": ["権六"]}, [row(1, "千代"), row(2, "権六")])
+    self.assertEqual(rename("権六・千代で鵺に挑んだ"), "権六・千代で鵺に挑んだ")
+
+  def test_renames_reach_heroes_that_failed_on_the_day(self):
+    self.new_game("アリス")
+    self.new_game("ボブ")
+    self.daily("2026-12-01")
+    bob = load("h2")
+    bob["journal"][0]["text"] = "アリス・ボブで鵺に挑んだ"
+    game.save_state(bob, store.hero_state_path("h2"))
+    self.write_roster([row(1, "千代"), row(2, "ボブ")])
+    original = game.load_state
+
+    def fail_bob(world, path, *args):
+      if path.stem == "h2":
+        raise SystemExit("読めない")
+      return original(world, path, *args)
+
+    with mock.patch.object(game, "load_state", side_effect=fail_bob), mock.patch.object(common, "warn"):
+      self.assertEqual(self.daily("2026-12-02"), 1)  # アリスは千代になって保存され、ボブは保存されない
+    self.assertEqual(load("h1")["name"], "千代")
+    self.daily("2026-12-03")
+    self.assertIn("千代・ボブで鵺に挑んだ", [e["text"] for e in load("h2")["journal"]])
+
+  def test_a_broken_state_shape_fails_only_that_hero(self):
+    self.new_game("アリス")
+    self.new_game("ボブ")
+    self.daily("2026-12-01")
+    self.write_roster([row(1, "千代"), row(2, "ボブ")])
+    alice = load("h1")
+    alice["last"] = {"date": "2026-12-01"}  # events がない
+    game.save_state(alice, store.hero_state_path("h1"))
+    with mock.patch.object(common, "warn") as warn:
+      self.assertEqual(self.daily("2026-12-02"), 1)
+    warn.assert_called_once()
+    self.assertEqual(load("h2")["day"], 2)
+
+  def test_a_state_missing_from_the_roster_stops_the_daily(self):
+    self.new_game("アリス")
+    self.new_game("ボブ")
+    self.daily("2026-12-01")
+    self.write_roster([row(1, "アリス")])  # 引退はない。名簿から消すと止める
+    with self.assertRaises(SystemExit) as e:
+      self.daily("2026-12-02")
+    self.assertIn("h2", str(e.exception))
+    self.assertEqual(load("h1")["day"], 1)
 
   def test_site_url_for_a_user_pages_repo(self):
     with mock.patch.dict("os.environ", {"GITHUB_REPOSITORY": "Alice/alice.github.io"}, clear=True):
       self.assertEqual(rpg.site_url(), "https://alice.github.io/")
     with mock.patch.dict("os.environ", {}, clear=True):
-      self.assertEqual(rpg.hero_link("h1"), "サイトのもののふのページ")  # サイトの URL が分からなければ、URL は出さない
+      self.assertIsNone(rpg.site_url())  # サイトの URL が分からなければ、URL は出さない
 
   def test_page_url_points_to_the_site(self):
     with mock.patch.dict("os.environ", {"GITHUB_REPOSITORY": "O/r"}, clear=True):
@@ -331,6 +418,7 @@ class HeroesTest(unittest.TestCase):
   def test_one_failing_hero_does_not_stop_the_others(self):
     self.new_game("アリス")
     self.new_game("ボブ")
+    store.HERO_DIR.mkdir(parents=True)
     store.hero_state_path("h1").write_text("{壊れた", encoding="utf-8")
     with mock.patch.object(common, "warn") as warn:
       self.assertEqual(self.daily(), 1)
@@ -363,7 +451,6 @@ class HeroesTest(unittest.TestCase):
 
   def test_current_entries_skip_heroes_without_a_state_file(self):
     self.new_game("アリス")
-    store.hero_state_path("h1").unlink()
     self.assertEqual(store.current_entries(WORLD), [])  # サイトの書き出しは、状態のないもののふを飛ばす
 
   def test_hero_that_failed_stays_on_the_heroes_page(self):
@@ -384,20 +471,6 @@ class HeroesTest(unittest.TestCase):
     # 進められなかったもののふも、保存してある状態でもののふ一覧に載る。
     self.assertIn('<a href="heroes/h1.html">アリス</a>', html)
     self.assertIn('<a href="heroes/h2.html">ボブ</a>', html)
-
-  def test_retired_heroes_keep_their_site_page(self):
-    self.new_game("アリス")
-    self.new_game("ボブ")
-    self.run_main(["--retire", "h2"])
-    world = rpg.load_world()
-    self.assertEqual([h["id"] for h, _ in store.current_entries(world)], ["h1"])
-    self.assertEqual([h["id"] for h, _ in store.current_entries(world, retired=True)], ["h2"])
-    out = self.dir / "site"
-    website.write_site(
-      world, store.current_entries(world), DAY, game.new_guild(), out, store.current_entries(world, True)
-    )
-    self.assertTrue((out / "heroes" / "h2.html").exists())  # 引退したもののふの詳細も残る
-    self.assertNotIn("ボブ", (out / "heroes.html").read_text(encoding="utf-8"))  # 一覧には出さない
 
   def test_only_heroes_advanced_today_fight_together(self):
     world = rpg.load_world()
@@ -474,12 +547,12 @@ class HeroesTest(unittest.TestCase):
     store.GUILD_PATH.write_text(json.dumps({"taken": {"2026-12-01-aurea-0": "h2"}}), encoding="utf-8")
     self.assertEqual(store.load_guild(), game.new_guild())
 
-  def test_quest_of_a_retired_hero_goes_back_to_the_board(self):
+  def test_quest_of_an_unknown_hero_goes_back_to_the_board(self):
     self.new_game("アリス")
     self.daily("2026-12-01")
     guild = json.loads(store.GUILD_PATH.read_text(encoding="utf-8"))
     entry = next(e for es in guild["towns"].values() for e in es if e["status"] == "open")
-    entry.update(status="held", holder="h9")  # 引退したもののふ（現役の一覧にいない）が持っていた依頼
+    entry.update(status="held", holder="h9")  # 名簿にいないもののふが持っていた依頼
     store.GUILD_PATH.write_text(json.dumps(guild), encoding="utf-8")
     self.daily("2026-12-02")
 
@@ -534,22 +607,8 @@ class HeroesTest(unittest.TestCase):
       self.run_main(["--date", "2026-12-01"])
     self.assertEqual(load("h1")["day"], 0)
 
-  def test_retire_matches_id_first(self):
-    self.new_game("アリス")
-    self.new_game("ボブ")
-    self.run_main(["--retire", "h2"])
-    self.assertEqual([h["active"] for h in store.load_heroes()], [True, False])
-
-  def test_missing_state_file_is_an_error_not_a_reset(self):
-    self.new_game("アリス")
-    store.hero_state_path("h1").unlink()
-    with mock.patch.object(common, "warn") as warn:
-      self.assertEqual(self.daily(), 1)
-    self.create_board.assert_not_called()  # 進められたもののふがいなければ、番付も作らない
-    warn.assert_called_once()
-    self.assertFalse(store.hero_state_path("h1").exists())
-
   def test_no_heroes_is_a_noop(self):
+    self.write_roster([])
     self.assertEqual(self.daily(), 0)
     self.create_board.assert_not_called()
 
@@ -584,6 +643,48 @@ class HeroesTest(unittest.TestCase):
     self.update_gist.assert_not_called()
     self.assertEqual(load("h1")["day"], 0)
     self.assertIsNone(rpg.load_board())
+
+
+class RosterTest(unittest.TestCase):
+  """名簿（world/roster.json）。"""
+
+  def test_the_roster_is_valid_and_balanced(self):
+    rows = store.load_roster(WORLD)
+    self.assertEqual(len(rows), store.MAX_HEROES)
+    for key in ("trait", "personality"):  # 特性と性格は、どれも同じ人数
+      counts = {}
+      for r in rows:
+        counts[r[key]] = counts.get(r[key], 0) + 1
+      self.assertEqual(len(set(counts.values())), 1, (key, counts))
+    self.assertEqual(len({(r["trait"], r["personality"]) for r in rows}), len(rows))  # 同じ組み合わせの人はいない
+
+  def test_errors(self):
+    def errors(*rows):
+      return store.roster_errors(WORLD, {"heroes": list(rows)})
+
+    self.assertEqual(errors(row(1, "アリス"), row(2, "ボブ")), [])
+    self.assertTrue(errors(row(1, "アリス"), row(1, "ボブ")))  # ID が重なる
+    self.assertTrue(errors(row(1, "アリス"), row(2, "アリス")))  # 名前が重なる
+    self.assertTrue(errors({**row(1, "アリス"), "id": "x1"}))
+    self.assertTrue(errors(row(1, "あいうえお")))  # 名前は表示幅 8 まで
+    self.assertTrue(errors(row(1, " アリス")))
+    self.assertTrue(errors(row(1, "アリス", title="あいうえおかき")))  # 二つ名は表示幅 12 まで
+    self.assertTrue(errors({**row(1, "アリス"), "title": None}))
+    self.assertTrue(errors(row(1, "アリス", trait="nope")))
+    self.assertTrue(errors(row(1, "アリス", personality="nope")))
+    self.assertTrue(errors({**row(1, "アリス"), "active": True}))  # 知らない項目
+    self.assertTrue(errors(*(row(i, f"も{i}") for i in range(1, store.MAX_HEROES + 2))))
+    self.assertTrue(store.roster_errors(WORLD, []))
+    self.assertTrue(errors(row(1, "千代・霞")))  # 日誌で名前の区切りに使う文字
+    # 値の型が違っても、落ちずに誤りとして知らせる
+    self.assertTrue(errors({**row(1, "アリス"), "trait": ["strong"]}))
+    self.assertTrue(errors({**row(1, "アリス"), "personality": {}}))
+    self.assertTrue(errors({**row(1, "アリス"), "id": [1]}))
+    self.assertEqual(len(errors(*(row(i, f"も{i}") for i in range(1, store.MAX_HEROES + 1)))), 0)
+
+  def test_full_name(self):
+    self.assertEqual(store.full_name(row(1, "権六", "金剛の")), "金剛の権六")
+    self.assertEqual(store.full_name({"id": "h1", "name": "権六"}), "権六")
 
 
 if __name__ == "__main__":
