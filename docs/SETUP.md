@@ -10,14 +10,13 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
 
 ## 2. もののふの冒険（テキスト RPG）
 
-1. **Actions** → *New game (add a hero)* → **Run workflow** で、もののふの名前を入れて実行する。
-   もののふ管理シート（状態の `heroes.json`）に登録される（Gist は作らない。冒険はまだ進まない。詳細はサイトのもののふのページで見る）
-2. 本番の冒険は次回の毎日の実行（JST 7:17）から進む。すぐ進めたいときは *Advance hero adventure (text RPG)* を **Run workflow** で手動実行する
+1. もののふは名簿（`world/roster.json`）に書く（README の「もののふを投入する（名簿）」）。develop にマージすると開発のゲームに、リリースで master に入れると本番のゲームに、次の毎日の実行で加わる
+2. 本番の冒険は、毎日の実行（JST 7:17）で進む。すぐ進めたいときは *Advance hero adventure (text RPG)* を **Run workflow** で手動実行する
 3. 最初の毎日の実行で**番付の Gist**（`hero-ranking.txt`）が作られる（URL は実行結果の **Summary** と、状態の `board.json`）。
    プロフィールの **Customize your pins** でこれを Pin する（Pin は repo と合わせて 6 件まで）
-4. もののふを増やすときは 1 を繰り返す（現役は最大 30 人）。やめさせるときは *Retire hero* にもののふの ID（`h1` など）か名前を入れて実行する
+4. 名前・二つ名・特性・性格を変えるときも、名簿を直す（引退はない。状態があるもののふの行は消さない）
 
-手元で試す場合は `python scripts/rpg.py --new-game 名前`（もののふの登録には PAT は要らない）。
+手元で試す場合は `python scripts/rpg.py --dry-run --actions 4`（名簿のもののふで、記録せずに 1 日分を試す）。
 
 | 種類 | 名前 | 値 |
 |---|---|---|
@@ -32,11 +31,11 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
 
 - デフォルトブランチは `develop`（#314）。本番は `master`。初回はこの仕組みをマージした master から `develop` を作る。作成時点のセーブを初期値として、以降はそれぞれのブランチで進む。
 - 機能の作業ブランチは `develop` から切り、PR の送り先も `develop` にする（PR の送り先の初期値も develop）。
-- ゲームを手動で進める・もののふを登録する・引退させるときは、Actions の **Use workflow from** は `develop` か `master`（作業ブランチでは動かない）。登録・引退は入力の **変更するゲーム** で対象を選ぶ。手動で進めるときは本番の *Advance hero adventure (text RPG)* と開発の *Advance development game* を使い分ける。
+- ゲームを手動で進めるときは、Actions の **Use workflow from** は `develop` か `master`（作業ブランチでは動かない）。本番の *Advance hero adventure (text RPG)* と開発の *Advance development game* を使い分ける。
 - 毎日の実行は、Worker がデフォルトブランチ（develop）のワークフローを動かす（「6. 毎日の実行を動かす Worker」）。それでも本番のゲームは、リリース前の変更が入らないように、**master のワークフローで動かす**（#314）。
-  - 毎日の実行・登録・引退は、本番なら master の `update-game-state.yml`（`…/update-game-state.yml@master`）を呼ぶ。R2 を扱う action も、そのゲームのブランチのものを使う
+  - 毎日の実行は、本番なら master の `update-game-state.yml`（`…/update-game-state.yml@master`）を呼ぶ。R2 を扱う action も、そのゲームのブランチのものを使う
   - 本番の公開は、develop の `pages.yml` が受けたら、master の `pages.yml` に引き継ぐ（`workflow_dispatch` の `after_game`）
-  - 呼び出す先は `ot-nemoto/warriors-road/…@master` とリポジトリ名で書いている（`uses:` に式を書けないため）。リポジトリの名前を変えたら、`master-adventure.yml`・`new-game.yml`・`retire-hero.yml` を直す
+  - 呼び出す先は `ot-nemoto/warriors-road/…@master` とリポジトリ名で書いている（`uses:` に式を書けないため）。リポジトリの名前を変えたら、`master-adventure.yml` を直す
   - デフォルトブランチを切り替えるのは、この仕組み（#314）を master にリリースしたあと。先に切り替えると、master の古いワークフローが作業ブランチ扱いで止まり、公開の引き継ぎ（`after_game`）も受けられない
   - github-pages environment のデプロイ用ブランチは、名前で `master` を許可している（デフォルトブランチには関係しない）
 - `Closes #番号` は、デフォルトブランチ（develop）へのマージで Issue を閉じる。master へのリリース PR の `Closes` では閉じない。
@@ -80,7 +79,7 @@ Cloudflare Pages で Direct Upload のプロジェクトを作成し、本番ブ
 ## 5. ゲームの状態を R2 に置く（#301）
 
 Variable `R2_STATE_BRANCHES`（空白区切り）に入れたゲームは、状態（`.state/`）をブランチにコミットせず、Cloudflare R2 に保存する。
-毎日の実行・登録・引退は R2 から最新を取得して進め、R2 に保存する。サイトの書き出し（`pages.yml`）も R2 の状態を使う（本番 PR のプレビューは master の状態）。
+毎日の実行は R2 から最新を取得して進め、R2 に保存する。サイトの書き出し（`pages.yml`）も R2 の状態を使う（本番 PR のプレビューは master の状態）。
 R2 の読み書きは `.github/actions/r2-state` にまとめている。
 
 今は **master と develop の両方を R2 に置いている**（`R2_STATE_BRANCHES=develop master`。develop は 2026-11-28、master は 2026-11-29 に切り替え）。
@@ -88,7 +87,7 @@ R2 の読み書きは `.github/actions/r2-state` にまとめている。
 `.state/` は `.gitignore` に入れてあるので、手元で展開してもコミットされない。
 
 - `R2_STATE_BRANCHES` は `develop master` のまま変えない。
-  ゲームが外れるとコミットで保存する処理に戻るが、ブランチに `.state/heroes.json` がないので、毎日の実行・登録・引退とサイトの書き出しは止まる（空のゲームとして進めない）
+  ゲームが外れるとコミットで保存する処理に戻るが、ブランチに `.state/heroes/` がないので、毎日の実行とサイトの書き出しは止まる（名簿のもののふを最初から作り直さない）
   master は、コミットで保存する処理にも戻せない。Ruleset「master」が GITHUB_TOKEN による master への push を拒むため（#317）
 - PR に `.state/` を入れない。master 宛ての PR に入っていれば CI（release-check）が止める
 - 毎日のコミットはないが、毎日の実行は Worker が `workflow_dispatch` で動かすので、60 日動きがないと止まる決まり（`schedule` だけが対象）には当たらない（#325）
@@ -212,8 +211,9 @@ Issue「毎日の実行を動かす Worker の GitHub のトークンを作り�
 | `Gist API エラー 403/404` | PAT の `gist` スコープ不足・期限切れ、または Gist ID の誤り |
 | 警告 `…を進められませんでした: …`（ジョブが失敗する） | そのもののふだけの失敗（状態ファイルが読めないなど）。ほかのもののふは進んでいる。警告の中身を確認して、もう一度実行する |
 | 警告 `番付の Gist を更新できませんでした: …`（ジョブが失敗する） | PAT の期限切れ・スコープ不足など。もののふの状態は保存されている。PAT を確認して、もう一度実行する |
-| 手動実行（*New game* / *Retire hero*）が `Cancelled` になる | 同じ `concurrency` グループ（毎日の実行を含む）で待てるのは 1 件だけで、さらに後から起動した実行が先の待機中の実行を置き換える。1 件終わってから次を実行する（取り消された分はもう一度実行する） |
-| *New game* が `もののふは最大 30 人です` で失敗する | 現役のもののふが上限。*Retire hero* で引退させてから実行する |
+| 手動実行が `Cancelled` になる | 同じ `concurrency` グループ（毎日の実行を含む）で待てるのは 1 件だけで、さらに後から起動した実行が先の待機中の実行を置き換える。1 件終わってから次を実行する（取り消された分はもう一度実行する） |
+| 毎日の実行やテストが `名簿に誤りがあります` で止まる | `world/roster.json` の誤り（ID・名前の重なり、名前・二つ名の長さ、知らない特性・性格、30 人を超える）。メッセージの行を直す |
+| 毎日の実行が `名簿（world/roster.json）にないもののふの状態があります` で止まる | 状態があるもののふの行を名簿から消した。引退はないので、名簿に戻す |
 | 毎日の実行が `GIST_PAT を環境変数で指定してください` で失敗する | Secret `GIST_PAT` が未登録 |
 | 警告 `番付の Gist（…）が見つからないので、新しく作ります` | 番付の Gist が消された。新しい Gist が作られるので Pin し直す |
 | `….json が JSON として読めません` / `読めません`（ジョブが失敗する） | 状態のファイルが壊れた。R2 のスナップショットから直前の正しい状態に戻す（「前の状態に戻す」） |
@@ -221,7 +221,7 @@ Issue「毎日の実行を動かす Worker の GitHub のトークンを作り�
 | Issue「毎日の実行を動かす Worker の GitHub のトークンを作り直す」ができた | Worker のトークンの期限が 30 日を切った。「6. 毎日の実行を動かす Worker」の「トークンを作り直す」 |
 | `R2 に <ゲーム> の状態（<ゲーム>/latest.tar.gz）がありません` | R2 に切り替えたのに、最新を置いていない。「ゲームを R2 に切り替える」の 1 を行う |
 | `セーブが別の実行で更新されています`（R2 に保存するとき） | 取得してから保存するまでに、別の実行が R2 の最新を置き換えた。もう一度実行する |
-| `<ゲーム> に .state/heroes.json がありません` | R2 に置いたゲームが `R2_STATE_BRANCHES` から外れている。Variable を直してから、もう一度実行する |
+| `<ゲーム> に .state/heroes/ がありません` | R2 に置いたゲームが `R2_STATE_BRANCHES` から外れている。Variable を直してから、もう一度実行する |
 | release-check が `master 宛ての PR に .state/ が含まれています` で失敗する | develop に `.state/` が入った。develop 宛ての PR で `git rm -r --cached .state` してから、リリースし直す |
 | *Tag release* が `タグ v… は別のコミット（…）に付いています` で失敗する | その版のタグが、手で別のコミットに付けられている。タグを確かめて、リリース PR の本文の `バージョン:` で別の版を指定し、リリースし直す |
 | release-check が `前のリリースのあとに取り込んだ PR がありません` で失敗する | 公開する変更がない。develop に変更を入れてからリリースする |
