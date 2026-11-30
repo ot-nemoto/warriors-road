@@ -1,0 +1,70 @@
+name: Warn scheduler token expiry
+
+# 毎日の実行を動かす Worker（cloudflare/scheduler。#325）が、GitHub のトークンの期限まで 30 日を切ると動かす。
+# 「トークンを作り直す」Issue を作る（開いていれば作らない）。Worker のトークンに Issues の権限を持たせないため、Issue はここで作る。
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "期限までの残りの日数"
+        required: true
+        type: string
+      expires:
+        description: "期限（GitHub-Authentication-Token-Expiration）"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: token-expiry
+  cancel-in-progress: false
+
+jobs:
+  issue:
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DAYS: ${{ inputs.days }}
+          EXPIRES: ${{ inputs.expires }}
+          TITLE: 毎日の実行を動かす Worker の GitHub のトークンを作り直す
+        run: |
+          if ! [[ "$DAYS" =~ ^-?[0-9]+$ ]]; then
+            echo "::error::残りの日数は整数で渡してください: $DAYS"
+            exit 1
+          fi
+
+          open=$(gh issue list --state open --limit 500 --json number,title \
+            --jq '[.[] | select(.title == env.TITLE) | .number] | first // empty')
+          if [ -n "$open" ]; then
+            echo "Issue #$open が開いているので、作りません。"
+            exit 0
+          fi
+
+          if [ "$DAYS" -lt 0 ]; then
+            left="期限を過ぎています"
+          else
+            left="残り $DAYS 日"
+          fi
+          body=$(mktemp)
+          cat > "$body" <<BODY
+          ## 目的
+          毎日の実行を動かす Cloudflare の Worker（\`cloudflare/scheduler\`）が使う GitHub のトークン（fine-grained PAT）の期限が近い（${left}。期限: ${EXPIRES:-不明}）。
+          切れると、本番と開発の毎日の実行が動かなくなる。
+
+          ## 完了条件
+          - [ ] 新しいトークンを作り、Worker の Secret \`GITHUB_TOKEN\` を置き換えた
+          - [ ] 古いトークンを消した
+
+          手順は docs/SETUP.md の「6. 毎日の実行を動かす Worker」の「トークンを作り直す」。
+          BODY
+          url=$(gh issue create --title "$TITLE" --label ci --body-file "$body")
+          echo "Issue を作りました: $url"

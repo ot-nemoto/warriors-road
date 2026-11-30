@@ -1,9 +1,7 @@
 name: Advance development game
 
+# 毎日 7:17 JST に、本番と同じく Cloudflare の Worker（cloudflare/scheduler）が workflow_dispatch で動かす（#299・#325）
 on:
-  schedule:
-    # 日本時間 7:17（本番と同じく 1 日 1 回。#299）
-    - cron: "17 22 * * *"
   workflow_dispatch:
 
 permissions:

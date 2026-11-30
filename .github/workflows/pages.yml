@@ -31,7 +31,7 @@ on:
   workflow_run:
     workflows: ["Advance hero adventure (text RPG)", "Advance development game", "New game (add a hero)", "Retire hero"]
     types: [completed]
-    # 定期実行はデフォルトブランチ（develop）で、手動実行は選んだブランチで動く
+    # 毎日の実行は Worker がデフォルトブランチ（develop）で動かし、手動実行は選んだブランチで動く
     branches: [master, develop]
   workflow_dispatch:
     inputs:
@@ -248,6 +248,11 @@ jobs:
 
       - name: Test
         run: python -m unittest discover -s tests
+
+      # 毎日の実行を動かす Worker（#325）。依存はない
+      - name: Test scheduler
+        working-directory: cloudflare/scheduler
+        run: node --test test/*.test.js
 
   # サイトに表示する版を決める（tools/version.py。#315）。本番は v0.1.5、本番 PR のプレビューはマージしたときの版、
   # 開発は v0.1.5-dev

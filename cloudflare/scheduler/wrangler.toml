@@ -1,0 +1,21 @@
+# 毎日の実行を動かす Worker（#325）。デプロイは docs/SETUP.md の「6. 毎日の実行を動かす Worker」
+name = "warriors-road-scheduler"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+# URL では呼ばせない（Cron Trigger からだけ動く）
+workers_dev = false
+preview_urls = false
+
+[triggers]
+# 日本時間 7:17
+crons = ["17 22 * * *"]
+
+[vars]
+REPOSITORY = "ot-nemoto/warriors-road"
+# workflow_dispatch の ref。デフォルトブランチ（#314）。本番は、呼んだ先のワークフローが master の update-game-state.yml で動かす
+REF = "develop"
+
+# GITHUB_TOKEN（fine-grained PAT。このリポジトリの Actions の Read and write だけ）は Secret に置く（wrangler secret put GITHUB_TOKEN）
+
+[observability]
+enabled = true

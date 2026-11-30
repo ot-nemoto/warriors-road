@@ -5,3 +5,7 @@ tools/worldgen/.cache/
 
 # ゲームの状態は Cloudflare R2 に置き、リポジトリには入れない（#301。手元で展開してもコミットしない）
 /.state/
+
+# 毎日の実行を動かす Worker（cloudflare/scheduler。#325）の wrangler の作業ファイルと、手元で試すときの Secret
+.wrangler/
+.dev.vars
