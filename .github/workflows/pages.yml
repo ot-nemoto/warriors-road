@@ -29,9 +29,9 @@ on:
   push:
     branches: [master, develop]
   workflow_run:
-    workflows: ["Advance hero adventure (text RPG)", "Advance development game", "New game (add a hero)", "Retire hero"]
+    workflows: ["Advance hero adventure (text RPG)", "Advance development game"]
     types: [completed]
-    # 定期実行はデフォルトブランチ（develop）で、手動実行は選んだブランチで動く
+    # 毎日の実行は Worker がデフォルトブランチ（develop）で動かし、手動実行は選んだブランチで動く
     branches: [master, develop]
   workflow_dispatch:
     inputs:
@@ -83,7 +83,7 @@ jobs:
           elif [ "$EVENT" = workflow_run ]; then
             branch=master
             case "$STATE_WORKFLOW:$STATE_TITLE" in
-              'Advance development game:'*|*':New game (develop)'|*':Retire hero (develop)') branch=develop ;;
+              'Advance development game:'*) branch=develop ;;
             esac
             sha=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$branch" \
               --jq ".[] | select(.ref == \"refs/heads/$branch\") | .object.sha")
@@ -119,7 +119,9 @@ jobs:
           echo "本番の公開を master のワークフローに引き継ぎました。"
 
   # ゲームの状態を R2 に置いているとき（Variable R2_STATE_BRANCHES。#301）、書き出しに使う状態を R2 から取得する。
-  # 本番 PR のプレビューは本番（master）の状態を使う。トークンは、コードを動かすジョブには渡さない
+  # 本番 PR のプレビューは本番（master）の状態を使う。Cloudflare のトークンは、コードを動かすジョブには渡さない
+  # （PR のコードを動かすジョブのうち、github.token を渡すのは version ジョブと release-check だけ。PR の情報を読むための読み取りだけの
+  # トークン。ほかの checkout も persist-credentials: false にして、.git/config にトークンを残さない）
   load-state:
     needs: resolve
     if: needs.resolve.outputs.branch != ''
@@ -187,6 +189,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
 
       - uses: actions/setup-python@v6
         with:
@@ -237,6 +240,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
 
       - uses: actions/setup-python@v6
         with:
@@ -244,6 +248,11 @@ jobs:
 
       - name: Test
         run: python -m unittest discover -s tests
+
+      # 毎日の実行を動かす Worker（#325）。依存はない
+      - name: Test scheduler
+        working-directory: cloudflare/scheduler
+        run: node --test test/*.test.js
 
   # サイトに表示する版を決める（tools/version.py。#315）。本番は v0.1.5、本番 PR のプレビューはマージしたときの版、
   # 開発は v0.1.5-dev
@@ -284,7 +293,8 @@ jobs:
               ;;
             *)
               if ! version=$(python tools/version.py); then
-                version=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+                # tools/version.py と同じく vX.Y.Z の形のタグだけを見る（v0.2.0-rc などは拾わない）
+                version=$(git tag --list 'v*' --sort=-v:refname | grep -m 1 -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || true)
                 echo "::warning::表示する版を決められなかったので、最新のタグ（${version:-dev}）を表示します"
                 version=${version:-dev}
               fi
@@ -319,6 +329,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
 
       - if: needs.load-state.outputs.r2 == 'true'
         uses: actions/download-artifact@v7
@@ -340,8 +351,8 @@ jobs:
         env:
           GAME: ${{ needs.load-state.outputs.game }}
         run: |
-          if [ ! -f .state/heroes.json ]; then
-            echo "::error::$GAME の .state/heroes.json がありません。状態を R2 に置いているゲームなら、Variable R2_STATE_BRANCHES に $GAME が入っているか確かめてください"
+          if [ ! -d .state/heroes ]; then
+            echo "::error::$GAME の .state/heroes/ がありません。状態を R2 に置いているゲームなら、Variable R2_STATE_BRANCHES に $GAME が入っているか確かめてください"
             exit 1
           fi
 
@@ -462,8 +473,8 @@ jobs:
         env:
           GAME: ${{ needs.load-state.outputs.game }}
         run: |
-          if [ ! -f .state/heroes.json ]; then
-            echo "::error::$GAME の .state/heroes.json がありません。状態を R2 に置いているゲームなら、Variable R2_STATE_BRANCHES に $GAME が入っているか確かめてください"
+          if [ ! -d .state/heroes ]; then
+            echo "::error::$GAME の .state/heroes/ がありません。状態を R2 に置いているゲームなら、Variable R2_STATE_BRANCHES に $GAME が入っているか確かめてください"
             exit 1
           fi
 

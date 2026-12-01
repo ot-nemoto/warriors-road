@@ -142,7 +142,7 @@ def place_title(p: dict) -> str:
 
 
 def render(world: dict, entries: list[tuple[dict, dict]], grid: bool = False) -> str | None:
-  """SVG の文字列。map.json に layout がなければ None。entries は (heroes.json の行, 状態)。
+  """SVG の文字列。map.json に layout がなければ None。entries は (名簿の行, 状態)。
   もののふは、いる場所に赤い丸だけを出す（名前はマウスを乗せたときの説明）。"""
   layout = world.get("layout")
   if not layout:

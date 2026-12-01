@@ -1,6 +1,6 @@
 name: Update game state
 
-# ゲームの状態（.state/）を読み、rpg.py で進めて（登録・引退も）、保存する。
+# ゲームの状態（.state/）を読み、rpg.py で 1 日分進めて、保存する（もののふは名簿 world/roster.json で投入する。登録・引退の操作はない。#328）。
 # 保存先は、Variable R2_STATE_BRANCHES（空白区切り）に入っているゲームは Cloudflare R2、それ以外はそのブランチへのコミット（#301）。
 # R2 のときは、R2 の最新（<branch>/latest.tar.gz）を取得し、保存するときはスナップショットを残してから最新を置き換える。
 
@@ -10,11 +10,11 @@ on:
       branch:
         required: true
         type: string
+      # 毎日の実行（advance）だけ。#328 より前の master-adventure.yml が渡すので、入力は残す（保存の記録の名前に使う）
       operation:
-        required: true
+        required: false
         type: string
-      hero:
-        type: string
+        default: advance
     secrets:
       GIST_PAT:
         required: false
@@ -110,15 +110,15 @@ jobs:
           tar -xzf "$RUNNER_TEMP/state-input/state.tar.gz" -C .state
 
       # コミットで保存するゲームなのに状態がなければ止める（R2 に置いたゲームが R2_STATE_BRANCHES から外れたとき、
-      # 空のゲームとして進めてしまわないように。#301）。最初から始めるゲームは、先に .state/heroes.json（[]）を git add -f でコミットしておく
+      # 名簿のもののふを最初から作り直してしまわないように。#301）。最初から始めるゲームは、先に .state/heroes/.gitkeep を git add -f でコミットしておく
       # （master はコミットで保存する処理に戻せない。master 宛ての PR に .state/ があると、release-check が拒むため）
       - name: Check the state in the branch
         if: needs.load-state.outputs.r2 != 'true'
         env:
           BRANCH: ${{ inputs.branch }}
         run: |
-          if [ ! -f .state/heroes.json ]; then
-            echo "::error::$BRANCH に .state/heroes.json がありません。状態を R2 に置いているゲームなら、Variable R2_STATE_BRANCHES に $BRANCH が入っているか確かめてください"
+          if [ ! -d .state/heroes ]; then
+            echo "::error::$BRANCH に .state/heroes/ がありません。状態を R2 に置いているゲームなら、Variable R2_STATE_BRANCHES に $BRANCH が入っているか確かめてください"
             exit 1
           fi
 
@@ -146,39 +146,20 @@ jobs:
         run: python -m unittest discover -s tests
 
       - name: Advance production game
-        if: inputs.operation == 'advance' && inputs.branch == 'master'
+        if: inputs.branch == 'master'
         env:
           GIST_PAT: ${{ secrets.GIST_PAT }}
           RPG_SITE_URL: ${{ vars.PRODUCTION_SITE_URL || 'https://ot-nemoto.github.io/warriors-road/' }}
         run: python scripts/rpg.py
 
       - name: Advance development game
-        if: inputs.operation == 'advance' && inputs.branch == 'develop'
+        if: inputs.branch == 'develop'
         run: python scripts/rpg.py --no-gist
-
-      - name: Update hero roster
-        if: inputs.operation != 'advance'
-        env:
-          OPERATION: ${{ inputs.operation }}
-          HERO: ${{ inputs.hero }}
-          RPG_SITE_URL: ${{ inputs.branch == 'master' && (vars.PRODUCTION_SITE_URL || 'https://ot-nemoto.github.io/warriors-road/') || (vars.CLOUDFLARE_PAGES_PROJECT != '' && format('https://develop.{0}.pages.dev/', vars.CLOUDFLARE_PAGES_PROJECT) || '') }}
-        run: |
-          case "$OPERATION" in
-            new-game) python scripts/rpg.py --new-game "$HERO" ;;
-            retire) python scripts/rpg.py --retire "$HERO" ;;
-            *) exit 1 ;;
-          esac
-
-      - name: Record the last daily run
-        if: ${{ !cancelled() && inputs.operation == 'advance' && steps.tests.outcome != 'skipped' }}
-        run: |
-          mkdir -p .state
-          TZ=Asia/Tokyo date +%F > .state/last-run
 
       # 一部のもののふが失敗しても、進められた分の日次セーブは渡す。
       - id: upload
         uses: actions/upload-artifact@v6
-        if: ${{ !cancelled() && (success() || (inputs.operation == 'advance' && steps.tests.outcome != 'skipped')) }}
+        if: ${{ !cancelled() && (success() || steps.tests.outcome != 'skipped') }}
         with:
           name: game-state-${{ inputs.branch }}-${{ github.run_attempt }}
           path: .state/
@@ -189,8 +170,7 @@ jobs:
   save-state:
     needs: [load-state, run-game]
     if: >-
-      ${{ !cancelled() && needs.run-game.outputs.source != '' && needs.run-game.outputs.artifact != ''
-          && (needs.run-game.result == 'success' || inputs.operation == 'advance') }}
+      ${{ !cancelled() && needs.run-game.outputs.source != '' && needs.run-game.outputs.artifact != '' }}
     permissions:
       contents: write
     runs-on: ubuntu-latest

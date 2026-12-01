@@ -14,7 +14,7 @@ inputs:
     description: "get は保存先、put は保存する tar.gz（etag では使わない）"
     default: ""
   operation:
-    description: "put のとき、スナップショットの名前に付ける操作（advance・new-game・retire）"
+    description: "put のとき、スナップショットの名前に付ける操作（advance。#328 より前は new-game・retire もあった）"
     default: ""
   etag:
     description: "put のとき、取得した時点の最新の ETag。R2 の最新がこれと違えば保存しない"

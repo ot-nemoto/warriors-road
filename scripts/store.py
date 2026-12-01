@@ -1,46 +1,213 @@
-"""もののふ管理シート・もののふの状態・口入れ屋の高札（.state/）の読み書き。
-rpg.py（毎日の実行）と website.py（サイトの書き出し）の両方から使う。"""
+"""もののふの名簿（world/roster.json）と、もののふの状態・口入れ屋の高札（.state/）の読み書き。
+rpg.py（毎日の実行）と website.py（サイトの書き出し）の両方から使う。
+
+もののふは名簿に書いて投入する（登録・引退の操作はない。#328）。名前・二つ名・特性・性格は名簿から読み、
+状態（.state/heroes/<id>.json）はもののふの ID で持つ。名簿を直せば、次に読んだときから名前や特性が変わる。"""
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import common
 import game
 
-HEROES_PATH = common.ROOT / ".state" / "heroes.json"
+ROSTER_PATH = common.ROOT / "world" / "roster.json"
 HERO_DIR = common.ROOT / ".state" / "heroes"
 GUILD_PATH = common.ROOT / ".state" / "guild.json"  # 全員で共有する、町ごとの口入れ屋の高札（早い者勝ち）
+# 加わったもののふと、これまでの名前（ID → 名前の一覧。最後が今の名前）。状態のファイルが消えたもののふを
+# 新しく加わったと取り違えないためと、名前を変えたあとも日誌に残る前の名前を今の名前で出すため
+MEMBERS_PATH = common.ROOT / ".state" / "members.json"
+MAX_HEROES = 30  # 同時に冒険できるもののふの数（名簿の行の数）
+NAME_WIDTH_MAX = 8  # 名前の表示幅（全角 = 2。番付のカードに切らずに出せる幅）
+TITLE_WIDTH_MAX = 12  # 二つ名の表示幅（「〜の」まで含める）
+HERO_ID = re.compile(r"h[1-9][0-9]*")
+NAME_MARKS = (
+  "・",
+  "/",
+)  # 日誌で名前の区切りに使う文字（何人かで戦った日誌は「A・Bで○○に挑んだ」、出来事の区切りは「 / 」）
 
 
 def hero_state_path(hero_id: str) -> Path:
   return HERO_DIR / f"{hero_id}.json"
 
 
-def load_heroes(path: Path | None = None) -> list[dict]:
-  path = path or HEROES_PATH
+def full_name(hero: dict) -> str:
+  """二つ名＋名前（サイトに出す）。番付のカードは名前だけ。"""
+  return f"{hero.get('title', '')}{hero['name']}"
+
+
+def roster_errors(world: dict, data) -> list[str]:
+  """名簿の誤りの一覧（空なら問題なし）。"""
+  rows = data.get("heroes") if isinstance(data, dict) else None
+  if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+    return ['roster.json は {"heroes": [{id, name, title, trait, personality}, ...]} の形にしてください']
+  errors = []
+  traits = world["season"]["hero_traits"]
+  personalities = world["season"].get("personalities") or {}
+  ids, names = set(), set()
+  for i, row in enumerate(rows, 1):
+    hid = row.get("id")
+    where = f"roster.json の {i} 行目（{hid}）"
+    if set(row) - {"id", "name", "title", "trait", "personality"}:
+      errors.append(
+        f"{where}: 知らない項目があります: {', '.join(sorted(set(row) - {'id', 'name', 'title', 'trait', 'personality'}))}"
+      )
+    if not isinstance(hid, str) or not HERO_ID.fullmatch(hid):
+      errors.append(f"{where}: id は h1・h2 … の形にしてください")
+    elif hid in ids:
+      errors.append(f"{where}: id が重なっています")
+    else:
+      ids.add(hid)
+    name, title = row.get("name"), row.get("title")
+    if not isinstance(name, str) or not name.strip() or name != name.strip() or not name.isprintable():
+      errors.append(f"{where}: name を書いてください（前後の空白や制御文字は使えません）")
+    elif any(c in name for c in NAME_MARKS):
+      errors.append(f"{where}: name に {'・'.join(NAME_MARKS)} は使えません（日誌で名前を区切るのに使うため）")
+    else:
+      if common.width(name) > NAME_WIDTH_MAX:
+        errors.append(
+          f"{where}: name の表示幅は {NAME_WIDTH_MAX} まで（全角 {NAME_WIDTH_MAX // 2} 文字）にしてください"
+        )
+      if name in names:
+        errors.append(f"{where}: name「{name}」が重なっています")
+      names.add(name)
+    if not isinstance(title, str) or not title.isprintable() or title != title.strip():
+      errors.append(f"{where}: title（二つ名）を文字列で書いてください（なければ空の文字列）")
+    elif common.width(title) > TITLE_WIDTH_MAX:
+      errors.append(
+        f"{where}: title の表示幅は {TITLE_WIDTH_MAX} まで（全角 {TITLE_WIDTH_MAX // 2} 文字）にしてください"
+      )
+    if not isinstance(row.get("trait"), str) or row["trait"] not in traits:
+      errors.append(f"{where}: trait は {'/'.join(traits)} のどれかにしてください")
+    if not isinstance(row.get("personality"), str) or row["personality"] not in personalities:
+      errors.append(f"{where}: personality は {'/'.join(personalities)} のどれかにしてください")
+  if len(rows) > MAX_HEROES:
+    errors.append(f"roster.json: もののふは {MAX_HEROES} 人までです（今は {len(rows)} 人）")
+  return errors
+
+
+def load_roster(world: dict, path: Path | None = None) -> list[dict]:
+  """名簿の行（名簿の順）。誤りがあれば SystemExit。"""
+  path = path or ROSTER_PATH
   try:
-    return json.loads(path.read_text(encoding="utf-8"))["heroes"]
+    data = json.loads(path.read_text(encoding="utf-8"))
   except FileNotFoundError:
-    return []
-  except (json.JSONDecodeError, KeyError) as e:
-    raise SystemExit(f"{path} が読めません（マージ衝突などを確認してください）: {e!r}") from e
+    raise SystemExit(f"{path} がありません") from None
+  except json.JSONDecodeError as e:
+    raise SystemExit(f"{path} が JSON として読めません（マージ衝突などを確認してください）: {e}") from e
+  errors = roster_errors(world, data)
+  if errors:
+    raise SystemExit("名簿に誤りがあります:\n" + "\n".join(f"  - {e}" for e in errors))
+  return data["heroes"]
 
 
-def save_heroes(heroes: list[dict], path: Path | None = None) -> None:
-  path = path or HEROES_PATH
-  path.parent.mkdir(parents=True, exist_ok=True)
-  path.write_text(json.dumps({"heroes": heroes}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+def stray_states(roster: list[dict]) -> list[str]:
+  """状態があるのに名簿にないもののふの ID（名簿から行を消した。引退はないので、消さずに戻してもらう）。"""
+  listed = {row["id"] for row in roster}
+  found = sorted(p.stem for p in HERO_DIR.glob("*.json")) if HERO_DIR.is_dir() else []
+  return [hid for hid in found if hid not in listed]
 
 
-def current_entries(world: dict, retired: bool = False) -> list[tuple[dict, dict]]:
-  """現役のもののふ（retired なら引退したもののふ）の今の状態（冒険は進めない）。"""
+def load_members() -> dict[str, list[str]]:
+  """加わったもののふの ID → これまでの名前（最後が今の名前）。まだ記録がなければ（#328 より前の状態）、
+  状態のファイルから作る（そのときのもののふは、加わったものとして扱う）。"""
+  try:
+    data = json.loads(MEMBERS_PATH.read_text(encoding="utf-8"))
+  except FileNotFoundError:
+    data = None
+  except json.JSONDecodeError as e:
+    raise SystemExit(f"{MEMBERS_PATH} が JSON として読めません（マージ衝突などを確認してください）: {e}") from e
+  if data is not None:
+    heroes = data.get("heroes") if isinstance(data, dict) else None
+    if not isinstance(heroes, dict) or not all(
+      isinstance(v, list) and all(isinstance(n, str) for n in v) for v in heroes.values()
+    ):
+      raise SystemExit(f'{MEMBERS_PATH} は {{"heroes": {{ID: [名前, ...]}}}} の形にしてください')
+    return heroes
+  members = {}
+  for path in sorted(HERO_DIR.glob("*.json")) if HERO_DIR.is_dir() else []:
+    try:  # 壊れた状態でも、加わったことは記録する（読めないことは、毎日の実行がもののふごとに知らせる）
+      name = json.loads(path.read_text(encoding="utf-8")).get("name")
+    except (OSError, ValueError, AttributeError):
+      name = None
+    members[path.stem] = [name] if isinstance(name, str) and name else []
+  return members
+
+
+def save_members(members: dict[str, list[str]]) -> None:
+  MEMBERS_PATH.parent.mkdir(parents=True, exist_ok=True)
+  MEMBERS_PATH.write_text(json.dumps({"heroes": members}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def record_names(members: dict[str, list[str]], roster: list[dict], joined: set[str]) -> None:
+  """加わったもののふ（joined）の今の名前を、これまでの名前の最後に足す（同じなら足さない）。"""
+  for row in roster:
+    if row["id"] in joined:
+      names = members.setdefault(row["id"], [])
+      if not names or names[-1] != row["name"]:
+        names.append(row["name"])
+
+
+def renamer(members: dict[str, list[str]], roster: list[dict]):
+  """日誌などの文章で、前の名前を今の名前にする関数。名前は、行の頭・「・」・空白のあとから「・」か「で」の前まで
+  （何人かで戦った日誌の「A・Bで○○に挑んだ」）の、まるごと一致するものだけを置き換える（「太郎」で「太郎丸」は変えない）。
+  前の名前が、別のもののふの前の名前か今の名前と同じなら、どちらか分からないので置き換えない。"""
+  current = {row["id"]: row["name"] for row in roster}
+  owners: dict[str, set] = {}
+  for hid, names in members.items():
+    for name in names:
+      owners.setdefault(name, set()).add(hid)
+  old = {}
+  for name, hids in owners.items():
+    (hid,) = hids if len(hids) == 1 else (None,)
+    if hid in current and name != current[hid] and name not in current.values():
+      old[name] = current[hid]
+  if not old:
+    return lambda text: text
+  pattern = re.compile(
+    r"(?<![^\s・])(" + "|".join(re.escape(n) for n in sorted(old, key=len, reverse=True)) + r")(?=・|で)"
+  )
+  return lambda text: pattern.sub(lambda m: old[m.group(1)], text)
+
+
+def apply_roster(world: dict, row: dict, state: dict, rename=None) -> None:
+  """名簿の名前・特性・性格を状態に移す。rename（renamer の関数）があれば、日誌などに残る前の名前も今の名前にする
+  （何人かで戦った日誌には、ほかのもののふの名前も入るので、全員に当てる）。"""
+  state.update(name=row["name"], trait=row["trait"], personality=row["personality"])
+  game.set_base_stats(world, state)  # 能力は特性とレベルで決まるので、特性が変わればすぐに合う
+  state["hero"]["hp"] = min(state["hero"]["hp"], state["hero"]["max_hp"])
+  if rename:
+    for entry in state.get("journal") or []:
+      entry["text"] = rename(entry["text"])
+    if state.get("last"):
+      state["last"]["events"] = [rename(e) for e in state["last"]["events"]]
+    if state.get("inbox"):
+      state["inbox"] = [rename(e) for e in state["inbox"]]
+
+
+def new_state(world: dict, row: dict) -> dict:
+  """名簿に足したもののふの、最初の状態。"""
+  state = game.new_state(world, row["id"], row["name"])
+  apply_roster(world, row, state)
+  return state
+
+
+def current_entries(world: dict, roster: list[dict] | None = None) -> list[tuple[dict, dict]]:
+  """名簿のもののふの今の状態（冒険は進めない。名簿の順）。状態がまだないもののふ（次の毎日の実行で加わる）は飛ばす。
+  名前・特性・性格は名簿のものにし、日誌の前の名前も今の名前で出す（毎日の実行の前でも、名簿のとおりに見える）。"""
+  roster = load_roster(world) if roster is None else roster
+  members = load_members()
+  record_names(members, roster, {row["id"] for row in roster if hero_state_path(row["id"]).exists()})
+  rename = renamer(members, roster)
   entries = []
-  for hero in [h for h in load_heroes() if h["active"] != retired]:
-    path = hero_state_path(hero["id"])
+  for row in roster:
+    path = hero_state_path(row["id"])
     if path.exists():
-      entries.append((hero, game.load_state(world, path, hero["id"], hero["name"])))
+      state = game.load_state(world, path, row["id"], row["name"])
+      apply_roster(world, row, state, rename)
+      entries.append((row, state))
   return entries
 
 

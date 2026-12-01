@@ -10,14 +10,13 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
 
 ## 2. もののふの冒険（テキスト RPG）
 
-1. **Actions** → *New game (add a hero)* → **Run workflow** で、もののふの名前を入れて実行する。
-   もののふ管理シート（状態の `heroes.json`）に登録される（Gist は作らない。冒険はまだ進まない。詳細はサイトのもののふのページで見る）
-2. 本番の冒険は次回の定期実行（JST 7:17）から進む。すぐ進めたいときは *Advance hero adventure (text RPG)* を **Run workflow** で手動実行する
+1. もののふは名簿（`world/roster.json`）に書く（README の「もののふを投入する（名簿）」）。develop にマージすると開発のゲームに、リリースで master に入れると本番のゲームに、次の毎日の実行で加わる
+2. 本番の冒険は、毎日の実行（JST 7:17）で進む。すぐ進めたいときは *Advance hero adventure (text RPG)* を **Run workflow** で手動実行する
 3. 最初の毎日の実行で**番付の Gist**（`hero-ranking.txt`）が作られる（URL は実行結果の **Summary** と、状態の `board.json`）。
    プロフィールの **Customize your pins** でこれを Pin する（Pin は repo と合わせて 6 件まで）
-4. もののふを増やすときは 1 を繰り返す（現役は最大 30 人）。やめさせるときは *Retire hero* にもののふの ID（`h1` など）か名前を入れて実行する
+4. 名前・二つ名・特性・性格を変えるときも、名簿を直す（引退はない。状態があるもののふの行は消さない）
 
-手元で試す場合は `python scripts/rpg.py --new-game 名前`（もののふの登録には PAT は要らない）。
+手元で試す場合は `python scripts/rpg.py --dry-run --actions 4`（名簿のもののふで、記録せずに 1 日分を試す）。
 
 | 種類 | 名前 | 値 |
 |---|---|---|
@@ -32,11 +31,11 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
 
 - デフォルトブランチは `develop`（#314）。本番は `master`。初回はこの仕組みをマージした master から `develop` を作る。作成時点のセーブを初期値として、以降はそれぞれのブランチで進む。
 - 機能の作業ブランチは `develop` から切り、PR の送り先も `develop` にする（PR の送り先の初期値も develop）。
-- ゲームを手動で進める・もののふを登録する・引退させるときは、Actions の **Use workflow from** は `develop` か `master`（作業ブランチでは動かない）。登録・引退は入力の **変更するゲーム** で対象を選ぶ。手動で進めるときは本番の *Advance hero adventure (text RPG)* と開発の *Advance development game* を使い分ける。
-- 定期実行はデフォルトブランチ（develop）のワークフローで動く。それでも本番のゲームは、リリース前の変更が入らないように、**master のワークフローで動かす**（#314）。
-  - 毎日の実行・登録・引退は、本番なら master の `update-game-state.yml`（`…/update-game-state.yml@master`）を呼ぶ。R2 を扱う action も、そのゲームのブランチのものを使う
+- ゲームを手動で進めるときは、Actions の **Use workflow from** は `develop` か `master`（作業ブランチでは動かない）。本番の *Advance hero adventure (text RPG)* と開発の *Advance development game* を使い分ける。
+- 毎日の実行は、Worker がデフォルトブランチ（develop）のワークフローを動かす（「6. 毎日の実行を動かす Worker」）。それでも本番のゲームは、リリース前の変更が入らないように、**master のワークフローで動かす**（#314）。
+  - 毎日の実行は、本番なら master の `update-game-state.yml`（`…/update-game-state.yml@master`）を呼ぶ。R2 を扱う action も、そのゲームのブランチのものを使う
   - 本番の公開は、develop の `pages.yml` が受けたら、master の `pages.yml` に引き継ぐ（`workflow_dispatch` の `after_game`）
-  - 呼び出す先は `ot-nemoto/warriors-road/…@master` とリポジトリ名で書いている（`uses:` に式を書けないため）。リポジトリの名前を変えたら、`master-adventure.yml`・`new-game.yml`・`retire-hero.yml` を直す
+  - 呼び出す先は `ot-nemoto/warriors-road/…@master` とリポジトリ名で書いている（`uses:` に式を書けないため）。リポジトリの名前を変えたら、`master-adventure.yml` を直す
   - デフォルトブランチを切り替えるのは、この仕組み（#314）を master にリリースしたあと。先に切り替えると、master の古いワークフローが作業ブランチ扱いで止まり、公開の引き継ぎ（`after_game`）も受けられない
   - github-pages environment のデプロイ用ブランチは、名前で `master` を許可している（デフォルトブランチには関係しない）
 - `Closes #番号` は、デフォルトブランチ（develop）へのマージで Issue を閉じる。master へのリリース PR の `Closes` では閉じない。
@@ -80,7 +79,7 @@ Cloudflare Pages で Direct Upload のプロジェクトを作成し、本番ブ
 ## 5. ゲームの状態を R2 に置く（#301）
 
 Variable `R2_STATE_BRANCHES`（空白区切り）に入れたゲームは、状態（`.state/`）をブランチにコミットせず、Cloudflare R2 に保存する。
-毎日の実行・登録・引退は R2 から最新を取得して進め、R2 に保存する。サイトの書き出し（`pages.yml`）も R2 の状態を使う（本番 PR のプレビューは master の状態）。
+毎日の実行は R2 から最新を取得して進め、R2 に保存する。サイトの書き出し（`pages.yml`）も R2 の状態を使う（本番 PR のプレビューは master の状態）。
 R2 の読み書きは `.github/actions/r2-state` にまとめている。
 
 今は **master と develop の両方を R2 に置いている**（`R2_STATE_BRANCHES=develop master`。develop は 2026-11-28、master は 2026-11-29 に切り替え）。
@@ -88,10 +87,10 @@ R2 の読み書きは `.github/actions/r2-state` にまとめている。
 `.state/` は `.gitignore` に入れてあるので、手元で展開してもコミットされない。
 
 - `R2_STATE_BRANCHES` は `develop master` のまま変えない。
-  ゲームが外れるとコミットで保存する処理に戻るが、ブランチに `.state/heroes.json` がないので、毎日の実行・登録・引退とサイトの書き出しは止まる（空のゲームとして進めない）
+  ゲームが外れるとコミットで保存する処理に戻るが、ブランチに `.state/heroes/` がないので、毎日の実行とサイトの書き出しは止まる（名簿のもののふを最初から作り直さない）
   master は、コミットで保存する処理にも戻せない。Ruleset「master」が GITHUB_TOKEN による master への push を拒むため（#317）
 - PR に `.state/` を入れない。master 宛ての PR に入っていれば CI（release-check）が止める
-- 毎日のコミットがなくなったので、keepalive（`.state/last-run` のコミット）は効かない。**リポジトリに 60 日動きがないと、定期実行が止まる**。定期実行は master のワークフローで動くので、develop へのコミットが「動き」として数えられるかは確実ではない。止まらない仕組みを決めるまでは、**少なくとも 60 日に 1 回は master へリリースする**。止まらない仕組みは、開発が落ち着いたら決める（#301）
+- 毎日のコミットはないが、毎日の実行は Worker が `workflow_dispatch` で動かすので、60 日動きがないと止まる決まり（`schedule` だけが対象）には当たらない（#325）
 - Actions の Secret が渡らない PR（Dependabot・フォークなど）では、本番 PR のプレビューは作られない（R2 の状態を取得できないため）
 
 | 項目 | 内容 |
@@ -104,7 +103,7 @@ R2 の読み書きは `.github/actions/r2-state` にまとめている。
 | 重なりの防止 | 同じゲームの実行は `concurrency` で直列にする。そのうえで、取得したときの最新の ETag を `If-Match` に付けて置き換え、別の実行が先に保存していたら止める |
 | 古いサイトの公開を防ぐ | R2 ではコミットが増えないので、サイトの公開の直前に、書き出しに使った状態の ETag と R2 の最新を比べ、違えば公開しない（新しい状態の書き出しが公開する） |
 
-定期実行は master にあるワークフローで動くので、ワークフローの変更は master にリリースしてから効く。
+本番のゲームは master の `update-game-state.yml` と、master の R2 を扱う action で動くので、それらの変更は master にリリースしてから本番に効く。
 
 - R2 に切り替えたゲームは、ブランチの `.state/` を使わない（取得した R2 の最新で置き換える）。切り替えたあとに状態を直すときは、ブランチの `.state/` ではなく R2 の最新を直す（「前の状態に戻す」と同じく、取得して直し、置き換える）
 
@@ -112,7 +111,7 @@ R2 の読み書きは `.github/actions/r2-state` にまとめている。
 ### ゲームを R2 に切り替える
 
 master と develop は切り替え済み。新しいゲーム（ブランチ）を R2 に置くときの手順として残す。
-実行が重ならない時間（JST 7:17 の前後と、遅れて始まる定期実行を避ける）に行う。
+実行が重ならない時間（JST 7:17 の前後を避ける）に行う。
 
 1. 切り替えるブランチの今の `.state/` を R2 の最新に置く（手元で。wrangler で Cloudflare にログインしておく。例は master）
 
@@ -146,6 +145,65 @@ npx wrangler r2 object get "warriors-road-state/develop/snapshots/2026-11-28T071
 npx wrangler r2 object put warriors-road-state/develop/latest.tar.gz --file state.tar.gz --remote
 ```
 
+## 6. 毎日の実行を動かす Worker（#325）
+
+本番と開発の毎日の実行は、Cloudflare Workers の Cron Trigger から動かす（`cloudflare/scheduler`）。GitHub Actions の `schedule` は使わない。
+`schedule` は、公開リポジトリに 60 日動きがないと止まり、開始もいつも数時間遅れていたため。
+
+- 毎日 JST 7:17（`17 22 * * *` UTC）に、`master-adventure.yml` と `develop-adventure.yml` を `workflow_dispatch`（ref は `develop`）で動かす。片方が失敗しても、もう片方は動かす
+- 本番は、呼んだ先の `master-adventure.yml` が master の `update-game-state.yml` で動かす（「3. 開発と本番リリース」）
+- 設定は `cloudflare/scheduler/wrangler.toml`（リポジトリ・ref・Cron）。URL では呼べない（`workers_dev = false`）
+- GitHub のトークンは fine-grained PAT。権限は、このリポジトリの Actions の Read and write だけ。Worker の Secret `GITHUB_TOKEN` に置き、リポジトリには置かない
+- トークンの期限まで 30 日を切ると、Worker が `token-expiry.yml` を動かし、Issue「毎日の実行を動かす Worker の GitHub のトークンを作り直す」を作らせる（開いていれば作らない。Issue は `GITHUB_TOKEN` で作るので、PAT に Issues の権限は要らない）
+- 費用は無料プランの範囲（Cron Trigger はアカウントごとに 5 つまで。この Worker は 1 つ使う。リクエストは 1 日 2〜3 回）
+- Worker は自動ではデプロイされない。`cloudflare/scheduler` を変えたら、develop にマージしたあとで手元からデプロイする（下の 3）
+- ワークフローのファイル名を変えたら `src/scheduler.js` の `DAILY`、リポジトリの名前を変えたら `wrangler.toml` の `REPOSITORY` とトークンの対象を直す
+
+### 初めてデプロイする
+
+1. GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token
+   - Expiration は 1 年
+   - Repository access は **Only select repositories** で `warriors-road` だけ
+   - Permissions の Repository permissions で **Actions** を **Read and write**（Metadata の Read は自動で付く）
+2. Cloudflare のダッシュボード → Workers & Pages で、ほかの Worker の Cron Trigger（Settings → Trigger events）と合わせて 5 つに収まるかを確かめる
+3. 手元でデプロイし、トークンを Secret に置く（wrangler で Cloudflare にログインしておく）
+
+   ```sh
+   cd cloudflare/scheduler
+   npx wrangler@4.168.0 deploy
+   npx wrangler@4.168.0 secret put GITHUB_TOKEN   # 1 のトークンを貼る
+   ```
+
+4. 次の 7:17 に、Actions で *Advance hero adventure (text RPG)* と *Advance development game* が `workflow_dispatch` で動くことを確かめる。
+   Worker の実行の記録は、ダッシュボードの Worker の **Observability**（ログ）で見られる
+
+すぐ試すときは、手元で Cron を起こす（本当に 2 つのワークフローが動く。同じ日の 2 回目の実行では、ゲームは進まない）。
+
+```sh
+cd cloudflare/scheduler
+printf 'GITHUB_TOKEN=%s\n' '<トークン>' > .dev.vars   # .gitignore に入っている。試したら消す
+npx wrangler@4.168.0 dev --test-scheduled
+curl "http://localhost:8787/__scheduled?cron=17+22+*+*+*"   # 別の端末で
+rm .dev.vars
+```
+
+### トークンを作り直す
+
+Issue「毎日の実行を動かす Worker の GitHub のトークンを作り直す」ができたら（GitHub からメールが届く）、期限までに行う。
+
+1. GitHub → Settings → Developer settings → Fine-grained tokens で、そのトークンの **Regenerate token** を押す（期限は 1 年。権限はそのまま）。古いトークンはすぐ使えなくなるので、続けて 2 を行う
+2. `cd cloudflare/scheduler && npx wrangler@4.168.0 secret put GITHUB_TOKEN` で、新しいトークンに置き換える
+3. Issue を閉じる（置き換えずに閉じると、期限までは次の日にまた作られる。**期限が切れたあとは、Worker が GitHub を呼べないので作られない**。置き換えてから閉じる）
+
+### 止まったとき
+
+- 開発サイトの日付が進んでいない、または Actions に 7:17 ごろの実行がなければ、ダッシュボードの Worker の Observability でログを見る
+  - `HTTP 401`: トークンが切れたか、消された。「トークンを作り直す」を行う
+  - `HTTP 403` / `404`: トークンの権限か対象のリポジトリ、`wrangler.toml` の `REPOSITORY`、ワークフローのファイル名が違う
+  - ログがない: Worker か Cron Trigger が消えた。「初めてデプロイする」の 3 を行う
+- 直すまでは、Actions から手で *Run workflow* する。実行されなかった日は、次の実行で最大 7 日分さかのぼって進む（`CATCH_UP_DAYS`）
+- GitHub の API の一時的な失敗なら、次の日の実行で自然に戻る
+
 ## トラブルシューティング
 
 | 症状 | 原因 |
@@ -153,15 +211,17 @@ npx wrangler r2 object put warriors-road-state/develop/latest.tar.gz --file stat
 | `Gist API エラー 403/404` | PAT の `gist` スコープ不足・期限切れ、または Gist ID の誤り |
 | 警告 `…を進められませんでした: …`（ジョブが失敗する） | そのもののふだけの失敗（状態ファイルが読めないなど）。ほかのもののふは進んでいる。警告の中身を確認して、もう一度実行する |
 | 警告 `番付の Gist を更新できませんでした: …`（ジョブが失敗する） | PAT の期限切れ・スコープ不足など。もののふの状態は保存されている。PAT を確認して、もう一度実行する |
-| 手動実行（*New game* / *Retire hero*）が `Cancelled` になる | 同じ `concurrency` グループ（毎日の実行を含む）で待てるのは 1 件だけで、さらに後から起動した実行が先の待機中の実行を置き換える。1 件終わってから次を実行する（取り消された分はもう一度実行する） |
-| *New game* が `もののふは最大 30 人です` で失敗する | 現役のもののふが上限。*Retire hero* で引退させてから実行する |
+| 手動実行が `Cancelled` になる | 同じ `concurrency` グループ（毎日の実行を含む）で待てるのは 1 件だけで、さらに後から起動した実行が先の待機中の実行を置き換える。1 件終わってから次を実行する（取り消された分はもう一度実行する） |
+| 毎日の実行やテストが `名簿に誤りがあります` で止まる | `world/roster.json` の誤り（ID・名前の重なり、名前・二つ名の長さ、知らない特性・性格、30 人を超える）。メッセージの行を直す |
+| 毎日の実行が `名簿（world/roster.json）にないもののふの状態があります` で止まる | 状態があるもののふの行を名簿から消した。引退はないので、名簿に戻す |
 | 毎日の実行が `GIST_PAT を環境変数で指定してください` で失敗する | Secret `GIST_PAT` が未登録 |
 | 警告 `番付の Gist（…）が見つからないので、新しく作ります` | 番付の Gist が消された。新しい Gist が作られるので Pin し直す |
 | `….json が JSON として読めません` / `読めません`（ジョブが失敗する） | 状態のファイルが壊れた。R2 のスナップショットから直前の正しい状態に戻す（「前の状態に戻す」） |
-| workflow が動かない | 60 日無活動で停止。Actions タブで *Enable workflow*（今は keepalive のコミットがない。master へのリリースが 60 日ないと止まるおそれがある） |
+| 毎日の実行が 7:17 ごろに動いていない（開発サイトの日付が進まない） | Worker が止まっている。「6. 毎日の実行を動かす Worker」の「止まったとき」 |
+| Issue「毎日の実行を動かす Worker の GitHub のトークンを作り直す」ができた | Worker のトークンの期限が 30 日を切った。「6. 毎日の実行を動かす Worker」の「トークンを作り直す」 |
 | `R2 に <ゲーム> の状態（<ゲーム>/latest.tar.gz）がありません` | R2 に切り替えたのに、最新を置いていない。「ゲームを R2 に切り替える」の 1 を行う |
 | `セーブが別の実行で更新されています`（R2 に保存するとき） | 取得してから保存するまでに、別の実行が R2 の最新を置き換えた。もう一度実行する |
-| `<ゲーム> に .state/heroes.json がありません` | R2 に置いたゲームが `R2_STATE_BRANCHES` から外れている。Variable を直してから、もう一度実行する |
+| `<ゲーム> に .state/heroes/ がありません` | R2 に置いたゲームが `R2_STATE_BRANCHES` から外れている。Variable を直してから、もう一度実行する |
 | release-check が `master 宛ての PR に .state/ が含まれています` で失敗する | develop に `.state/` が入った。develop 宛ての PR で `git rm -r --cached .state` してから、リリースし直す |
 | *Tag release* が `タグ v… は別のコミット（…）に付いています` で失敗する | その版のタグが、手で別のコミットに付けられている。タグを確かめて、リリース PR の本文の `バージョン:` で別の版を指定し、リリースし直す |
 | release-check が `前のリリースのあとに取り込んだ PR がありません` で失敗する | 公開する変更がない。develop に変更を入れてからリリースする |
@@ -169,4 +229,4 @@ npx wrangler r2 object put warriors-road-state/develop/latest.tar.gz --file stat
 | master 宛ての PR のマージボタンが押せない | 必須のチェック（`lint`・`test`・`release-check`）が通っていない。release-check なら、版を決められるか（上の 2 行）と、`.state/` が入っていないかを確かめる |
 | master への push が `GH013: Repository rule violations` で拒まれる | Ruleset「master」で、直接の push を禁止している。develop から PR でリリースする。緊急で直すときは「3. 開発と本番リリース」の手順で Ruleset を一時的に Disabled にする。毎日の実行などの保存で出たときは、master が `R2_STATE_BRANCHES` から外れている（Variable を直す） |
 | `Cloudflare の API トークンを確かめられませんでした` | `CLOUDFLARE_API_TOKEN` が無効、または呼び出し元のワークフローから Secret が渡されていない |
-| 実行が数十分遅れる | Actions の cron は遅延することがある（仕様） |
+| 毎日の実行が数分遅れる | Cloudflare の Cron Trigger は、数分遅れることがある。Actions のジョブの開始も待たされることがある |

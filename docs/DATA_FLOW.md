@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart LR
-    subgraph daily["master-adventure.yml（毎日 JST 7:17）"]
+    subgraph daily["master-adventure.yml（毎日 JST 7:17。Cloudflare の Worker が動かす）"]
         direction TB
         test["Test<br/>（unittest）"]
         rpg["rpg.py（world.py・game.py・store.py・view.py）<br/>現役のもののふを全員 1 日進める"]
@@ -14,16 +14,11 @@ flowchart LR
         test ==> rpg ==> commit
     end
 
-    subgraph manual["手動実行"]
-        newgame["new-game.yml<br/>もののふを追加"]
-        retire["retire-hero.yml<br/>もののふを引退"]
-    end
+    roster[("world/roster.json<br/>名簿（名前・二つ名・特性・性格）")]
 
     subgraph state[".state/（R2 の master/latest.tar.gz）"]
-        heroes[("heroes.json<br/>もののふ管理シート")]
         board[("board.json<br/>番付の Gist の ID")]
         heroState[("heroes/&lt;id&gt;.json<br/>もののふごとの状態・持ち物・日誌・シーズンの記録")]
-        lastRun[("last-run<br/>最終実行日")]
     end
 
     world[("world/*.json<br/>シーズン・MAP・敵・武具・依頼")]
@@ -37,15 +32,13 @@ flowchart LR
     world --> site
     rpg -->|"シーズンの順位"| ranking
     board <-->|"Gist の ID（なければ作って記録）"| rpg
-    newgame -->|"もののふを登録"| heroes
     newgame -->|"初期状態"| heroState
-    retire -->|"active を false に"| heroes
-    commit -->|"日付を更新"| lastRun
+    roster -->|"名簿のもののふ（足したもののふは状態を作る）"| rpg
 ```
 
 - 太線（`master-adventure.yml` の中）: ステップの実行順。各ステップの実行条件は下の「毎日の workflow の処理順」を参照
 - 実線: データの読み書き
-- 手動実行の workflow は毎日の workflow と同じ `concurrency` グループで、状態の書き込みが重ならないようにしている
+- 手動で進めるときも毎日の workflow と同じ `concurrency` グループで、状態の書き込みが重ならないようにしている
 - `.state/` はリポジトリにコミットせず Cloudflare R2 に置く（下の「状態を R2 に置く」）。図の `.state/` は、R2 から取得して展開したもの
 
 ## ファイルごとの役割
@@ -53,20 +46,18 @@ flowchart LR
 | ファイル | 書き込み元 | 中身 | 使い道 |
 |---|---|---|---|
 | `world/*.json` | 人（手で編集） | テキスト RPG の世界（シーズン・MAP・敵・武具・口入れ屋の依頼）。形式は README の「世界を広げる」 | `rpg.py` の入力（Test で検証してから使う） |
-| `.state/heroes.json` | `rpg.py`（New game / Retire hero） | もののふの一覧（ID・名前・作成日・現役かどうか）。現役は最大 30 人 | 毎日の更新の対象 |
+| `world/roster.json` | 人（手で編集。PR でマージ） | もののふの名簿（ID・名前・二つ名・特性・性格）。最大 30 人 | 毎日の更新の対象。名前・特性・性格はここから読む |
 | `.state/heroes/<id>.json` | `rpg.py` | もののふの状態（場所・HP・レベル・依頼など）、持ち物、直近 30 日の日誌、シーズンの記録 | 翌日の続きと、Gist の表示 |
 | `.state/board.json` | `rpg.py`（最初の毎日の実行） | 番付の Gist の ID と URL | 毎日更新する番付の Gist |
+| `.state/members.json` | `rpg.py`（毎日の実行） | 加わったもののふの ID と、これまでの名前 | 状態が消えたもののふを作り直さない。日誌の前の名前を今の名前で出す |
 | `.state/guild.json` | `rpg.py`（毎日の実行） | 町ごとの口入れ屋の高札（日をまたいで残る。受付中・受注中・達成・失敗） | もののふが依頼を受ける（早い者勝ち）。サイトの口入れ屋のページで、受付の残り日数と受けたもののふを出す |
 | サイト（GitHub Pages） | `website.py`（`pages.yml`） | 地図・番付・口入れ屋の今日の依頼・もののふの詳細の HTML（`.state/` と `world/` から書き出す。コミットしない） | ブラウザで見る。番付の Gist からリンクする |
-| `.state/last-run` | Record the last daily run ステップ | 最終実行日（JST） | 記録だけ（R2 に置くので、keepalive にはならない） |
 
 `.state/` の各ファイルの JSON 構成・項目の意味・例は [STATE_FORMAT.md](STATE_FORMAT.md) を参照してください。
 
 保持期間:
-- `heroes/<id>.json` は毎日上書きします（日誌は直近 30 日分、シーズンの記録と持ち物は無制限）。引退したもののふのファイルはそのまま残ります。
-- `heroes.json` はもののふの追加・引退のときだけ書き換えます。
+- `heroes/<id>.json` は毎日上書きします（日誌は直近 30 日分、シーズンの記録と持ち物は無制限）。名簿に足したもののふは、最初の毎日の実行で作ります。
 - `board.json` は番付の Gist を作ったときに 1 回だけ書きます。
-- `last-run` は毎回上書きします。
 
 ## 毎日の workflow の処理順
 
@@ -82,17 +73,16 @@ sequenceDiagram
     WF->>WF: Test（unittest）
     Note over WF,RP: Test が失敗したら rpg.py はスキップ。もののふがいなければ何もしない
     WF->>RP: 実行
-    RP->>S: heroes.json から現役のもののふを読む
+    RP->>S: 名簿（world/roster.json）のもののふの状態を読む（ないもののふは作る。名前・特性・性格は名簿のもの）
     loop 現役のもののふごと（失敗はもののふごとに隔離）
         RP->>S: heroes/<id>.json を 1 日分進める（行動回数は毎日同じ、出来事は乱数。シーズンが変わったら持ち物以外をリセット。処理済みなら進めない。実行されなかった日があればさかのぼって進める）
     end
     RP->>G: 番付の Gist を更新（board.json がなければ作って記録）
     Note over WF,M: 保存は前のステップが失敗しても実行（!cancelled()）
-    WF->>S: last-run を更新
     WF->>M: .state/* を tar.gz にまとめ、R2 にスナップショットを書いてから最新を置き換える
 ```
 
-毎日の実行が終わると（成功・失敗にかかわらず）、`pages.yml` が `workflow_run` で動き、ブランチの先端のコードで CI（リンター・フォーマット・テスト）を確かめる。通ったら、R2 の最新の状態からサイトを書き出して公開する（もののふの登録・引退のあとも同じ）。
+毎日の実行が終わると（成功・失敗にかかわらず）、`pages.yml` が `workflow_run` で動き、ブランチの先端のコードで CI（リンター・フォーマット・テスト）を確かめる。通ったら、R2 の最新の状態からサイトを書き出して公開する。
 
 ## 状態を R2 に置く
 
@@ -119,20 +109,6 @@ sequenceDiagram
 - ブランチにはコミットしないので、毎日の実行のあとの公開は、ブランチの先端のコミットと R2 の最新で書き出す
 - スナップショットは 30 日で消える（ライフサイクルルール）
 
-## もののふを追加・引退させる workflow
+## もののふを足す・変える
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant U as 手動実行
-    participant RP as rpg.py
-    participant S as .state/*
-    participant M as R2
-
-    U->>RP: new-game.yml（もののふの名前）
-    RP->>S: heroes.json に登録、heroes/<id>.json を作る（Gist は作らない）
-    S->>M: 保存
-    U->>RP: retire-hero.yml（ID か名前）
-    RP->>S: heroes.json の active を false に
-    S->>M: 保存
-```
+もののふは名簿（`world/roster.json`）を PR で直して足す・変える（登録・引退の workflow はない。#328）。次の毎日の実行で反映される。
