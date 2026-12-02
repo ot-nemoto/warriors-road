@@ -28,12 +28,15 @@ ROAD_STYLE = {  # 道の種類ごとの線
 BADGE_COLORS = {"land": ("#fff6e0", "#7a5530"), "sea": ("#e8f0f6", "#2f4f6f"), "trail": ("#fff6e0", "#5a1f1f")}
 
 
+BADGE_R = 7  # 行動回数の札の半径（短い山道にも収まるよう小さめ。#342）
+
+
 def badge(x: float, y: float, actions: int, kind: str = "land", cls: str = "road-cost") -> str:
   """道の上に置く、移動にかかる行動回数の札（凡例の見本は cls を変える）。"""
   fill, stroke = BADGE_COLORS[kind]
   return (
-    f'<g class="{cls}"><circle cx="{x:.0f}" cy="{y:.0f}" r="10" fill="{fill}" stroke="{stroke}" '
-    f'stroke-width="2"/><text x="{x:.0f}" y="{y + 4.5:.0f}" text-anchor="middle" font-size="13" '
+    f'<g class="{cls}"><circle cx="{x:.0f}" cy="{y:.0f}" r="{BADGE_R}" fill="{fill}" stroke="{stroke}" '
+    f'stroke-width="1.5"/><text x="{x:.0f}" y="{y + 3.5:.0f}" text-anchor="middle" font-size="10" '
     f'font-weight="bold" fill="{stroke}">{actions}</text></g>'
   )
 
@@ -79,13 +82,12 @@ def grid_lines(ox: float, oy: float, width: int, height: int) -> list[str]:
   return out
 
 
-def label_lines(p: dict, x: float, y: float, access: str | None = None) -> list[dict]:
+def label_lines(p: dict, x: float, y: float) -> list[dict]:
   """場所の名前の行（文字・位置・大きさ）。p["label"] で置く向き（up/down/left/right）を変えられる。
-  ふだんは、町は上、霊場は下。町は呼び名を小さく添え、霊場は呼び名の代わりに行き方（access。「甲府から 2」）を添える。
-  山道は短く、線の上に札を置くと町や霊場の印に重なるため（#340）。"""
+  ふだんは、町は上、霊場は下。町は呼び名を小さく添える（霊場は名前だけ）。"""
   town = p["type"] == "town"
   side = p.get("label") or ("up" if town else "down")
-  sub = p.get("alias") if town else access
+  sub = p.get("alias") if town else None
   name_size, color = (15, "#2b2b2b") if town else (13, "#5a1f1f")
   if side == "up":
     nx, ny, anchor = x, y - (30 if sub else 18), "middle"
@@ -95,26 +97,19 @@ def label_lines(p: dict, x: float, y: float, access: str | None = None) -> list[
     nx, ny, anchor = x - 18, y + (0 if sub else 5), "end"
   else:
     nx, ny, anchor = x + 18, y + (0 if sub else 5), "start"
-  if side in ("left", "right") and sub and not town:  # 霊場の名前は小さいので、2 行の真ん中を印の高さにそろえる
-    ny -= 4
   lines = [{"text": p["name"], "x": nx, "y": ny, "anchor": anchor, "size": name_size, "bold": True, "fill": color}]
   if sub:
-    lines.append(
-      {"text": sub, "x": nx, "y": ny + 13, "anchor": anchor, "size": 10.5, "bold": not town}
-      | ({"fill": "#4a4a4a"} if town else {"fill": color, "cls": "road-cost"})
-    )
+    lines.append({"text": sub, "x": nx, "y": ny + 13, "anchor": anchor, "size": 10.5, "bold": False, "fill": "#4a4a4a"})
   return lines
 
 
-def place_label(p: dict, x: float, y: float, access: str | None = None) -> list[str]:
-  """場所の名前（label_lines）。サイトの絵図で名前だけを消せるように、g.place-name にまとめる（#338）。
-  霊場の行き方は、行動回数の札と同じく road-cost にして「行動回数」のボタンでも消えるようにする（#340）。"""
+def place_label(p: dict, x: float, y: float) -> list[str]:
+  """場所の名前（label_lines）。サイトの絵図で名前だけを消せるように、g.place-name にまとめる（#338）。"""
   out = ['<g class="place-name">']
-  for ln in label_lines(p, x, y, access):
-    cls = f'class="{ln["cls"]}" ' if ln.get("cls") else ""
+  for ln in label_lines(p, x, y):
     bold = 'font-weight="bold" ' if ln["bold"] else ""
     out.append(
-      f'<text {cls}x="{ln["x"]:.0f}" y="{ln["y"]:.0f}" text-anchor="{ln["anchor"]}" font-size="{ln["size"]:g}" '
+      f'<text x="{ln["x"]:.0f}" y="{ln["y"]:.0f}" text-anchor="{ln["anchor"]}" font-size="{ln["size"]:g}" '
       f'{bold}fill="{ln["fill"]}" style="{HALO}">{escape(ln["text"])}</text>'
     )
   out.append("</g>")
@@ -131,7 +126,7 @@ def text_box(ln: dict) -> tuple[float, float, float, float]:
 def badge_spot(pts: list, at, marks: list, boxes: list, placed: list) -> tuple[float, float]:
   """行動回数の札を置く場所。ふつうは道の真ん中。町・霊場の印や名前、ほかの札に重なるときは、
   道に沿って少しずつずらし、重なりがいちばん小さいところに置く（同じなら真ん中に近いほう。#340）。"""
-  r = 10 + 3  # 札の半径＋すきま
+  r = BADGE_R + 2  # 札の半径＋すきま
   best, best_overlap = None, math.inf
   for rate in (0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75):
     x, y = at(*point_along(pts, rate))
@@ -237,20 +232,18 @@ def render(world: dict, entries: list[tuple[dict, dict]], grid: bool = False) ->
   for r in lines:
     out.append(f'<path class="road-{r["kind"]}" d="{smooth(r["pts"])}" {ROAD_STYLE[r["kind"]]}/>')
   out.append("</g>")
-  # 行動回数の札（霊場への道の行動回数は、霊場の名前に添える。place_label）
+  # 行動回数の札（霊場への山道も、ほかの道と同じく線の上に置く。#342）
   access = trail_access(world)
   marks, boxes, placed = [], [], []
-  for pid, p in places.items():
+  for p in places.values():
     if "pos" in p:
       x, y = at(*p["pos"])
       marks.append((x, y, 13))
-      way = access.get(pid)
-      boxes += [text_box(ln) for ln in label_lines(p, x, y, f"{way[0]}から {way[1]}" if way else None)]
+      boxes += [text_box(ln) for ln in label_lines(p, x, y)]
   for r in lines:
-    if r["kind"] != "trail":
-      spot = badge_spot(r["pts"], at, marks, boxes, placed)
-      placed.append(spot)
-      out.append(badge(*spot, r["distance"], r["kind"]))
+    spot = badge_spot(r["pts"], at, marks, boxes, placed)
+    placed.append(spot)
+    out.append(badge(*spot, r["distance"], r["kind"]))
 
   # 場所
   for pid, p in places.items():
@@ -270,7 +263,7 @@ def render(world: dict, entries: list[tuple[dict, dict]], grid: bool = False) ->
         f'<path d="M{x:.0f},{y - 12:.0f} L{x + 11:.0f},{y:.0f} L{x:.0f},{y + 12:.0f} '
         f'L{x - 11:.0f},{y:.0f} Z" fill="#3a1414" stroke="#e8c070" stroke-width="2.5"/>'
       )
-    out += place_label(p, x, y, f"{way[0]}から {way[1]}" if way else None)
+    out += place_label(p, x, y)
     if grid:  # 確認用: 場所の ID と座標
       px, py = p["pos"]
       out.append(
@@ -314,7 +307,7 @@ def render(world: dict, entries: list[tuple[dict, dict]], grid: bool = False) ->
     (f'<path d="M180,{ly - 5} H230" fill="none" {ROAD_STYLE["land"]}/>', 238, "陸路"),
     (f'<path d="M290,{ly - 5} H340" fill="none" {ROAD_STYLE["sea"]}/>', 348, "航路"),
     (f'<path d="M400,{ly - 5} H450" fill="none" {ROAD_STYLE["trail"]}/>', 458, "霊場への道"),
-    (badge(590, ly - 5, 3, "land", "legend"), 606, "移動にかかる行動回数"),
+    (badge(590, ly - 5, 3, "land", "legend"), 602, "移動にかかる行動回数"),
   ]
   if here:
     legend.append(
