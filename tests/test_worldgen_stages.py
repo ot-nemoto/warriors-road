@@ -315,6 +315,19 @@ class SeaStagesTest(unittest.TestCase):
       for x, y in pts[1:-1]:
         self.assertFalse(10 * STEP <= x < 40 * STEP and 28 * STEP <= y < 33 * STEP, (x, y))
 
+  def test_sea_path_keeps_clear_of_towns_on_the_way(self):
+    with toy_world(), mock.patch.dict(sea.pos, {"沖の町": (60, 70)}):  # 港 A と港 B のまっすぐな道の上
+      pts, _ = sea.sea_path("港 A", "港 B")
+      self.assertGreaterEqual(sea.clearance(pts, [(60, 70)]), sea.CLEAR)  # 町の印を避けて通る
+      self.assertEqual(sea.check(pts), 0)
+
+  def test_clearance_is_the_distance_to_the_nearest_segment(self):
+    pts = [(0, 0), (100, 0), (100, 100)]
+    self.assertAlmostEqual(sea.clearance(pts, [(50, 30)]), 30.0)  # 線分の途中へ垂直に
+    self.assertAlmostEqual(sea.clearance(pts, [(-30, -40)]), 50.0)  # 線分の端へ
+    self.assertAlmostEqual(sea.clearance(pts, [(50, 30), (120, 50)]), 20.0)  # 一番近い町
+    self.assertAlmostEqual(sea.clearance([(5, 5), (5, 5)], [(8, 9)]), 5.0)  # 長さ 0 の区間
+
   def test_check_counts_steps_on_land(self):
     with toy_world():
       self.assertEqual(sea.check([(0, 0), (10, 10), (20, 10), (30, 10)]), 0)  # 海の中
@@ -332,6 +345,15 @@ class SeaStagesTest(unittest.TestCase):
     with toy_world(), mock.patch.object(sea, "check", return_value=3), self.assertRaises(AssertionError) as cm:
       sea.main()
     self.assertIn("陸の上", str(cm.exception))
+
+  def test_main_refuses_a_route_close_to_a_town(self):
+    with (
+      toy_world(),
+      mock.patch.object(sea, "clearance", return_value=sea.CLEAR - 1),
+      self.assertRaises(AssertionError) as cm,
+    ):
+      sea.main()
+    self.assertIn("途中の町", str(cm.exception))
 
 
 class VectorizeMainTest(unittest.TestCase):
