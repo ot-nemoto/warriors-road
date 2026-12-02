@@ -810,6 +810,7 @@ def build_monsters(world: dict) -> str:
       monster_table(rows)
       + '<p class="note">HP・攻・防は、性質の効果がかかる前の値です（たとえば「硬い」は戦いで守りが固くなります）。'
       "道で出会うのは、道の両端の町がある地方の物の怪のうち、道の地形（街道の円グラフ）に住み、もののふの Lv に近い物の怪です"
+      "（航路では、その海域の物の怪。海域のタブ）"
       '（<a href="guide.html">手引き</a>）。'
       "大物は道では出会わず、町の討伐の依頼で狙って戦います。"
       "主は霊場の奥にいて、大物が討たれ続けると目覚めます（口入れ屋の高札）。"
@@ -863,7 +864,33 @@ def build_monsters(world: dict) -> str:
       '<div class="card"><h3>街道</h3><div class="roads">'
       + "".join(items)
       + '</div><p class="note">かっこの中は移動にかかる行動回数。円グラフは、道で戦いになったときに、どの地形の物の怪が出るかの割合'
-      "（その地形に住む、道の両端の町がある地方の物の怪のうち、もののふの Lv に近い物の怪が出る）。</p></div>"
+      "（その地形に住む、道の両端の町がある地方の物の怪のうち、もののふの Lv に近い物の怪が出る。航路は、その海域の物の怪）。</p></div>"
+    )
+
+  def sea_panel(sid: str) -> str:
+    """海域の物の怪（#347）。航路に出るのは、その海域の物の怪だけ。開いた航路がなければ、開くと出る物の怪を出す。"""
+    routes = [
+      (a, b)
+      for (a, b), info in world["road_info"].items()
+      if info.get("sea") == sid and place_order[a] < place_order[b]
+    ]
+    members = [m for m, x in monsters.items() if x.get("sea") == sid and W.on_road(x)]
+    members.sort(key=lambda m: (monsters[m]["level"], m))
+    shown.update(habitat(monsters[m]) for m in members)
+    if routes:
+      names = "・".join(f"{places[a]['name']}〜{places[b]['name']}（{world['roads'][(a, b)]}）" for a, b in routes)
+      note = (
+        f'<p class="note">航路: {escape(names)}。かっこの中は移動にかかる行動回数。'
+        "航路で戦いになったときは、この海域の物の怪のうち、もののふの Lv に近い物の怪が出ます。"
+      )
+    else:
+      note = (
+        '<p class="note">まだ開放されていません（この海域の航路は通れません）。下の物の怪は、航路を開放すると出ます。'
+      )
+    return (
+      f'<div class="card">{note}</p></div>'
+      + monster_table([monster_row(mid) for mid in members])
+      + '<p class="note">HP・攻・防は、性質の効果がかかる前の値です。</p></div>'
     )
 
   groups = area_groups(world, towns)
@@ -877,11 +904,15 @@ def build_monsters(world: dict) -> str:
         road_card(members) + table(aid, members),
       )
     )
+  for sid, sea in world.get("seas", {}).items():  # 海域のタブは、地方のあとに（#347）
+    panels.append(tab_panel(sid, name_html(sea["name"], sea.get("en")), sea_panel(sid)))
   chips = [(h, habitat_label(h)) for h in (*W.TERRAINS, *HABITATS) if h in shown]  # 表に出した生息地だけ
   body = [
     "<h2>物の怪の情報</h2>",
     chip_filter("生息地", chips, "条件に合う物の怪はいません。"),
-    tab_bar([(aid, a["name"]) for aid, a, _ in groups]),
+    tab_bar(
+      [(aid, a["name"]) for aid, a, _ in groups] + [(sid, s["name"]) for sid, s in world.get("seas", {}).items()]
+    ),
     guide,
     *panels,
   ]
@@ -1199,7 +1230,10 @@ def build_guide(world: dict) -> str:
       "道の両端の町がある地方の物の怪のうち、Lv がもののふの Lv "
       + "〜".join(f"{d:+d}" for d in cfg["encounter_levels"])
       + " の物の怪から出る（地方をまたぐ道は、どちらの地方も半分ずつ）。Lv の合う物の怪のいない地形は出ず、その分ほかの地形が出る。"
-      "範囲に合う物の怪がどの地形にもいなければ、いちばん近い Lv の物の怪",
+      "範囲に合う物の怪がどの地形にもいなければ、いちばん近い Lv の物の怪。"
+      "航路では、両端の地方ではなく、その航路の海域（"
+      + "・".join(x["name"] for x in world.get("seas", {}).values())
+      + "）の物の怪から出る",
     ),
     (
       "大物",

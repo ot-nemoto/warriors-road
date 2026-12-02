@@ -428,18 +428,32 @@ class SiteTest(unittest.TestCase):
     south = south[: south.index("</section>")]
     tokai = html[html.index('id="panel-tokai"') :]
     tokai = tokai[: tokai.index("</section>")]
+    pacific = html[html.index('id="panel-pacific"') :]
+    pacific = pacific[: pacific.index("</section>")]
     shown = {m for (a, b), i in WORLD["road_info"].items() for m, _ in i["monsters"]}
-    for mid in shown:  # 開放した道に出る物の怪は、その地方のタブに出る
-      panel = {"bando": south, "tokai": tokai}[WORLD["monsters"][mid]["area"]]
-      self.assertIn(f"<td>{WORLD['monsters'][mid]['name']}</td>", panel)
-    self.assertNotIn("<td>蛸入道</td>", south)  # ほかの地方の物の怪は、坂東のタブに出さない
-    self.assertNotIn("<td>蛸入道</td>", tokai)  # 開放した地方は、開放した道に出る物の怪だけ（航路は閉じている）
+    for mid in shown:  # 開放した道に出る物の怪は、その地方・海域のタブに出る
+      m = WORLD["monsters"][mid]
+      panel = {"bando": south, "tokai": tokai, "pacific": pacific}[m.get("area") or m.get("sea")]
+      self.assertIn(f"<td>{m['name']}</td>", panel)
+    self.assertNotIn("<td>蛸入道</td>", south)  # 海の物の怪は、地方のタブに出さない（海域のタブ。#347）
+    self.assertNotIn("<td>蛸入道</td>", tokai)
+    self.assertIn("<td>蛸入道</td>", pacific)
+    self.assertIn("航路: 江戸〜宇治山田（6）", pacific)  # 開いた航路
+    self.assertEqual(pacific.count("<tr data-f="), 30)
+    self.assertIn('data-tab="pacific"', html)  # 海域のタブは地方のあと
+    self.assertLess(html.index('data-tab="kyushu"'), html.index('data-tab="pacific"'))
+    inland = html[html.index('id="panel-inland_sea"') :]
+    inland = inland[: inland.index("</section>")]
+    self.assertIn("まだ開放されていません", inland)  # 開いた航路のない海域も、物の怪の表を出す
+    self.assertEqual(inland.count("<tr data-f="), 30)
     self.assertIn("<h3>街道</h3>", tokai)  # 東海も開放した（#336）
     hokuriku = html[html.index('id="panel-hokuriku"') :]
     hokuriku = hokuriku[: hokuriku.index("</section>")]
     self.assertIn("まだ開放されていません", hokuriku)  # 開放していない地方も、その地方の物の怪の表を出す（#267）
     self.assertIn("<td>川獺</td>", hokuriku)
-    self.assertEqual(hokuriku.count("<tr data-f="), 30)  # 道の物の怪 30 体（大物・主はまだいない）
+    self.assertEqual(
+      hokuriku.count("<tr data-f="), 23
+    )  # 陸の道の物の怪 23 体（海の 7 体は日本海へ。大物・主はまだいない）
     self.assertNotIn("<h3>街道</h3>", hokuriku)  # 通れる道がないので、街道の円グラフは出さない
     self.assertNotIn("江戸〜小田原（", south[south.index("<table") :])  # 物の怪の表には出る道と割合を出さない
     self.assertIn(
@@ -682,6 +696,7 @@ class SiteTest(unittest.TestCase):
   def test_monsters_page_edge_cases(self):
     world = copy.deepcopy(WORLD)
     world["areas"] = {}  # 地方がなくても、その他のまとまりに物の怪を出す
+    world["seas"] = {}  # 海域もない（開いた航路のない海域は「まだ開放されていません」と出すので外す）
     self.assertNotIn("まだ開放されていません", website.build_monsters(world))
     world = copy.deepcopy(WORLD)
     for key in (("edo", "odawara"), ("odawara", "edo")):
