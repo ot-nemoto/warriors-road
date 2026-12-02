@@ -64,7 +64,7 @@ jobs:
           - [ ] 新しいトークンを作り、Worker の Secret \`GITHUB_TOKEN\` を置き換えた
           - [ ] 古いトークンを消した
 
-          手順は docs/SETUP.md の「6. 毎日の実行を動かす Worker」の「トークンを作り直す」。
+          手順は docs/SETUP.md の「5. 毎日の実行を動かす Worker」の「トークンを作り直す」。
           BODY
           url=$(gh issue create --title "$TITLE" --label ci --body-file "$body")
           echo "Issue を作りました: $url"

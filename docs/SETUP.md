@@ -1,38 +1,24 @@
 # セットアップ手順
 
-## 1. Classic PAT を作る
-
-Gist は Fine-grained PAT に対応していないため Classic PAT を使います。
-
-1. GitHub → Settings → Developer settings → Personal access tokens → **Tokens (classic)** → Generate new token
-2. スコープは **`gist`** のみ。Expiration は任意（切れる前に更新が必要）
-3. このリポジトリ → **Settings** → **Secrets and variables** → **Actions** で Secret **`GIST_PAT`** に登録する
-
-## 2. もののふの冒険（テキスト RPG）
+## 1. もののふの冒険（テキスト RPG）
 
 1. もののふは名簿（`world/roster.json`）に書く（README の「もののふを投入する（名簿）」）。develop にマージすると開発のゲームに、リリースで master に入れると本番のゲームに、次の毎日の実行で加わる
 2. 本番の冒険は、毎日の実行（JST 7:17）で進む。すぐ進めたいときは *Advance hero adventure (text RPG)* を **Run workflow** で手動実行する
-3. 最初の毎日の実行で**番付の Gist**（`hero-ranking.txt`）が作られる（URL は実行結果の **Summary** と、状態の `board.json`）。
-   プロフィールの **Customize your pins** でこれを Pin する（Pin は repo と合わせて 6 件まで）
+3. 番付・もののふ・絵図はサイトで見る（番付の Gist は #331 でやめた）
 4. 名前・二つ名・特性・性格を変えるときも、名簿を直す（引退はない。状態があるもののふの行は消さない）
 
 手元で試す場合は `python scripts/rpg.py --dry-run --actions 4`（名簿のもののふで、記録せずに 1 日分を試す）。
 
-| 種類 | 名前 | 値 |
-|---|---|---|
-| Secret | `GIST_PAT` | 手順 1 の Classic PAT |
-
-本番の番付 Gist の ID は、本番の状態（R2 の `master/latest.tar.gz`）の `board.json` に記録される。
 もののふがいない間、毎日の実行は何もしない。
 
-ゲームの状態（`.state/`）は Cloudflare R2 に保存し、リポジトリにはコミットしない（「5. ゲームの状態を R2 に置く」）。
+ゲームの状態（`.state/`）は Cloudflare R2 に保存し、リポジトリにはコミットしない（「4. ゲームの状態を R2 に置く」）。
 
-## 3. 開発と本番リリース
+## 2. 開発と本番リリース
 
 - デフォルトブランチは `develop`（#314）。本番は `master`。初回はこの仕組みをマージした master から `develop` を作る。作成時点のセーブを初期値として、以降はそれぞれのブランチで進む。
 - 機能の作業ブランチは `develop` から切り、PR の送り先も `develop` にする（PR の送り先の初期値も develop）。
 - ゲームを手動で進めるときは、Actions の **Use workflow from** は `develop` か `master`（作業ブランチでは動かない）。本番の *Advance hero adventure (text RPG)* と開発の *Advance development game* を使い分ける。
-- 毎日の実行は、Worker がデフォルトブランチ（develop）のワークフローを動かす（「6. 毎日の実行を動かす Worker」）。それでも本番のゲームは、リリース前の変更が入らないように、**master のワークフローで動かす**（#314）。
+- 毎日の実行は、Worker がデフォルトブランチ（develop）のワークフローを動かす（「5. 毎日の実行を動かす Worker」）。それでも本番のゲームは、リリース前の変更が入らないように、**master のワークフローで動かす**（#314）。
   - 毎日の実行は、本番なら master の `update-game-state.yml`（`…/update-game-state.yml@master`）を呼ぶ。R2 を扱う action も、そのゲームのブランチのものを使う
   - 本番の公開は、develop の `pages.yml` が受けたら、master の `pages.yml` に引き継ぐ（`workflow_dispatch` の `after_game`）
   - 呼び出す先は `ot-nemoto/warriors-road/…@master` とリポジトリ名で書いている（`uses:` に式を書けないため）。リポジトリの名前を変えたら、`master-adventure.yml` を直す
@@ -41,7 +27,6 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
 - `Closes #番号` は、デフォルトブランチ（develop）へのマージで Issue を閉じる。master へのリリース PR の `Closes` では閉じない。
   本番で確かめてから閉じたい Issue は、develop 宛ての PR に `Refs #番号` を書き、本番で確かめてから手で閉じる
 - 開発用は本番と同じく JST 7:17 に 1 日 1 回起動する。実行されなかった日は、次の実行で最大 7 日分さかのぼって進める（#299）。
-- 番付 Gist は本番のみ。開発側は `python scripts/rpg.py --no-gist` でセーブを保存し、番付は開発版サイトで確認する。
 - 本番へは、develop から master への PR でリリースする（release ブランチは作らない。#313）。
   1. develop から `master` への PR を作り、公開対象の Issue を書く（`Closes` では閉じないが、どの Issue を出すかが分かる）。CI（release-check）は、PR のマージ結果に `.state/` がないことと、リリースの版を決められることを確かめる（版は PR のチェックの Summary に出る）
   2. 版を自分で決めるとき（メジャーを上げるときなど）は、PR の本文に `バージョン: v1.0.0` の 1 行を書く
@@ -61,7 +46,7 @@ Gist は Fine-grained PAT に対応していないため Classic PAT を使い�
   - サイトの版の表示は、本番が `v0.1.5`、本番 PR のプレビューがマージしたときの版、開発が次に出す予定の版に `-dev` を付けたもの（`v0.1.5-dev`。いつも `-dev` を付けるので、本番と見分けられる）。版を決められない（API の一時的な失敗など）ときも公開は止めず、本番は最新のタグ、開発は `dev` を表示する。手元で書き出すと `dev`（`--version` で変えられる）
 - リリース PR をマージすると、*Tag release*（`release-tag.yml`）が同じ計算で版を決め、マージコミットにタグを付けて、GitHub のリリースを作る（本文は GitHub が自動で作るリリースノート）。手で付ける必要はない。同じ版でやり直しても重ならない。リリース PR のマージでない push（緊急の直接の修正）では何もしない（#306）
 
-## 4. Cloudflare Pages への公開
+## 3. Cloudflare Pages への公開
 
 Cloudflare Pages で Direct Upload のプロジェクトを作成し、本番ブランチを `master` にする。同じプロジェクトに本番・開発・本番 PR の生成済み HTML を公開する。API トークンは Cloudflare の対象アカウントに絞り、**Account / Cloudflare Pages / Edit** 権限を付ける。
 
@@ -74,9 +59,9 @@ Cloudflare Pages で Direct Upload のプロジェクトを作成し、本番ブ
 
 `CLOUDFLARE_PAGES_PROJECT` を設定すると、`pages.yml` が Cloudflare にも配信する。GitHub Actions の実行結果の **Summary** に公開 URL が載る。本番 PR のプレビューは、GitHub が作るマージ結果のコードと、R2 の本番の状態で生成する。PR の番号が 123 なら、プレビュー名は `pr-123`。
 
-本番・開発・本番 PR のプレビューが表示できることを確認してから `PRODUCTION_SITE_URL` を登録する。次回の公開で旧 GitHub Pages が移転案内になり、次回の本番実行で番付 Gist のリンクも更新される。切り替えを戻す場合は `PRODUCTION_SITE_URL` を消して、master で公開を再実行する。
+本番・開発・本番 PR のプレビューが表示できることを確認してから `PRODUCTION_SITE_URL` を登録する。次回の公開で旧 GitHub Pages が移転案内になる。切り替えを戻す場合は `PRODUCTION_SITE_URL` を消して、master で公開を再実行する。
 
-## 5. ゲームの状態を R2 に置く（#301）
+## 4. ゲームの状態を R2 に置く（#301）
 
 Variable `R2_STATE_BRANCHES`（空白区切り）に入れたゲームは、状態（`.state/`）をブランチにコミットせず、Cloudflare R2 に保存する。
 毎日の実行は R2 から最新を取得して進め、R2 に保存する。サイトの書き出し（`pages.yml`）も R2 の状態を使う（本番 PR のプレビューは master の状態）。
@@ -145,13 +130,13 @@ npx wrangler r2 object get "warriors-road-state/develop/snapshots/2026-11-28T071
 npx wrangler r2 object put warriors-road-state/develop/latest.tar.gz --file state.tar.gz --remote
 ```
 
-## 6. 毎日の実行を動かす Worker（#325）
+## 5. 毎日の実行を動かす Worker（#325）
 
 本番と開発の毎日の実行は、Cloudflare Workers の Cron Trigger から動かす（`cloudflare/scheduler`）。GitHub Actions の `schedule` は使わない。
 `schedule` は、公開リポジトリに 60 日動きがないと止まり、開始もいつも数時間遅れていたため。
 
 - 毎日 JST 7:17（`17 22 * * *` UTC）に、`master-adventure.yml` と `develop-adventure.yml` を `workflow_dispatch`（ref は `develop`）で動かす。片方が失敗しても、もう片方は動かす
-- 本番は、呼んだ先の `master-adventure.yml` が master の `update-game-state.yml` で動かす（「3. 開発と本番リリース」）
+- 本番は、呼んだ先の `master-adventure.yml` が master の `update-game-state.yml` で動かす（「2. 開発と本番リリース」）
 - 設定は `cloudflare/scheduler/wrangler.toml`（リポジトリ・ref・Cron）。URL では呼べない（`workers_dev = false`）
 - GitHub のトークンは fine-grained PAT。権限は、このリポジトリの Actions の Read and write だけ。Worker の Secret `GITHUB_TOKEN` に置き、リポジトリには置かない
 - トークンの期限まで 30 日を切ると、Worker が `token-expiry.yml` を動かし、Issue「毎日の実行を動かす Worker の GitHub のトークンを作り直す」を作らせる（開いていれば作らない。Issue は `GITHUB_TOKEN` で作るので、PAT に Issues の権限は要らない）
@@ -208,17 +193,13 @@ Issue「毎日の実行を動かす Worker の GitHub のトークンを作り�
 
 | 症状 | 原因 |
 |---|---|
-| `Gist API エラー 403/404` | PAT の `gist` スコープ不足・期限切れ、または Gist ID の誤り |
 | 警告 `…を進められませんでした: …`（ジョブが失敗する） | そのもののふだけの失敗（状態ファイルが読めないなど）。ほかのもののふは進んでいる。警告の中身を確認して、もう一度実行する |
-| 警告 `番付の Gist を更新できませんでした: …`（ジョブが失敗する） | PAT の期限切れ・スコープ不足など。もののふの状態は保存されている。PAT を確認して、もう一度実行する |
 | 手動実行が `Cancelled` になる | 同じ `concurrency` グループ（毎日の実行を含む）で待てるのは 1 件だけで、さらに後から起動した実行が先の待機中の実行を置き換える。1 件終わってから次を実行する（取り消された分はもう一度実行する） |
 | 毎日の実行やテストが `名簿に誤りがあります` で止まる | `world/roster.json` の誤り（ID・名前の重なり、名前・二つ名の長さ、知らない特性・性格、30 人を超える）。メッセージの行を直す |
 | 毎日の実行が `名簿（world/roster.json）にないもののふの状態があります` で止まる | 状態があるもののふの行を名簿から消した。引退はないので、名簿に戻す |
-| 毎日の実行が `GIST_PAT を環境変数で指定してください` で失敗する | Secret `GIST_PAT` が未登録 |
-| 警告 `番付の Gist（…）が見つからないので、新しく作ります` | 番付の Gist が消された。新しい Gist が作られるので Pin し直す |
 | `….json が JSON として読めません` / `読めません`（ジョブが失敗する） | 状態のファイルが壊れた。R2 のスナップショットから直前の正しい状態に戻す（「前の状態に戻す」） |
-| 毎日の実行が 7:17 ごろに動いていない（開発サイトの日付が進まない） | Worker が止まっている。「6. 毎日の実行を動かす Worker」の「止まったとき」 |
-| Issue「毎日の実行を動かす Worker の GitHub のトークンを作り直す」ができた | Worker のトークンの期限が 30 日を切った。「6. 毎日の実行を動かす Worker」の「トークンを作り直す」 |
+| 毎日の実行が 7:17 ごろに動いていない（開発サイトの日付が進まない） | Worker が止まっている。「5. 毎日の実行を動かす Worker」の「止まったとき」 |
+| Issue「毎日の実行を動かす Worker の GitHub のトークンを作り直す」ができた | Worker のトークンの期限が 30 日を切った。「5. 毎日の実行を動かす Worker」の「トークンを作り直す」 |
 | `R2 に <ゲーム> の状態（<ゲーム>/latest.tar.gz）がありません` | R2 に切り替えたのに、最新を置いていない。「ゲームを R2 に切り替える」の 1 を行う |
 | `セーブが別の実行で更新されています`（R2 に保存するとき） | 取得してから保存するまでに、別の実行が R2 の最新を置き換えた。もう一度実行する |
 | `<ゲーム> に .state/heroes/ がありません` | R2 に置いたゲームが `R2_STATE_BRANCHES` から外れている。Variable を直してから、もう一度実行する |
@@ -227,6 +208,6 @@ Issue「毎日の実行を動かす Worker の GitHub のトークンを作り�
 | release-check が `前のリリースのあとに取り込んだ PR がありません` で失敗する | 公開する変更がない。develop に変更を入れてからリリースする |
 | release-check が `「バージョン:」の版は…` / `…より大きくありません` で失敗する | リリース PR の本文の `バージョン:` の書き方か版が違う。`v1.2.3` の形で、前のリリースより大きい版を書く（書き換えるとチェックがやり直される） |
 | master 宛ての PR のマージボタンが押せない | 必須のチェック（`lint`・`test`・`release-check`）が通っていない。release-check なら、版を決められるか（上の 2 行）と、`.state/` が入っていないかを確かめる |
-| master への push が `GH013: Repository rule violations` で拒まれる | Ruleset「master」で、直接の push を禁止している。develop から PR でリリースする。緊急で直すときは「3. 開発と本番リリース」の手順で Ruleset を一時的に Disabled にする。毎日の実行などの保存で出たときは、master が `R2_STATE_BRANCHES` から外れている（Variable を直す） |
+| master への push が `GH013: Repository rule violations` で拒まれる | Ruleset「master」で、直接の push を禁止している。develop から PR でリリースする。緊急で直すときは「2. 開発と本番リリース」の手順で Ruleset を一時的に Disabled にする。毎日の実行などの保存で出たときは、master が `R2_STATE_BRANCHES` から外れている（Variable を直す） |
 | `Cloudflare の API トークンを確かめられませんでした` | `CLOUDFLARE_API_TOKEN` が無効、または呼び出し元のワークフローから Secret が渡されていない |
 | 毎日の実行が数分遅れる | Cloudflare の Cron Trigger は、数分遅れることがある。Actions のジョブの開始も待たされることがある |

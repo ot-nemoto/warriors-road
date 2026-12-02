@@ -5,7 +5,6 @@
 
 | ファイル | 書き込み元 | 中身 |
 |---|---|---|
-| [`board.json`](#boardjson) | `scripts/rpg.py`（最初の毎日の実行） | 番付の Gist の ID と URL |
 | [`members.json`](#membersjson) | `scripts/rpg.py`（毎日の実行） | 加わったもののふと、これまでの名前 |
 | [`guild.json`](#guildjson) | `scripts/rpg.py`（毎日の実行） | 町ごとの口入れ屋の高札（日をまたいで残る。早い者勝ち） |
 | [`heroes/<id>.json`](#heroesidjson) | `scripts/rpg.py` | もののふごとの状態・持ち物・日誌・シーズンの記録 |
@@ -14,21 +13,11 @@
 
 - 日付はすべて JST の `YYYY-MM-DD`（文字列）
 - インデント（2 スペース）付きの整形済み JSON（UTF-8）で保存する
-- リポジトリにはコミットせず、`.state/` の中身を tar.gz にまとめて Cloudflare R2 に置く（[SETUP.md](SETUP.md) の「5. ゲームの状態を R2 に置く」）。
+- リポジトリにはコミットせず、`.state/` の中身を tar.gz にまとめて Cloudflare R2 に置く（[SETUP.md](SETUP.md) の「4. ゲームの状態を R2 に置く」）。
   状態を直すときは R2 の最新を直す（取得して直し、置き換える）
 - 以前は最終実行日を `last-run` に書いていた（keepalive のコミット）。今は書かず、どこからも読まない（#325）。前の状態に残っていても使わない
 - 以前はもののふの一覧を `heroes.json` に持っていた（登録・引退）。今は名簿（`world/roster.json`）で代え、どこからも読まない（#328）。前の状態に残っていても使わない
-
----
-
-## board.json
-
-番付の Gist（Pin する Gist）の記録です。毎日の実行で、このファイルがなければ Gist を作って書き込みます（以降は書き換えません）。
-ファイルを消すと、次の実行で新しい番付の Gist が作られます（古い Gist は残ります）。
-
-```json
-{"gist_id": "0123abcd…", "gist_url": "https://gist.github.com/…", "created": "2026-12-01"}
-```
+- 以前は番付の Gist の ID と URL を `board.json` に持っていた。Gist をやめたので、今は書かず、どこからも読まない（#331）。前の状態に残っていても使わない
 
 ---
 

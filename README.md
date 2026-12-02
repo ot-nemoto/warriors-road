@@ -2,28 +2,19 @@
 
 *Warriors on the Road*
 
-GitHub プロフィールに Pin した Gist の中身を、毎日の GitHub Actions の実行で生成・更新する仕組みです（毎日の実行は Cloudflare の Worker が動かす）。
-ネタ（Pin に載せる内容）ごとにスクリプトと workflow を持ち、今後ネタを追加していく想定です。
+もののふたちが毎日それぞれ旅をし、町の口入れ屋の依頼をこなしながら育っていくのを眺めるテキスト RPG です。
+毎日の GitHub Actions の実行で 1 日分進め（毎日の実行は Cloudflare の Worker が動かす）、番付・もののふ・絵図はサイト「もののふ道中」で見ます。
 
-## ネタ一覧
-
-| ネタ | Pin する Gist | 更新 | 説明 |
-|---|---|---|---|
-| [もののふの冒険（テキスト RPG）](#もののふの冒険テキスト-rpg) | 番付 1 つ | 毎日 JST 7:17 | もののふたちが口入れ屋の依頼をこなして育っていくのを眺める RPG。3 か月ごとのシーズン制（武具だけ持ち越す） |
-
-## 共通の仕組み
+## 仕組み
 
 - workflow・スクリプト・ファイルの関係と、各ファイルの使い道は [docs/DATA_FLOW.md](docs/DATA_FLOW.md) の図を参照
 - `.state/` 配下のファイルの JSON 構成と項目の意味は [docs/STATE_FORMAT.md](docs/STATE_FORMAT.md) を参照
-- セットアップ（Gist・PAT・Secrets / Variables）は [docs/SETUP.md](docs/SETUP.md) を参照
+- セットアップ（Secrets / Variables・R2・Worker）は [docs/SETUP.md](docs/SETUP.md) を参照
 - 物の怪と武具の強さの決め方（大物・主・道の物の怪・武具の点数の基準・目標・検証の結果・測り方）は [docs/BALANCE.md](docs/BALANCE.md) を参照
-  （ネタを追加したら、これらのドキュメントにも追記する）
-- Gist の更新には `gist` スコープの Classic PAT（Secret `GIST_PAT`）を使う。Gist の ID は `.state/` のファイル（RPG は `board.json`）に記録する
-- Pinned カードには Gist の**名前順で先頭のファイル**の、先頭 5 行（見出し + 4 行）ほどしか出ず、1 行 55 桁前後で切れる。
-  各ネタはこの範囲に収まるように出力する（Gist のファイルは 1 つだけにする。1 行は `common.LINE_MAX` = 49 桁まで）
-- 記録用のデータ（`.state/`）は Cloudflare R2 に置き、リポジトリにはコミットしない。workflow は R2 から取得して進め、R2 に保存する（[docs/SETUP.md](docs/SETUP.md) の「5. ゲームの状態を R2 に置く」）
-- 毎日の実行は、Cloudflare Workers の Cron Trigger（`cloudflare/scheduler`）が毎日 JST 7:17 に `workflow_dispatch` で動かす。GitHub Actions の `schedule` は使わない（公開リポジトリに 60 日動きがないと止まり、開始も遅れるため。[docs/SETUP.md](docs/SETUP.md) の「6. 毎日の実行を動かす Worker」）
-- 標準ライブラリのみで動く（Python 3.12）。GitHub API・Gist の更新・表示幅の計算は `scripts/common.py` にまとめている
+- 記録用のデータ（`.state/`）は Cloudflare R2 に置き、リポジトリにはコミットしない。workflow は R2 から取得して進め、R2 に保存する（[docs/SETUP.md](docs/SETUP.md) の「4. ゲームの状態を R2 に置く」）
+- 毎日の実行は、Cloudflare Workers の Cron Trigger（`cloudflare/scheduler`）が毎日 JST 7:17 に `workflow_dispatch` で動かす。GitHub Actions の `schedule` は使わない（公開リポジトリに 60 日動きがないと止まり、開始も遅れるため。[docs/SETUP.md](docs/SETUP.md) の「5. 毎日の実行を動かす Worker」）
+- 番付の Gist（GitHub プロフィールに Pin するもの）は #331 でやめた
+- 標準ライブラリのみで動く（Python 3.12）。表示幅の計算などは `scripts/common.py` にまとめている
 
 ## テスト・リンター・フォーマッター
 
@@ -40,51 +31,17 @@ ruff format .                          # フォーマッター（インデント
 - 遅いテスト（`RegenerationTest`）は、地図の生成（`tools/worldgen/make.py`）を一時ディレクトリの中だけで通しで動かし、コミット済みの `world/map.json`・`world/map-base.svg` と完全に一致するかを確かめる（乱数の種が決まっているので、同じ地図になる）。`tools/worldgen/` を直したときや、`world/map.json` を手で直したときに動かす。ふだんのテストでは飛ばす
 - PR を作った・更新したとき（と master への push・毎日の実行のあと）に、サイト公開のワークフロー（`.github/workflows/pages.yml`）が CI としてリンター・フォーマット・テストを確かめる（PR では公開しない）
 
-## ネタを追加するとき
-
-1. `scripts/` にスクリプトを、`tests/` にテストを追加する（Gist の更新は `common.update_gist` を使い回せる）
-2. ネタごとに `.github/workflows/` に workflow を作る（`master-adventure.yml` を参考にする）
-   - 最初に Test ステップ（`python -m unittest discover -s tests`）を置く
-   - 状態を残すなら、`update-game-state.yml` のように R2 から取得して R2 に保存する（`.github/actions/r2-state`）
-3. public Gist を作り（ファイルは 1 つ）、ID を管理するしくみ（`.state/` のファイルなど）を用意して Pin する
-4. ドキュメントを更新する: この README の「ネタ一覧」とネタごとの節、docs/SETUP.md（Gist・Variable）、
-   docs/DATA_FLOW.md（図・ファイルの表）、`.state/` に書く場合は docs/STATE_FORMAT.md（データ形式）
-
 ---
 
 ## もののふの冒険（テキスト RPG）
 
-MAP の上でもののふたちが毎日それぞれ動き、町の口入れ屋の依頼をこなしながら育っていく RPG を Gist に表示します。
+MAP の上でもののふたちが毎日それぞれ動き、町の口入れ屋の依頼をこなしながら育っていく RPG です。
 ゴールはなく、成長を眺める RPG です（設計は [docs/SEASON_DESIGN.md](docs/SEASON_DESIGN.md)。いまは第 1 段階のプロトタイプ）。
 もののふは名簿（`world/roster.json`）に書いて投入し、あとは眺めるだけです（最大 30 人。登録・引退の操作はありません）。見る場所は次のとおりです。
 
-- **番付の Gist**（Pin する。Gist はこの 1 つだけ）: 今のシーズンの進み具合と、レベル・討伐数・依頼達成の番付。
-  本文にはもののふごとの短い欄もある。最初の毎日の実行で自動的に作られる
 - **サイト「もののふ道中」**（GitHub Pages。https://ot-nemoto.github.io/warriors-road/ ）: 最初のページは絵図（拡大・移動ができ、町や霊場の印にマウスを乗せると説明が出る。もののふの居場所はもののふのページで見る。道の上の数字は移動にかかる行動回数）。ほかに
   番付と今日の出来事、もののふの一覧、町の情報（全部の町を地方ごとのタブで切り替える。説明・口入れ屋の規模（📜 1 枚につき依頼枠 1 つ）・店・珍しい武具・道。開放していない町は説明と口入れ屋の規模だけ）、町ごとの口入れ屋の高札（地方ごとのタブ。珍しさで絞り込める）、開放した地域で手に入る武具の一覧（装備の種類ごとのタブ。珍しさで絞り込める）、開放した道に出る物の怪と主の一覧（地方ごとのタブ。その地方の街道と地形の割合の円グラフ、物の怪は Lv の順で、Lv・生息地・性質・属性・強さ。生息地で絞り込める。大物と主はそれぞれの名で絞り込める）、手引き（能力・もののふの特性・物の怪の性質・属性と相性・武具の強さ・戦いの決まりの説明）、もののふごとの詳細（ステータス・装備・持ち物・依頼・直近 30 日の冒険の記録・歴代のシーズンの記録）。
   `scripts/website.py` が状態（R2 から取得した `.state/`）と `world/` から書き出し、`pages.yml` が毎日の実行のあとと、master への push のあとに公開する（書き出したファイルはコミットしない）
-
-番付のカード:
-
-```
-🏆 シーズン1  Day 40/90  もののふ5人
-Lv   🥇権六 13 🥈千代 13 🥉清十郎 13
-討伐 🥇霞 59 🥇権六 59 🥉お紺 57
-依頼 🥇与作 16 🥈千代 13 🥉霞 12
-📰 権六: 依頼達成！森の町へ荷物を届ける（+72EXP …
-```
-
-カードには名前だけを出します（二つ名は付けない。名簿の名前は表示幅 8（全角 4 文字）まで）。番付の Gist を開くと、上位 10 人までの順位（レベル・討伐数・依頼達成・レア武具。同じ順位でも 10 人で切る）、
-今日の出来事、もののふごとの欄、歴代のシーズンの 1 位が見られます（ここからは「二つ名＋名前」）。もののふごとの欄はこんな形です。
-
-```
-■ 金剛の権六  Lv.12  📍 迷いの森 🎯 ウルフ 1/4
-  HP 117/123  攻33 防16  1587文  丸薬 3
-  装備: ★★狩人の短剣/★鉢金/★延命の御守
-  レア: ★★狩人の短剣
-  今日: ウルフを倒した (+17EXP)、木漏れ日が揺れている
-  詳細: https://<owner>.github.io/<repo>/heroes/h1.html
-```
 
 サイトのもののふごとの詳細のページ（`heroes/<id>.html`）の先頭:
 
@@ -109,8 +66,8 @@ HP ██████████ 117/123  攻33 防16  1587文
 | 項目 | 中身 |
 |---|---|
 | `id` | もののふの ID（`h1`, `h2`, …）。状態のファイル名と乱数の種に使う。変えない |
-| `name` | 名前（表示幅 8 まで。全角 4 文字）。番付のカードに出す |
-| `title` | 二つ名（表示幅 12 まで。なければ空の文字列）。サイトと番付の本文では「二つ名＋名前」で出す |
+| `name` | 名前（表示幅 8 まで。全角 4 文字） |
+| `title` | 二つ名（表示幅 12 まで。なければ空の文字列）。サイトでは「二つ名＋名前」で出す |
 | `trait` | 特性（`season.json` の `hero_traits` の ID） |
 | `personality` | 性格（`season.json` の `personalities` の ID） |
 
@@ -162,10 +119,10 @@ HP ██████████ 117/123  攻33 防16  1587文
 - **装備のスキル**: ★★ 以上の装備には、町の鍛冶屋でお金を払ってスキルを付けられる（★★ 500文・★★★ 800文・★★★★ 1000文、1 日 1 回）。部位ごとに 10 個（対策・攻め・守り・回復・旅・お金・成長の 7 系統）からランダムで付き、点数には入らない。付けるかどうか（装備の珍しさと余裕）と、部位ごとの優先スキルは性格で決まる。持っている装備を ★ の多い順に見て、優先スキルの付いていない最初の装備に付ける（優先スキルが付いたら、もう変えない）（`items.json` の `skills`、`season.json` の `personalities` の `skill`）
 - **シーズン**は 3 か月（`world/season.json` の `start` と `months`）。シーズンが変わると記録を残し、
   **武具以外**（レベル・お金・丸薬・位置・依頼）を最初に戻す。武具は多少の助けになる程度に抑えている
-- 乱数は「日付＋シーズン＋もののふの ID」を種にするので、もののふごとに展開が違う。同じ日に何度実行しても結果は同じで、その日の分を処理済みなら進めない（Gist の表示だけ更新する）
+- 乱数は「日付＋シーズン＋もののふの ID」を種にするので、もののふごとに展開が違う。同じ日に何度実行しても結果は同じで、その日の分を処理済みなら進めない
 - workflow が動かなかった日は、次の実行でさかのぼって 1 日ずつ進める（最大 7 日分）
-- 1 人のもののふの更新（状態ファイルが読めないなど）が失敗しても、ほかのもののふは進める。番付の Gist の更新が失敗しても、状態は保存する（どちらも、失敗があれば workflow は失敗で終わる）
-- 始めるには Secret `GIST_PAT` を登録して（番付の Gist に使う）、名簿にもののふを書く（[docs/SETUP.md](docs/SETUP.md)）。名簿が空なら、毎日の実行は何もしない
+- 1 人のもののふの更新（状態ファイルが読めないなど）が失敗しても、ほかのもののふは進める（失敗があれば workflow は失敗で終わる）
+- 始めるには、R2 などを用意して、名簿にもののふを書く（[docs/SETUP.md](docs/SETUP.md)）。名簿が空なら、毎日の実行は何もしない
 
 ### 世界を広げる（world/ の編集）
 
@@ -192,14 +149,13 @@ HP ██████████ 117/123  攻33 防16  1587文
 | `scripts/game.py` | 1 日分の進行（依頼・戦闘・武具・シーズンの切り替え）と、もののふの状態の読み書き |
 | `scripts/mapsvg.py` | 地図の画像（SVG）を描く。ベースの地図（`layout.background`）があれば一番下に敷く。作り方は [docs/BASE_MAP.md](docs/BASE_MAP.md) |
 | `scripts/website.py` | GitHub Pages のサイト（絵図・番付・もののふ・町・口入れ屋・武具・物の怪・手引き・もののふの詳細の HTML）を書き出す（冒険は進めない） |
-| `scripts/rpg.py` | 名簿のもののふを 1 日分ずつ進めて（名簿に足したもののふは加える）、状態と番付の Gist（`hero-ranking.txt`）を更新する（詳細と絵図はサイト） |
+| `scripts/rpg.py` | 名簿のもののふを 1 日分ずつ進めて（名簿に足したもののふは加える）、状態を保存する（番付・詳細・絵図はサイト） |
 | `scripts/view.py` | もののふの見た目（カードやページに出す文章・番付の並べ方）。状態を読むだけで、ファイルも API も触らない。`rpg.py` と `website.py` の両方から使う |
 | `scripts/store.py` | 名簿（`world/roster.json`）の読み込みと検証、もののふの状態・口入れ屋の高札（`.state/`）の読み書き。`rpg.py` と `website.py` の両方から使う |
 | `world/roster.json` | もののふの名簿（ID・名前・二つ名・特性・性格） |
-| `.state/board.json`（R2） | 番付の Gist の ID と URL |
 | `.state/guild.json`（R2） | 町ごとの口入れ屋の高札（日をまたいで残る。受付中・受注中・達成・失敗） |
 | `.state/heroes/<id>.json`（R2） | もののふごとの状態・持ち物・日誌・シーズンの記録（形式は [docs/STATE_FORMAT.md](docs/STATE_FORMAT.md)） |
-| `.github/workflows/master-adventure.yml` | 毎日 JST 7:17 に rpg.py を動かし（番付の Gist を更新）、本番の状態を R2 に保存する（`develop-adventure.yml` は開発のゲーム） |
+| `.github/workflows/master-adventure.yml` | 毎日 JST 7:17 に rpg.py を動かし、本番の状態を R2 に保存する（`develop-adventure.yml` は開発のゲーム） |
 | `cloudflare/scheduler/` | 毎日 JST 7:17 に、本番と開発の毎日の実行を `workflow_dispatch` で動かす Cloudflare の Worker。GitHub のトークンの期限が近いと `token-expiry.yml` を動かす |
 | `.github/workflows/token-expiry.yml` | Worker の GitHub のトークンの期限が近いと、作り直す Issue を作る |
 | `.github/workflows/update-game-state.yml` | 毎日の実行の本体（R2 から状態を取得し、rpg.py で進め、R2 に保存する） |
