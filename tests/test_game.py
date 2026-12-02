@@ -877,6 +877,20 @@ class PartyQuestTest(unittest.TestCase):
         ["cross_spear", "iron_face_guard", "road_guard_charm", "yamabushi_robe"],
       )
 
+  def test_each_tokai_town_has_its_own_elite(self):
+    """東海の 4 町にも大物の依頼を 1 件ずつ置く（坂東の大物を使い回す。#336）。★★★ 武具は東海の 4 種。"""
+    want = {"sumpu": "yeti", "hamamatsu": "sea_monk", "kiyosu": "rock_golem", "ujiyamada": "great_eagle"}
+    for town, mid in want.items():
+      (q,) = self.world["town_quests"][town]
+      self.assertEqual(q["monster"], mid, town)
+      self.assertIn((town, q["to"]), self.world["roads"])  # 隣の開放した町への道で戦う
+      e = G.make_town_quest(self.world, q, town, START)
+      self.assertEqual((e["rank"], e["cost"], e["party"]), (4, 3, 2), town)
+      self.assertEqual(
+        W.party_gear(self.world["items"], town),
+        ["funadama_charm", "haramaki_armor", "namikiri_kodachi", "tomi_helm"],
+      )
+
   def test_elite_quests_made_before_297_are_dropped(self):
     """★・行動力・報酬の決まりを変える前（#297）に貼られた・受けられた大物の依頼は捨てる。黙って消さず日誌に残す。"""
     q = next(q for q in self.world["town_quests"]["nagano"] if q["monster"] == "yeti")
