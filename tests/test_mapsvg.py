@@ -36,12 +36,13 @@ class RenderTest(unittest.TestCase):
   def test_place_names_are_grouped_apart_from_the_marks(self):
     """名前（と呼び名）は g.place-name にまとめ、印とは分ける（サイトで名前だけ消せるように。#338）。"""
     root = ET.fromstring(mapsvg.render(WORLD, []))
+    access = mapsvg.trail_access(WORLD)
     for pid, p in WORLD["places"].items():
       place = next(g for g in root.iter(f"{NS}g") if g.get("id") == f"place-{pid}")
       (names,) = [g for g in place if g.get("class") == "place-name"]
       sub = [p["alias"]] if p.get("alias") else []
-      if pid == "fuji":
-        sub = ["甲府から 2"]  # 霊場は、呼び名の代わりに行き方（#340）
+      if pid in access:  # 霊場は、呼び名の代わりに行き方（「甲府から 2」。#340）
+        sub = [f"{access[pid][0]}から {access[pid][1]}"]
       self.assertEqual([t.text for t in names.iter(f"{NS}text")], [p["name"]] + sub)
       self.assertTrue(any(c.tag in (f"{NS}circle", f"{NS}path") for c in place))  # 印は名前の外
 
@@ -53,7 +54,9 @@ class RenderTest(unittest.TestCase):
     self.assertEqual(shown, sorted(expected))
     # 霊場への道の行動回数は、線の上の札ではなく霊場の名前に添える（#340）
     access = [t.text for t in root.iter(f"{NS}text") if t.get("class") == "road-cost"]
-    self.assertEqual(access, [f"{WORLD['places'][r['to']]['name']}から {r['distance']}" for r in WORLD["trails"]])
+    want = [f"{town}から {n}" for town, n in mapsvg.trail_access(WORLD).values()]
+    self.assertEqual(sorted(access), sorted(want))
+    self.assertIn("甲府から 2", access)
 
   def test_trail_is_a_straight_line_from_the_town(self):
     """霊場への道は、地形をたどらず町から霊場へまっすぐ引く（街道と並んで隠れないように。#340）。"""

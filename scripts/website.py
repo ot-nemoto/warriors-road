@@ -253,7 +253,7 @@ def build_map(world: dict, today: date) -> str:
     body.append(
       '<div id="map">' + svg + '<div class="zoom"><button id="zin" title="拡大">＋</button>'
       '<button id="zout" title="縮小">－</button><button id="zhome" class="wide">全体</button>'
-      '<button id="tcost" class="wide" aria-pressed="true" title="道の上の行動回数を出す・消す">行動回数</button>'
+      '<button id="tcost" class="wide" aria-pressed="true" title="道の上の行動回数と、霊場への行き方を出す・消す">行動回数</button>'
       '<button id="tname" class="wide" aria-pressed="true" title="町と霊場の名前を出す・消す">名前</button></div></div>'
       '<p class="note">ホイールやボタンで拡大、ドラッグで移動できます。町や霊場の印にマウスを乗せると説明が出ます。'
       f"道の上の数字は移動にかかる行動回数です（もののふは 1 日に {world['season']['actions_per_day']} 回行動します）。"
