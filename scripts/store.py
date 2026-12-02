@@ -20,7 +20,7 @@ GUILD_PATH = common.ROOT / ".state" / "guild.json"  # 全員で共有する、�
 # 新しく加わったと取り違えないためと、名前を変えたあとも日誌に残る前の名前を今の名前で出すため
 MEMBERS_PATH = common.ROOT / ".state" / "members.json"
 MAX_HEROES = 30  # 同時に冒険できるもののふの数（名簿の行の数）
-NAME_WIDTH_MAX = 8  # 名前の表示幅（全角 = 2。番付のカードに切らずに出せる幅）
+NAME_WIDTH_MAX = 8  # 名前の表示幅（全角 = 2）
 TITLE_WIDTH_MAX = 12  # 二つ名の表示幅（「〜の」まで含める）
 HERO_ID = re.compile(r"h[1-9][0-9]*")
 NAME_MARKS = (
@@ -34,7 +34,7 @@ def hero_state_path(hero_id: str) -> Path:
 
 
 def full_name(hero: dict) -> str:
-  """二つ名＋名前（サイトに出す）。番付のカードは名前だけ。"""
+  """二つ名＋名前（サイトに出す）。"""
   return f"{hero.get('title', '')}{hero['name']}"
 
 

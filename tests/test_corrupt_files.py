@@ -9,7 +9,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import game  # noqa: E402
-import rpg  # noqa: E402
 import store  # noqa: E402
 import world as W  # noqa: E402
 
@@ -27,7 +26,6 @@ class LoadersTest(unittest.TestCase):
     """(名前, パスを受け取って読む関数)。"""
     return (
       ("名簿", lambda path: store.load_roster(WORLD, path)),
-      ("番付の Gist の記録", rpg.load_board),
       ("口入れ屋の高札", store.load_guild),
       ("もののふの状態", lambda path: game.load_state(WORLD, path)),
       ("world/ のデータ", W.read_json),
@@ -45,7 +43,6 @@ class LoadersTest(unittest.TestCase):
     gone = self.path.with_name("gone.json")
     with self.assertRaises(SystemExit):
       store.load_roster(WORLD, gone)  # 名簿は、なくてはならない
-    self.assertIsNone(rpg.load_board(gone))  # 番付の Gist はこれから作る
     self.assertEqual(store.load_guild(gone), game.new_guild())  # 高札は貼り直す
     self.assertEqual(game.load_state(WORLD, gone, "h3", "アリス"), game.new_state(WORLD, "h3", "アリス"))
     with self.assertRaises(SystemExit) as cm:
