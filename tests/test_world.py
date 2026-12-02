@@ -131,6 +131,8 @@ class DataTest(unittest.TestCase):
   def test_area_without_monsters_on_the_road_is_left_out(self):
     raw = copy.deepcopy(RAW)
     raw["map"].pop("open", None)
+    for r in raw["map"]["roads"]:
+      r.pop("closed", None)
     world = W.build(raw)
     info = world["road_info"][("ujiyamada", "edo")]  # 航路。坂東に海の物の怪はいないので、東海の物の怪だけ
     self.assertEqual({world["monsters"][m]["area"] for m, _ in info["monsters"]}, {"tokai"})
@@ -370,7 +372,7 @@ class ValidateTest(unittest.TestCase):
     for p in world["places"].values():  # どの町・霊場にも地方と英語名がある
       self.assertIn(p["area"], world["areas"])
       self.assertTrue(p["en"])
-    self.assertEqual({world["places"][t]["area"] for t in world["towns"]}, {"bando"})
+    self.assertEqual({world["places"][t]["area"] for t in world["towns"]}, {"bando", "tokai"})
 
   def test_every_town_has_a_guild_size(self):
     self.assertError(lambda r: r["map"]["places"][0].pop("quests_per_day"), ["quests_per_day", "口入れ屋の規模"])
@@ -387,8 +389,18 @@ class ValidateTest(unittest.TestCase):
       self.assertTrue(a in opened and b in opened, (a, b))
     for r in world["trails"]:
       self.assertTrue({r["from"], r["to"]} & opened, r)
-    self.assertFalse(any(i["kind"] == "sea" for i in world["road_info"].values()))  # 江戸からの航路は出さない
+    # 江戸〜宇治山田の航路は閉じている（closed）
+    self.assertFalse(any(i["kind"] == "sea" for i in world["road_info"].values()))
     self.assertEqual(len(world["places"]), len(RAW["map"]["places"]))  # 町・霊場は地図に出す
+
+  def test_closed_road_stays_closed_even_if_both_towns_are_open(self):
+    road = next(r for r in RAW["map"]["roads"] if {r["from"], r["to"]} == {"ujiyamada", "edo"})
+    self.assertIs(road["closed"], True)
+    self.assertNotIn(("edo", "ujiyamada"), W.load_world()["roads"])
+    raw = copy.deepcopy(RAW)
+    next(r for r in raw["map"]["roads"] if r.get("closed")).pop("closed")
+    self.assertEqual(W.build(raw)["roads"][("edo", "ujiyamada")], road["distance"])  # 外すと開く
+    self.assertError(lambda r: next(x for x in r["map"]["roads"] if x.get("closed")).update(closed="yes"), ["closed"])
 
   def test_without_open_every_town_is_open(self):
     raw = copy.deepcopy(RAW)
@@ -442,7 +454,7 @@ class ValidateTest(unittest.TestCase):
       with self.subTest(town=town):
         raw = copy.deepcopy(RAW)
         for item in raw["items"]:
-          if item["rarity"] == "epic":
+          if item["rarity"] == "epic" and town in item["towns"]:
             item["towns"].remove(town)
         self.assertTrue(any(town in e and "epic" in e for e in W.validate(raw)))
         raw["season"]["rare_drops"] = False
