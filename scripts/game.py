@@ -937,8 +937,8 @@ def encounters(world: dict, monsters: list, level: int, window: list | None = No
   near = min(gap(mid) for mid, _ in monsters)
   kept = [(mid, w) for mid, w in monsters if gap(mid) == near]
 
-  def home(mid: str) -> tuple:  # 物の怪の住む地方と地形
-    return lv[mid].get("area"), lv[mid]["terrain"]
+  def home(mid: str) -> tuple:  # 物の怪の住む地方（海の物の怪は海域。#347）と地形
+    return lv[mid].get("area") or lv[mid].get("sea"), lv[mid]["terrain"]
 
   total: dict[tuple, float] = {}  # 地方・地形ごとの重み（道のまま）と、残った物の怪の重み
   left: dict[tuple, float] = {}

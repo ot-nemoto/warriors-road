@@ -399,9 +399,19 @@ class BuildWorldMainTest(unittest.TestCase):
     )
     paths.BASE_SVG.write_text("<svg/>", encoding="utf-8")
 
-  def run_main(self):
+  # 試しの航路 2 本の海域（#347）。CLOSED は今は空なので、閉じる道の書き出しを見るために 1 本閉じる
+  SEAS = [
+    ("inland_sea", "瀬戸内", "Seto Inland Sea", [("大坂", "勝瑞")]),
+    ("pacific", "太平洋", "Pacific", [("宇治山田", "江戸")]),
+  ]
+
+  def run_main(self, seas=None, closed=(("宇治山田", "江戸"),)):
     with toy_world() as tmp:
-      with mock.patch.object(build_world, "kind", [["plain"] * 800 for _ in range(500)]):
+      with (
+        mock.patch.object(build_world, "kind", [["plain"] * 800 for _ in range(500)]),
+        mock.patch.object(build_world, "SEAS", self.SEAS if seas is None else seas),
+        mock.patch.object(build_world, "CLOSED", list(closed)),
+      ):
         self.setup_files(tmp)
         text = quiet(build_world.main)
       mp = json.loads((paths.REPO / "world" / "map.json").read_text(encoding="utf-8"))
@@ -425,6 +435,9 @@ class BuildWorldMainTest(unittest.TestCase):
     )
     self.assertEqual((trail["from"], trail["to"], trail["kind"], trail["distance"]), ("fuji", "kofu", "trail", 1))
     self.assertEqual((sea_road["kind"], sea_road["terrain"]), ("sea", [["sea", 100]]))
+    self.assertEqual((sea_road["sea"], closed_road["sea"]), ("inland_sea", "pacific"))  # 航路の海域（#347）
+    self.assertNotIn("sea", land_road)
+    self.assertEqual([s["id"] for s in mp["seas"]], ["inland_sea", "pacific"])
     self.assertEqual(land_road["terrain"], [["plain", 100]])  # 全部が草原の地形
     self.assertEqual(land_road["path"], [[100, 100], [200, 120], [400, 300]])
     self.assertNotIn("closed", sea_road)
@@ -433,10 +446,18 @@ class BuildWorldMainTest(unittest.TestCase):
     )  # CLOSED
 
   def test_closed_pair_without_a_road_stops(self):
-    with mock.patch.object(build_world, "CLOSED", [("宇治山田", "江戸"), ("江戸", "長野")]):
-      with self.assertRaises(SystemExit) as cm:
-        self.run_main()
+    with self.assertRaises(SystemExit) as cm:
+      self.run_main(closed=[("宇治山田", "江戸"), ("江戸", "長野")])
     self.assertIn("nagano", str(cm.exception))
+
+  def test_every_sea_route_belongs_to_a_sea(self):
+    """航路はどれかの海域に入れ、海域に書いた航路は実際にある（書き間違いで止める。#347）。"""
+    with self.assertRaises(SystemExit) as cm:
+      self.run_main(seas=self.SEAS[:1])  # 宇治山田〜江戸の海域がない
+    self.assertIn("宇治山田", str(cm.exception))
+    with self.assertRaises(SystemExit) as cm:
+      self.run_main(seas=[*self.SEAS, ("sea_of_japan", "日本海", "Sea of Japan", [("敦賀", "酒田")])])
+    self.assertIn("tsuruga", str(cm.exception))
 
   def test_json_is_compact_where_it_should_be(self):
     _, _, raw, _ = self.run_main()
