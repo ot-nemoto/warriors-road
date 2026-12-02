@@ -2,7 +2,7 @@
 
 - 港から一番近い海のマスまでは、まっすぐ出る
 - 浅瀬は少し通りにくくして、岸に沿いすぎないようにする
-- 両端以外の町の近く（CLEAR px 以内）は通らない（途中の町に寄ったように見えないように）
+- 両端以外の町・霊場の近く（CLEAR px 以内）は通らない（途中の町に寄ったように見えないように）
 使い方: python sea.py  → .cache/sea.json
 """
 
@@ -11,7 +11,7 @@ import json
 import math
 
 import paths
-from places import SEA_ROUTES, TOWNS
+from places import DUNGEONS, SEA_ROUTES, TOWNS
 from roads import length_km, simplify
 
 STEP = 2
@@ -19,8 +19,8 @@ kind = paths.kind()
 GH, GW = len(kind), len(kind[0])
 COST = {"shallow": 2.0, "sea": 1.0, "deep": 1.0, "abyss": 1.0}
 SANDBAR = 25  # 細い砂州（海岸の砂浜のマス）は、船で越えられるが通りにくい
-CLEAR = 25  # 航路の両端以外の町の印から、これだけ（px）離して通す
-pos = {n: (x, y) for n, x, y in TOWNS}
+CLEAR = 25  # 航路の両端以外の町・霊場の印から、これだけ（px）離して通す
+pos = {n: (x, y) for n, x, y in TOWNS + DUNGEONS}  # 霊場は航路の端にならないが、避ける印に入れる
 
 
 def ocean_cells():
@@ -61,8 +61,8 @@ def nearest_water(x, y):
 
 
 def near_towns(a, b):
-  """両端以外の町の中心から CLEAR 以内のマス。航路はここを通らない。"""
-  r = CLEAR // STEP + 1
+  """両端以外の町・霊場の中心から CLEAR 以内のマス。航路はここを通らない。"""
+  r = (CLEAR + STEP) // STEP + 1
   out = set()
   for n, (x, y) in pos.items():
     if n in (a, b):
@@ -77,7 +77,8 @@ def near_towns(a, b):
 
 def sea_path(a, b):
   s, g = nearest_water(*pos[a]), nearest_water(*pos[b])
-  blocked = near_towns(a, b)
+  # 港の出入りのあたり（出入りのマスから CLEAR 以内）は、近くに別の町があっても通す
+  blocked = {c for c in near_towns(a, b) if min(math.dist(c, s), math.dist(c, g)) * STEP > CLEAR + STEP}
   dist, prev, heap = {s: 0.0}, {}, [(0.0, s)]
   while heap:
     d, c = heapq.heappop(heap)
@@ -99,6 +100,8 @@ def sea_path(a, b):
         if nd < dist.get(n, 1e18):
           dist[n], prev[n] = nd, c
           heapq.heappush(heap, (nd, n))
+  if g not in dist:
+    raise SystemExit(f"航路 {a}-{b} が、途中の町を避けると海でつながりません")
   cells = [g]
   while cells[-1] != s:
     cells.append(prev[cells[-1]])
@@ -136,7 +139,7 @@ def main():
     routes.append({"from": a, "to": b, "cost": cost, "km": length_km(pts), "path": pts})
     assert check(pts) == 0, f"航路 {a}-{b} が陸の上を通っています"
     others = [p for n, p in pos.items() if n not in (a, b)]
-    assert clearance(pts, others) >= CLEAR, f"航路 {a}-{b} が途中の町の近くを通っています"
+    assert clearance(pts, others) >= CLEAR, f"航路 {a}-{b} が途中の町・霊場の近くを通っています"
   with open(paths.SEA, "w", encoding="utf-8") as f:
     json.dump(routes, f, ensure_ascii=False, indent=1)
 

@@ -321,6 +321,20 @@ class SeaStagesTest(unittest.TestCase):
       self.assertGreaterEqual(sea.clearance(pts, [(60, 70)]), sea.CLEAR)  # 町の印を避けて通る
       self.assertEqual(sea.check(pts), 0)
 
+  def test_sea_path_uses_the_port_cells_even_near_another_town(self):
+    with toy_world(), mock.patch.dict(sea.pos, {"隣の町": (70, 100)}):  # 港 B の出入りのマスから 9px
+      pts, _ = sea.sea_path("港 A", "港 B")
+    self.assertEqual(pts[-1], PORTS["港 B"])
+
+  def test_sea_path_stops_when_towns_close_the_only_strait(self):
+    kind = toy_kind()
+    for j in range(30, 33):  # 海を横切る陸。西の端の 3 列だけ海峡として開ける
+      for i in range(3, 41):
+        kind[j][i] = "plain"
+    with toy_world(kind), mock.patch.dict(sea.pos, {"海峡の町": (3, 62)}), self.assertRaises(SystemExit) as cm:
+      sea.sea_path("港 A", "港 B")
+    self.assertIn("港 A-港 B", str(cm.exception))
+
   def test_clearance_is_the_distance_to_the_nearest_segment(self):
     pts = [(0, 0), (100, 0), (100, 100)]
     self.assertAlmostEqual(sea.clearance(pts, [(50, 30)]), 30.0)  # 線分の途中へ垂直に
