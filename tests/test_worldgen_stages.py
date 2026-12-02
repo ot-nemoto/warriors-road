@@ -389,7 +389,13 @@ class BuildWorldMainTest(unittest.TestCase):
       encoding="utf-8",
     )
     paths.SEA.write_text(
-      json.dumps([{"from": "大坂", "to": "勝瑞", "cost": 120, "actions": 2, "path": path}]), encoding="utf-8"
+      json.dumps(
+        [
+          {"from": "大坂", "to": "勝瑞", "cost": 120, "actions": 2, "path": path},
+          {"from": "宇治山田", "to": "江戸", "cost": 300, "actions": 6, "path": path},
+        ]
+      ),
+      encoding="utf-8",
     )
     paths.BASE_SVG.write_text("<svg/>", encoding="utf-8")
 
@@ -406,14 +412,14 @@ class BuildWorldMainTest(unittest.TestCase):
   def test_writes_map_json_and_copies_the_base_map(self):
     text, mp, raw, svg = self.run_main()
     self.assertEqual(svg, "<svg/>")
-    self.assertIn("町・霊場 33、道 3", text)
+    self.assertIn("町・霊場 33、道 4", text)
     self.assertEqual([p["id"] for p in mp["places"]], [p["id"] for p in build_world.build_places()])
     self.assertEqual(mp["layout"], {"size": [1600, 1000], "background": "map-base.svg"})
     self.assertEqual(mp["open"], [build_world.pid(n) for n in build_world.OPEN])
 
   def test_roads_come_from_the_json_files(self):
     _, mp, _, _ = self.run_main()
-    land_road, trail, sea_road = mp["roads"]
+    land_road, trail, sea_road, closed_road = mp["roads"]
     self.assertEqual(
       (land_road["from"], land_road["to"], land_road["kind"], land_road["distance"]), ("edo", "odawara", "land", 2)
     )
@@ -421,6 +427,16 @@ class BuildWorldMainTest(unittest.TestCase):
     self.assertEqual((sea_road["kind"], sea_road["terrain"]), ("sea", [["sea", 100]]))
     self.assertEqual(land_road["terrain"], [["plain", 100]])  # 全部が草原の地形
     self.assertEqual(land_road["path"], [[100, 100], [200, 120], [400, 300]])
+    self.assertNotIn("closed", sea_road)
+    self.assertEqual(
+      (closed_road["from"], closed_road["to"], closed_road["closed"]), ("ujiyamada", "edo", True)
+    )  # CLOSED
+
+  def test_closed_pair_without_a_road_stops(self):
+    with mock.patch.object(build_world, "CLOSED", [("宇治山田", "江戸"), ("江戸", "長野")]):
+      with self.assertRaises(SystemExit) as cm:
+        self.run_main()
+    self.assertIn("nagano", str(cm.exception))
 
   def test_json_is_compact_where_it_should_be(self):
     _, _, raw, _ = self.run_main()

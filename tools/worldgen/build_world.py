@@ -241,6 +241,9 @@ def main():
   for r in roads:
     if frozenset((r["from"], r["to"])) in closed:
       r["closed"] = True
+  missing = closed - {frozenset((r["from"], r["to"])) for r in roads}
+  if missing:  # 書き間違いで、閉じたつもりの道が開かないように
+    raise SystemExit(f"CLOSED に、道のない組があります: {sorted(sorted(m) for m in missing)}")
 
   areas = [
     {"id": aid, "name": n, "en": en}
