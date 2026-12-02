@@ -33,6 +33,17 @@ class RenderTest(unittest.TestCase):
       if p.get("alias"):
         self.assertIn(p["alias"], texts)
 
+  def test_place_names_are_grouped_apart_from_the_marks(self):
+    """名前（と呼び名）は g.place-name にまとめ、印とは分ける（サイトで名前だけ消せるように。#338）。"""
+    root = ET.fromstring(mapsvg.render(WORLD, []))
+    for pid, p in WORLD["places"].items():
+      place = next(g for g in root.iter(f"{NS}g") if g.get("id") == f"place-{pid}")
+      (names,) = [g for g in place if g.get("class") == "place-name"]
+      self.assertEqual(
+        [t.text for t in names.iter(f"{NS}text")], [p["name"]] + ([p["alias"]] if p.get("alias") else [])
+      )
+      self.assertTrue(any(c.tag in (f"{NS}circle", f"{NS}path") for c in place))  # 印は名前の外
+
   def test_every_road_shows_its_cost(self):
     root = ET.fromstring(mapsvg.render(WORLD, []))
     costs = [g for g in root.iter(f"{NS}g") if g.get("class") == "road-cost"]

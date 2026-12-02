@@ -157,6 +157,10 @@ touch-action:pan-y;cursor:grab}
 .zoom button{width:34px;height:34px;border:1px solid #a08b70;border-radius:6px;background:#fffaf0;color:#3f2f22;
 font-size:18px;cursor:pointer}
 .zoom button.wide{width:auto;padding:0 10px;font-size:13px}
+.zoom button[aria-pressed="true"]{background:#6b4a1f;border-color:#6b4a1f;color:#fffaf0}
+#map.no-cost .road-cost,#map.no-name .place-name{display:none}
+@media (max-width:480px){.zoom{right:4px;top:4px;gap:3px}.zoom button{width:28px;height:28px;font-size:15px}
+.zoom button.wide{padding:0 6px;font-size:12px}}
 """
 
 # 地図の拡大・移動（ホイール・ドラッグ・ボタン）。viewBox を変えるだけ。
@@ -178,7 +182,10 @@ v[0]-=(e.clientX-drag[0])*v[2]/r.width;v[1]-=(e.clientY-drag[1])*v[3]/r.height;d
 const end=()=>{drag=null;box.classList.remove('drag');};
 box.addEventListener('pointerup',end);box.addEventListener('pointercancel',end);
 document.getElementById('zin').onclick=()=>zoom(0.7);document.getElementById('zout').onclick=()=>zoom(1/0.7);
-document.getElementById('zhome').onclick=()=>{v=home.slice();set();};})();
+document.getElementById('zhome').onclick=()=>{v=home.slice();set();};
+// 行動回数の札と、町・霊場の名前の出し分け（#338。押されている＝出ている。状態は覚えない）
+for(const[id,cls]of[['tcost','no-cost'],['tname','no-name']]){const b=document.getElementById(id);
+b.onclick=()=>{const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',String(on));box.classList.toggle(cls,!on);};}})();
 """
 
 
@@ -245,9 +252,12 @@ def build_map(world: dict, today: date) -> str:
     svg = svg[svg.index("<svg") :]
     body.append(
       '<div id="map">' + svg + '<div class="zoom"><button id="zin" title="拡大">＋</button>'
-      '<button id="zout" title="縮小">－</button><button id="zhome" class="wide">全体</button></div></div>'
+      '<button id="zout" title="縮小">－</button><button id="zhome" class="wide">全体</button>'
+      '<button id="tcost" class="wide" aria-pressed="true" title="道の上の行動回数を出す・消す">行動回数</button>'
+      '<button id="tname" class="wide" aria-pressed="true" title="町と霊場の名前を出す・消す">名前</button></div></div>'
       '<p class="note">ホイールやボタンで拡大、ドラッグで移動できます。町や霊場の印にマウスを乗せると説明が出ます。'
-      f"道の上の数字は移動にかかる行動回数です（もののふは 1 日に {world['season']['actions_per_day']} 回行動します）。</p>"
+      f"道の上の数字は移動にかかる行動回数です（もののふは 1 日に {world['season']['actions_per_day']} 回行動します）。"
+      "「行動回数」「名前」のボタンで、道の上の数字と、町・霊場の名前を出したり消したりできます。</p>"
     )
   else:
     body.append('<p class="note">絵図はまだありません。</p>')

@@ -393,6 +393,17 @@ class SiteTest(unittest.TestCase):
     self.assertNotIn("ホーム", html)
     self.assertNotIn("map.html", html)  # メニューに地図のページはない
 
+  def test_map_can_hide_costs_and_names(self):
+    """絵図の右上のボタンで、行動回数の札と町・霊場の名前を出し分ける（初めは両方出す。#338）。"""
+    html = website.build_map(WORLD, DAY)
+    self.assertIn('<button id="tcost" class="wide" aria-pressed="true"', html)
+    self.assertIn('<button id="tname" class="wide" aria-pressed="true"', html)
+    self.assertIn("#map.no-cost .road-cost,#map.no-name .place-name{display:none}", html)
+    self.assertIn("['tcost','no-cost'],['tname','no-name']", html)
+    self.assertIn('class="road-cost"', html)
+    self.assertIn('class="place-name"', html)
+    self.assertNotIn("localStorage", html)  # 切り替えた状態は覚えない
+
   def test_old_map_page_moves_to_the_first_page(self):
     """前の地図のページ（map.html）は、絵図（index.html）へ移すだけのページにする（ブックマークを 404 にしない）。"""
     self.assertIn('<meta http-equiv="refresh" content="0;url=index.html">', website.MOVED_MAP)
