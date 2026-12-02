@@ -1463,7 +1463,13 @@ def build_guide(world: dict) -> str:
       + "<p>地方ごとの名工の鍛冶屋で、その地方の原石を 10 個と 10,000 文使うと、4 部位の★★★★武具から均等に 1 つ生成する。"
       + "1 日 1 回まで。行動回数は使わず、町での買い物時に行う。旅籠 1 泊分と丸薬の買い足し分のお金は残す。</p>"
       + table(("町", "生成される武具", "確率"), forge_rows)
-      + "<p>現在は坂東の小田原で、玄岳鋼から生成できる。</p>",
+      + "<p>現在は"
+      + "・".join(
+        f"{escape(world['areas'][p['area']]['name'])}の{escape(p['name'])}（{escape(game.stone_name(world, p['area']))}）"
+        for p in world["places"].values()
+        if p.get("legendary_forge")
+      )
+      + "で生成できる。</p>",
     )
   )
   cards.append(season_card(world))

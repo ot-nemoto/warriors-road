@@ -171,7 +171,8 @@
    "text": "遠江の城下町。浜名湖と遠州灘にはさまれ、冬は乾いたからっ風が吹きつける。東の天竜川の渡しでは、川の物の怪に舟を引かれるという",
    "shop": ["iron_sword","iron_axe","wooden_helm","iron_helm","wooden_shield","iron_shield","soaring_leaf_charm","silkvine_charm","lifeblood_charm"],
    "pos": [954,734],
-   "quests_per_day": 4
+   "quests_per_day": 4,
+   "legendary_forge": true
   },
   {
    "id": "kiyosu",

@@ -2460,6 +2460,23 @@ class SkillTest(unittest.TestCase):
     self.assertEqual(state["stones"], {"bando": 10})
     self.assertEqual(state["hero"]["gold"], 10_000 + reserve)
 
+  def test_tokai_legendary_forge_in_hamamatsu_uses_tokai_stones(self):
+    """東海の名工の鍛冶屋は浜松。潮風銀 10 個で、東海の ★★★★ 武具を作る（坂東の原石は使わない。#336）。"""
+    state = G.new_state(WORLD, "tokai-forge")
+    state["place"] = state["home_town"] = "hamamatsu"
+    state["stones"] = {"bando": 10, "tokai": 10}
+    state["hero"]["gold"] = 100_000
+    day_of(state).forge_legendary("hamamatsu")
+    self.assertEqual(state["stones"], {"bando": 10})
+    (forged,) = G.carried(state)
+    self.assertEqual(WORLD["items"][forged["id"]]["forge_town"], "hamamatsu")
+    state = G.new_state(WORLD, "tokai-forge-2")
+    state["place"] = state["home_town"] = "odawara"
+    state["stones"] = {"tokai": 10}
+    state["hero"]["gold"] = 100_000
+    day_of(state).forge_legendary("odawara")  # 小田原では潮風銀は使えない
+    self.assertEqual(state["stones"], {"tokai": 10})
+
   def test_town_visit_triggers_legendary_forge_automatically(self):
     state = G.new_state(WORLD, "automatic-forge")
     state.update(place="odawara", home_town="odawara", season=G.season_of(WORLD, START), season_day=0)

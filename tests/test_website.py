@@ -376,6 +376,9 @@ class SiteTest(unittest.TestCase):
     for area in WORLD["areas"].values():
       self.assertIn(f"<td>{area['name']}</td><td>{area['stone']}</td><td>{area['stone_effect']}</td>", html)
     self.assertIn("性質そのものに数値効果はなく", html)
+    self.assertIn("現在は坂東の小田原（玄岳鋼）・東海の浜松（潮風銀）で生成できる。", html)
+    for iid in ("shiokaze_tachi", "shiokaze_helmet", "shiokaze_armor", "shiokaze_charm"):
+      self.assertIn(f"<td>{WORLD['items'][iid]['name']}</td><td>25%</td>", html)
 
   def test_first_page_is_the_map(self):
     """ホームはなくして、最初のページ（index.html）は絵図（#261）。"""

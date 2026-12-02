@@ -575,6 +575,13 @@ class ValidateTest(unittest.TestCase):
       lambda r: r["season"]["item_points"]["weights"].update({"def": 0}), ["item_points"]
     )  # 0 は使えない
 
+  def test_tokai_legendary_forge_has_one_item_per_slot(self):
+    self.assertTrue(WORLD["places"]["hamamatsu"]["legendary_forge"])
+    items = [item for item in WORLD["items"].values() if item.get("forge_town") == "hamamatsu"]
+    self.assertEqual({item["slot"] for item in items}, set(W.SLOTS))
+    self.assertEqual(len(items), 4)
+    self.assertTrue(all(item["rarity"] == "legendary" and item.get("spd", 0) > 0 for item in items))  # 素早さを活かす
+
   def test_bando_legendary_forge_has_one_item_per_slot(self):
     self.assertEqual(
       {aid: area["stone"] for aid, area in WORLD["areas"].items()},

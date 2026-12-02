@@ -73,6 +73,10 @@
   {"id": "gengaku_odachi", "name": "玄岳の大太刀", "slot": "weapon", "rarity": "legendary", "fixed_skill": "parry", "atk": 4, "spd": -2, "forge_town": "odawara", "text": "玄岳鋼を鍛えた大太刀。重い一撃を放ち、敵の攻めを受け止める"},
   {"id": "gengaku_helmet", "name": "玄岳の兜", "slot": "helmet", "rarity": "legendary", "fixed_skill": "calm", "def": 5, "hp": 5, "spd": -1, "forge_town": "odawara", "text": "玄岳鋼を重ねて鍛えた兜。頭を守り、追い詰められても心を乱さない"},
   {"id": "gengaku_armor", "name": "玄岳の大鎧", "slot": "shield", "rarity": "legendary", "fixed_skill": "sturdy", "def": 7, "spd": -1, "forge_town": "odawara", "text": "玄岳鋼をふんだんに使った大鎧。重いが、弱い攻撃を寄せつけない"},
-  {"id": "gengaku_charm", "name": "玄岳の御守", "slot": "accessory", "rarity": "legendary", "fixed_skill": "decoy", "def": 2, "hp": 10, "forge_town": "odawara", "text": "玄岳鋼を小さく打ち固めた御守。危うい一撃から持ち主を守る"}
+  {"id": "gengaku_charm", "name": "玄岳の御守", "slot": "accessory", "rarity": "legendary", "fixed_skill": "decoy", "def": 2, "hp": 10, "forge_town": "odawara", "text": "玄岳鋼を小さく打ち固めた御守。危うい一撃から持ち主を守る"},
+  {"id": "shiokaze_tachi", "name": "潮風の太刀", "slot": "weapon", "rarity": "legendary", "fixed_skill": "parry", "atk": 2, "spd": 2, "forge_town": "hamamatsu", "text": "潮風銀を薄く鍛えた太刀。軽く、振るうより先に相手の刃を受け止める"},
+  {"id": "shiokaze_helmet", "name": "潮風の兜", "slot": "helmet", "rarity": "legendary", "fixed_skill": "focus", "def": 2, "spd": 4, "forge_town": "hamamatsu", "text": "潮風銀を打ち出した、羽のように軽い兜。研ぎ澄まされた目が、急所を見抜く"},
+  {"id": "shiokaze_armor", "name": "潮風の胴丸", "slot": "shield", "rarity": "legendary", "fixed_skill": "counter", "def": 3, "spd": 3, "forge_town": "hamamatsu", "text": "潮風銀の小札を綴った胴丸。しなやかに身をかわし、受けた刃をすぐに返す"},
+  {"id": "shiokaze_charm", "name": "潮風の御守", "slot": "accessory", "rarity": "legendary", "fixed_skill": "treasure_hunt", "spd": 4, "dex": 5, "forge_town": "hamamatsu", "text": "潮風銀の小さな鈴の御守。風の吹く先に、宝のありかを知らせる"}
  ]
 }

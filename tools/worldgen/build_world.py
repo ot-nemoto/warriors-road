@@ -117,7 +117,7 @@ AREA_STONES = {
   "saigoku": ("常盤玉", "命の力を蓄え、体を支える"),
   "kyushu": ("熾焔鋼", "熱く燃え、炎の力を宿す"),
 }
-LEGENDARY_FORGES = {"小田原"}
+LEGENDARY_FORGES = {"小田原", "浜松"}  # 地方の名工の鍛冶屋（★★★★ 武具を作る。東海は #336）
 # 霊場の名前 → (ID, 地域)
 DUNGEON_INFO = {
   "八甲田山": ("hakkoda", "陸奥"),
