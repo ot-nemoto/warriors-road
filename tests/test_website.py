@@ -507,6 +507,15 @@ class SiteTest(unittest.TestCase):
     self.assertIn("まだ開放されていません", crown[: crown.index("</section>")])
     self.assertEqual(html.count("<td>酒呑童子</td>"), 1)  # 主のいない地方・開放していない地方には出さない
 
+  def test_guide_tells_sea_routes_use_their_sea(self):
+    html = website.build_guide(WORLD)
+    self.assertIn(
+      "航路では、両端の地方ではなく、その航路の海域（太平洋・日本海・瀬戸内）の物の怪から出る", html
+    )  # #347
+    world = copy.deepcopy(WORLD)
+    world["seas"] = {"pacific": {"id": "pacific", "name": "<海>"}}
+    self.assertIn("海域（&lt;海&gt;）", website.build_guide(world))
+
   def test_guide_shows_skills_and_storage(self):
     html = website.build_guide(WORLD)
     self.assertIn("<h3>装備のスキル</h3>", html)
@@ -696,8 +705,16 @@ class SiteTest(unittest.TestCase):
   def test_monsters_page_edge_cases(self):
     world = copy.deepcopy(WORLD)
     world["areas"] = {}  # 地方がなくても、その他のまとまりに物の怪を出す
+    html = website.build_monsters(world)
+    other = html[html.index('id="panel-_other"') :]
+    other = other[: other.index("</section>")]
+    self.assertNotIn("<td>蛸入道</td>", other)  # 航路につながる町が地方になくても、海域の物の怪は海域のタブだけ（#347）
+    self.assertIn("<td>蛸入道</td>", html[html.index('id="panel-pacific"') :])
     world["seas"] = {}  # 海域もない（開いた航路のない海域は「まだ開放されていません」と出すので外す）
     self.assertNotIn("まだ開放されていません", website.build_monsters(world))
+    world = copy.deepcopy(WORLD)
+    world["seas"] = {}
+    self.assertNotIn("海域（", website.build_guide(world))  # 海域がなければ、手引きに航路の海域の文を出さない
     world = copy.deepcopy(WORLD)
     for key in (("edo", "odawara"), ("odawara", "edo")):
       world["road_info"][key]["monsters"] = [("wild_dog", 1.0), ("wild_dog", 1.0)]  # 同じ物の怪が 2 度出ても 1 行

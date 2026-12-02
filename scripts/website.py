@@ -781,7 +781,12 @@ def build_monsters(world: dict) -> str:
       if place_order[a] > place_order[b] or not ({a, b} & set(members)):
         continue  # 同じ道は 1 度だけ。この地方（のまとまり）の町につながる道だけ
       # 地方をまたぐ道の物の怪は、その物の怪の地方のタブにだけ出す（地方のない・知らないまとまりは、道の物の怪を全部）
-      seen |= {mid for mid, _ in info["monsters"] if aid not in world["areas"] or monsters[mid].get("area") == aid}
+      seen |= {
+        mid
+        for mid, _ in info["monsters"]
+        if "sea" not in monsters[mid]  # 海域の物の怪は、海域のタブにだけ出す（#347）
+        and (aid not in world["areas"] or monsters[mid].get("area") == aid)
+      }
     if not set(members) & set(world["towns"]):  # 開放した町のない地方（#267）
       later = [mid for mid, m in monsters.items() if aid in world["areas"] and m.get("area") == aid and W.on_road(m)]
       later.sort(key=lambda m: (monsters[m]["level"], order.get(monsters[m]["terrain"], 99), m))
@@ -1230,10 +1235,14 @@ def build_guide(world: dict) -> str:
       "道の両端の町がある地方の物の怪のうち、Lv がもののふの Lv "
       + "〜".join(f"{d:+d}" for d in cfg["encounter_levels"])
       + " の物の怪から出る（地方をまたぐ道は、どちらの地方も半分ずつ）。Lv の合う物の怪のいない地形は出ず、その分ほかの地形が出る。"
-      "範囲に合う物の怪がどの地形にもいなければ、いちばん近い Lv の物の怪。"
-      "航路では、両端の地方ではなく、その航路の海域（"
-      + "・".join(x["name"] for x in world.get("seas", {}).values())
-      + "）の物の怪から出る",
+      "範囲に合う物の怪がどの地形にもいなければ、いちばん近い Lv の物の怪"
+      + (
+        "。航路では、両端の地方ではなく、その航路の海域（"
+        + "・".join(escape(x["name"]) for x in world["seas"].values())
+        + "）の物の怪から出る"
+        if world.get("seas")
+        else ""
+      ),
     ),
     (
       "大物",

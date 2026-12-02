@@ -267,6 +267,13 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: monster(r, "sea").update(area="tokai"), ["area と sea"])
     self.assertError(lambda r: monster(r, "area").update(terrain="sea"), ["海域（sea）に入れて"])
     self.assertError(lambda r: r["map"]["seas"][0].update(stone="塩"), ["原石は陸の地方だけ"])
+    self.assertError(lambda r: road(r, "sea").update(terrain=[["forest", 100]]), ["terrain は sea だけ"])
+    first = next(i for i, m in enumerate(RAW["monsters"]) if "sea" in m)
+    self.assertEqual(  # 形の誤りは、ほかの検査より先に知らせる（ほかの誤りが TypeError で隠れない）
+      errors_after(lambda r: monster(r, "sea").update(sea=["pacific"])),
+      [f"monsters.json の monsters[{first}]: sea は文字列にしてください"],
+    )
+    self.assertError(lambda r: road(r, "sea").update(sea=["pacific"]), ["sea は文字列"])
     self.assertError(lambda r: r["map"]["seas"][0].update(id="tokai"), ["地方の ID と違う"])
 
     def no_pacific(r):

@@ -322,7 +322,7 @@ def _check_shape(c: _Check):
       err(f"map.json の places[{i}]: legendary_forge は true または false にしてください")
   for i, r in enumerate(rows("map.json の roads", mp.get("roads"), False)):
     where = f"map.json の roads[{i}]"
-    for end in ("from", "to"):
+    for end in ("from", "to", "sea"):
       if not _hashable(r.get(end)):
         err(f"{where}: {end} は文字列にしてください")
     terrain = r.get("terrain")
@@ -333,8 +333,9 @@ def _check_shape(c: _Check):
   for i, m in enumerate(rows("monsters.json の monsters", raw.get("monsters"))):
     if not _hashable(m.get("terrain")):
       err(f"monsters.json の monsters[{i}]: terrain は文字列にしてください")
-    if not _hashable(m.get("area")):
-      err(f"monsters.json の monsters[{i}]: area は文字列にしてください")
+    for key in ("area", "sea"):
+      if not _hashable(m.get(key)):
+        err(f"monsters.json の monsters[{i}]: {key} は文字列にしてください")
   rows("items.json の items", raw.get("items"))
   rarities = raw.get("rarities")
   if isinstance(rarities, list) and not all(isinstance(r, str) for r in rarities):  # 文章に並べるので、文字列だけ
@@ -630,6 +631,8 @@ def _check_roads(c: _Check):
     elif not _weights_ok(terrain) or any(t not in TERRAINS for t, _ in terrain):
       err(f"{where}: terrain は [地形, 正の重み] の一覧にしてください（地形は {'/'.join(TERRAINS)}）")
     elif "sea" in r:
+      if any(t != "sea" for t, _ in terrain):  # 航路は海域の物の怪だけが出るので、地形も海だけ（#347）
+        err(f"{where}: 海域（sea）を書いた航路の terrain は sea だけにしてください")
       if r["sea"] not in sea_homes:
         err(f"{where}: 海域（{r['sea']}）に、道の物の怪がいません（monsters.json の sea）")
     elif not {(places.get(r.get(e), {}).get("area"), t) for e in ("from", "to") for t, _ in terrain} & homes:
