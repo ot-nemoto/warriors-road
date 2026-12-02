@@ -203,7 +203,10 @@ def open_towns(mp: dict) -> set:
 
 
 def road_open(r: dict, opened: set, places: dict) -> bool:
-  """道を使うか（両端の町が開放されている。霊場への道は、その町が開放されている）。"""
+  """道を使うか（両端の町が開放されている。霊場への道は、その町が開放されている）。
+  closed が true の道は、両端を開放していても使わない（航路を後で開くときなど。#336）。"""
+  if r.get("closed") is True:
+    return False
   return all(r.get(e) in opened or places.get(r.get(e), {}).get("type") == "dungeon" for e in ("from", "to"))
 
 
@@ -578,6 +581,8 @@ def _check_roads(c: _Check):
       err(f"{where}: 霊場への道（trail）は町と霊場を結んでください")
     if kind != "trail" and ends != ["town", "town"]:
       err(f"{where}: 陸路・航路は町どうしを結んでください")
+    if "closed" in r and not isinstance(r["closed"], bool):
+      err(f"{where}: closed（両端を開放していても閉じておく道）は true / false にしてください")
     if not isinstance(r.get("distance"), int) or r["distance"] < 1:
       err(f"{where}: distance（移動にかかる行動回数）は 1 以上の整数にしてください")
     terrain = r.get("terrain")

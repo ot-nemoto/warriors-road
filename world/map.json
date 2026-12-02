@@ -12,7 +12,11 @@
   "edo",
   "odawara",
   "kofu",
-  "nagano"
+  "nagano",
+  "sumpu",
+  "hamamatsu",
+  "kiyosu",
+  "ujiyamada"
  ],
  "starts": [
   "edo",
@@ -107,10 +111,10 @@
    "region": "相模",
    "emoji": "🏯",
    "text": "相模の城下町。町ごと堀と土塁で囲む総構えは、箱根の峠を越えてくる物の怪への備えでもある",
-   "legendary_forge": true,
    "shop": ["iron_sword","iron_axe","wooden_helm","iron_helm","wooden_shield","iron_shield","soaring_leaf_charm","silkvine_charm","lifeblood_charm"],
    "pos": [1107,714],
-   "quests_per_day": 4
+   "quests_per_day": 4,
+   "legendary_forge": true
   },
   {
    "id": "kofu",
@@ -154,6 +158,21 @@
    "pos": [1024,723],
    "quests_per_day": 4,
    "label": "left"
+  },
+  {
+   "id": "hamamatsu",
+   "type": "town",
+   "name": "浜松",
+   "en": "Hamamatsu",
+   "alias": "城下町",
+   "area": "tokai",
+   "region": "遠江",
+   "emoji": "🏯",
+   "text": "遠江の城下町。浜名湖と遠州灘にはさまれ、冬は乾いたからっ風が吹きつける。東の天竜川の渡しでは、川の物の怪に舟を引かれるという",
+   "shop": ["iron_sword","iron_axe","wooden_helm","iron_helm","wooden_shield","iron_shield","soaring_leaf_charm","silkvine_charm","lifeblood_charm"],
+   "pos": [954,734],
+   "quests_per_day": 4,
+   "legendary_forge": true
   },
   {
    "id": "kiyosu",
@@ -467,11 +486,19 @@
   },
   {
    "from": "kiyosu",
-   "to": "sumpu",
-   "distance": 4,
+   "to": "hamamatsu",
+   "distance": 3,
    "kind": "land",
-   "terrain": [["plain",64],["forest",33]],
-   "path": [[891,649],[897,671],[955,725],[971,729],[1019,729],[1025,723]]
+   "terrain": [["plain",57],["forest",41]],
+   "path": [[891,649],[897,671],[949,721],[949,729],[955,735]]
+  },
+  {
+   "from": "hamamatsu",
+   "to": "sumpu",
+   "distance": 2,
+   "kind": "land",
+   "terrain": [["plain",82],["forest",16]],
+   "path": [[955,735],[961,741],[967,741],[979,729],[1009,729],[1025,723]]
   },
   {
    "from": "sumpu",
@@ -751,7 +778,8 @@
    "distance": 6,
    "kind": "sea",
    "terrain": [["sea",100]],
-   "path": [[851,729],[853,727],[855,725],[869,725],[881,737],[955,739],[959,743],[973,747],[981,755],[987,755],[993,759],[1027,759],[1061,793],[1077,793],[1081,791],[1107,765],[1129,765],[1151,743],[1159,727],[1171,715],[1171,701],[1183,689],[1178,683]]
+   "path": [[851,729],[853,727],[855,725],[869,725],[881,737],[955,739],[959,743],[973,747],[981,755],[987,755],[993,759],[1027,759],[1061,793],[1077,793],[1081,791],[1107,765],[1129,765],[1151,743],[1159,727],[1171,715],[1171,701],[1183,689],[1178,683]],
+   "closed": true
   }
  ]
 }

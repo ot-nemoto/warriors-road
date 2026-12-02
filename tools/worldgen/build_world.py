@@ -61,6 +61,7 @@ TOWN_INFO = {
   "甲府": ("kofu", "🏯", "甲斐"),
   "長野": ("nagano", "⛩️", "信濃"),
   "駿府": ("sumpu", "🏯", "駿河"),
+  "浜松": ("hamamatsu", "🏯", "遠江"),
   "清洲": ("kiyosu", "🏯", "尾張"),
   "宇治山田": ("ujiyamada", "⛩️", "伊勢"),
   "春日山": ("kasugayama", "🏯", "越後"),
@@ -89,6 +90,7 @@ QUESTS_PER_DAY = {
   "甲府": 3,
   "長野": 3,
   "駿府": 4,
+  "浜松": 4,
   "清洲": 4,
   "宇治山田": 4,
   "春日山": 4,
@@ -115,7 +117,7 @@ AREA_STONES = {
   "saigoku": ("常盤玉", "命の力を蓄え、体を支える"),
   "kyushu": ("熾焔鋼", "熱く燃え、炎の力を宿す"),
 }
-LEGENDARY_FORGES = {"小田原"}
+LEGENDARY_FORGES = {"小田原", "浜松"}  # 地方の名工の鍛冶屋（★★★★ 武具を作る。東海は #336）
 # 霊場の名前 → (ID, 地域)
 DUNGEON_INFO = {
   "八甲田山": ("hakkoda", "陸奥"),
@@ -127,9 +129,11 @@ DUNGEON_INFO = {
   "阿蘇山": ("aso", "肥後"),
 }
 # 開放した町（もののふが行ける範囲）。ほかの町は地図に出すが、道（陸路・航路・霊場への道）は出さず、行けない。
-# 少しずつ開放していく（今は坂東だけ）
-OPEN = ["江戸", "小田原", "甲府", "長野"]
+# 少しずつ開放していく（今は坂東と東海。#336）
+OPEN = ["江戸", "小田原", "甲府", "長野", "駿府", "浜松", "清洲", "宇治山田"]
 STARTS = ["江戸", "小田原", "長野"]  # 始まりの町（甲府からは始めない）
+# 両端の町を開放していても、閉じておく道（(町, 町)。map.json の道に closed: true を書く）。航路はまだ開かない（#336）
+CLOSED = [("宇治山田", "江戸")]
 
 
 def pid(name):
@@ -233,6 +237,13 @@ def main():
         "path": [[round(x), round(y)] for x, y in r["path"]],
       }
     )
+  closed = {frozenset((pid(a), pid(b))) for a, b in CLOSED}
+  for r in roads:
+    if frozenset((r["from"], r["to"])) in closed:
+      r["closed"] = True
+  missing = closed - {frozenset((r["from"], r["to"])) for r in roads}
+  if missing:  # 書き間違いで、閉じたつもりの道が開かないように
+    raise SystemExit(f"CLOSED に、道のない組があります: {sorted(sorted(m) for m in missing)}")
 
   areas = [
     {"id": aid, "name": n, "en": en}

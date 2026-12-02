@@ -877,6 +877,20 @@ class PartyQuestTest(unittest.TestCase):
         ["cross_spear", "iron_face_guard", "road_guard_charm", "yamabushi_robe"],
       )
 
+  def test_each_tokai_town_has_its_own_elite(self):
+    """東海の 4 町にも大物の依頼を 1 件ずつ置く（坂東の大物を使い回す。#336）。★★★ 武具は東海の 4 種。"""
+    want = {"sumpu": "yeti", "hamamatsu": "sea_monk", "kiyosu": "rock_golem", "ujiyamada": "great_eagle"}
+    for town, mid in want.items():
+      (q,) = self.world["town_quests"][town]
+      self.assertEqual(q["monster"], mid, town)
+      self.assertIn((town, q["to"]), self.world["roads"])  # 隣の開放した町への道で戦う
+      e = G.make_town_quest(self.world, q, town, START)
+      self.assertEqual((e["rank"], e["cost"], e["party"]), (4, 3, 2), town)
+      self.assertEqual(
+        W.party_gear(self.world["items"], town),
+        ["funadama_charm", "haramaki_armor", "namikiri_kodachi", "tomi_helm"],
+      )
+
   def test_elite_quests_made_before_297_are_dropped(self):
     """★・行動力・報酬の決まりを変える前（#297）に貼られた・受けられた大物の依頼は捨てる。黙って消さず日誌に残す。"""
     q = next(q for q in self.world["town_quests"]["nagano"] if q["monster"] == "yeti")
@@ -2445,6 +2459,23 @@ class SkillTest(unittest.TestCase):
     self.assertEqual(len(G.carried(state)), 1)
     self.assertEqual(state["stones"], {"bando": 10})
     self.assertEqual(state["hero"]["gold"], 10_000 + reserve)
+
+  def test_tokai_legendary_forge_in_hamamatsu_uses_tokai_stones(self):
+    """東海の名工の鍛冶屋は浜松。潮風銀 10 個で、東海の ★★★★ 武具を作る（坂東の原石は使わない。#336）。"""
+    state = G.new_state(WORLD, "tokai-forge")
+    state["place"] = state["home_town"] = "hamamatsu"
+    state["stones"] = {"bando": 10, "tokai": 10}
+    state["hero"]["gold"] = 100_000
+    day_of(state).forge_legendary("hamamatsu")
+    self.assertEqual(state["stones"], {"bando": 10})
+    (forged,) = G.carried(state)
+    self.assertEqual(WORLD["items"][forged["id"]]["forge_town"], "hamamatsu")
+    state = G.new_state(WORLD, "tokai-forge-2")
+    state["place"] = state["home_town"] = "odawara"
+    state["stones"] = {"tokai": 10}
+    state["hero"]["gold"] = 100_000
+    day_of(state).forge_legendary("odawara")  # 小田原では潮風銀は使えない
+    self.assertEqual(state["stones"], {"tokai": 10})
 
   def test_town_visit_triggers_legendary_forge_automatically(self):
     state = G.new_state(WORLD, "automatic-forge")

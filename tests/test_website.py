@@ -264,10 +264,10 @@ class SiteTest(unittest.TestCase):
     header = html.split("<th>名前</th>")[1].split("</tr>")[0]  # 表の見出しの行
     self.assertNotIn("性能", header)
     self.assertNotIn("手に入れ方", header)
-    axe = html.split("<td>鉞")[1].split("</tr>")[0]  # 攻+2・速-2、開放した 4 町の店で売っている
+    axe = html.split("<td>鉞")[1].split("</tr>")[0]  # 攻+2・速-2、開放した 8 町の店で売っている
     self.assertIn('<td class="num zero">0</td><td class="num">+2</td><td class="num zero">0</td>', axe)
     self.assertIn('<td class="num minus">-2</td>', axe)  # マイナスは赤字
-    self.assertEqual(axe.count('class="pill"'), 4)  # 買える店
+    self.assertEqual(axe.count('class="pill"'), 8)  # 買える店
     self.assertNotIn("依頼の報酬", html)  # 入手方法の補足の文は出さない
     self.assertNotIn("宝箱", html)
     self.assertIn(
@@ -318,7 +318,7 @@ class SiteTest(unittest.TestCase):
   def test_towns_page(self):
     html = website.build_towns(WORLD)
     towns = [t for t, p in WORLD["places"].items() if p["type"] == "town"]
-    self.assertEqual(len(towns), 25)
+    self.assertEqual(len(towns), 26)
     for town in towns:  # 全部の町を出す
       p = WORLD["places"][town]
       self.assertIn(f'id="{town}"', html)
@@ -376,6 +376,9 @@ class SiteTest(unittest.TestCase):
     for area in WORLD["areas"].values():
       self.assertIn(f"<td>{area['name']}</td><td>{area['stone']}</td><td>{area['stone_effect']}</td>", html)
     self.assertIn("性質そのものに数値効果はなく", html)
+    self.assertIn("現在は坂東の小田原（玄岳鋼）・東海の浜松（潮風銀）で生成できる。", html)
+    for iid in ("shiokaze_tachi", "shiokaze_helmet", "shiokaze_armor", "shiokaze_charm"):
+      self.assertIn(f"<td>{WORLD['items'][iid]['name']}</td><td>25%</td>", html)
 
   def test_first_page_is_the_map(self):
     """ホームはなくして、最初のページ（index.html）は絵図（#261）。"""
@@ -410,16 +413,21 @@ class SiteTest(unittest.TestCase):
     self.assertIn('data-tab="bando" aria-selected="true" tabindex="0">坂東</button>', html)  # 地方のタブ
     south = html[html.index('id="panel-bando"') :]
     south = south[: south.index("</section>")]
-    shown = {m for (a, b), i in WORLD["road_info"].items() for m, _ in i["monsters"]}
-    for mid in shown:  # 開放した道に出る物の怪
-      self.assertIn(f"<td>{WORLD['monsters'][mid]['name']}</td>", south)
-    self.assertNotIn("<td>蛸入道</td>", south)  # ほかの地方の物の怪は、坂東のタブに出さない
     tokai = html[html.index('id="panel-tokai"') :]
     tokai = tokai[: tokai.index("</section>")]
-    self.assertIn("まだ開放されていません", tokai)  # 開放していない地方も、その地方の物の怪の表を出す（#267）
-    self.assertIn("<td>蛸入道</td>", tokai)
-    self.assertEqual(tokai.count("<tr data-f="), 30)  # 道の物の怪 30 体（大物・主はまだいない）
-    self.assertNotIn("<h3>街道</h3>", tokai)  # 通れる道がないので、街道の円グラフは出さない
+    shown = {m for (a, b), i in WORLD["road_info"].items() for m, _ in i["monsters"]}
+    for mid in shown:  # 開放した道に出る物の怪は、その地方のタブに出る
+      panel = {"bando": south, "tokai": tokai}[WORLD["monsters"][mid]["area"]]
+      self.assertIn(f"<td>{WORLD['monsters'][mid]['name']}</td>", panel)
+    self.assertNotIn("<td>蛸入道</td>", south)  # ほかの地方の物の怪は、坂東のタブに出さない
+    self.assertNotIn("<td>蛸入道</td>", tokai)  # 開放した地方は、開放した道に出る物の怪だけ（航路は閉じている）
+    self.assertIn("<h3>街道</h3>", tokai)  # 東海も開放した（#336）
+    hokuriku = html[html.index('id="panel-hokuriku"') :]
+    hokuriku = hokuriku[: hokuriku.index("</section>")]
+    self.assertIn("まだ開放されていません", hokuriku)  # 開放していない地方も、その地方の物の怪の表を出す（#267）
+    self.assertIn("<td>川獺</td>", hokuriku)
+    self.assertEqual(hokuriku.count("<tr data-f="), 30)  # 道の物の怪 30 体（大物・主はまだいない）
+    self.assertNotIn("<h3>街道</h3>", hokuriku)  # 通れる道がないので、街道の円グラフは出さない
     self.assertNotIn("江戸〜小田原（", south[south.index("<table") :])  # 物の怪の表には出る道と割合を出さない
     self.assertIn(
       '<tr data-f="plain"><td>送り犬</td><td class="num">1</td>'
