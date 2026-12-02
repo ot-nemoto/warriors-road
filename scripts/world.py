@@ -267,6 +267,7 @@ class _Check:
     self.rarities = rarities if isinstance(rarities, list) else []
     self.opened: set = set()  # _check_open_and_starts が決める（開放した町）
     self.elements: dict = {}  # _check_elements が決める（属性）
+    self.sea_ids: set | None = None  # _check_seas が決める（海域の ID。map.json に seas がなければ None）
 
   def err(self, msg: str) -> None:
     self.errors.append(msg)
@@ -473,6 +474,38 @@ def _check_areas(c: _Check) -> set | None:
   return area_ids if has_areas else None
 
 
+def _check_seas(c: _Check, area_ids: set | None) -> None:
+  """map.json の seas（海域。#347）。航路と海の物の怪の区分で、町・原石は持たない。ID の集合を c.sea_ids に置く。"""
+  err, mp, places = c.err, c.mp, c.places
+  if "seas" not in mp:
+    return
+  seas = mp["seas"]
+  sea_ids: set = set()
+  if not isinstance(seas, list) or not seas:
+    err("map.json: seas（海域）は {id, name, en} の一覧（1 つ以上）にしてください")
+    seas = []
+  for i, s in enumerate(seas):
+    if (
+      not isinstance(s, dict)
+      or not isinstance(s.get("id"), str)
+      or not s["id"]
+      or not isinstance(s.get("name"), str)
+      or not s["name"]
+      or s["id"] in sea_ids
+    ):
+      err(f"map.json の seas[{i}]: id（重複しない文字列）と name（文字列）を書いてください")
+      continue
+    if s["id"].startswith("_") or s["id"] in places or s["id"] in (area_ids or set()):
+      err(f"map.json の seas[{i}]: id は _ で始めず、町・霊場・地方の ID と違うものにしてください")
+    if "en" in s and (not isinstance(s["en"], str) or not s["en"]):
+      err(f"map.json の seas[{i}]: en（英語名）は空でない文字列にしてください")
+    for key in ("stone", "stone_effect"):
+      if key in s:
+        err(f"map.json の seas[{i}]: 海域には {key} を書かないでください（原石は陸の地方だけ）")
+    sea_ids.add(s["id"])
+  c.sea_ids = sea_ids
+
+
 def _check_open_and_starts(c: _Check) -> str | None:
   """map.json の open（開放した町）と starts（最初の町の候補）。開放した町を c.opened に決め、最初の町を返す。"""
   err, mp, places = c.err, c.mp, c.places
@@ -564,7 +597,9 @@ def _check_layout(c: _Check):
 def _check_roads(c: _Check):
   """map.json の roads（種類・両端・距離・地形の割合・線）。"""
   err, places, monsters = c.err, c.places, c.monsters
-  homes = {(m.get("area"), m.get("terrain")) for m in monsters.values() if on_road(m)}  # 主・大物は道に出ない
+  # 主・大物は道に出ない。海域の物の怪は航路だけ（#347）
+  homes = {(m.get("area"), m.get("terrain")) for m in monsters.values() if on_road(m) and "sea" not in m}
+  sea_homes = {m.get("sea") for m in monsters.values() if on_road(m) and "sea" in m}
   for i, r in enumerate(c.roads):
     where = f"map.json の roads[{i}]"
     kind = r.get("kind", "land")
@@ -585,11 +620,18 @@ def _check_roads(c: _Check):
       err(f"{where}: closed（両端を開放していても閉じておく道）は true / false にしてください")
     if not isinstance(r.get("distance"), int) or r["distance"] < 1:
       err(f"{where}: distance（移動にかかる行動回数）は 1 以上の整数にしてください")
+    if kind == "sea" and c.sea_ids is not None and r.get("sea") not in c.sea_ids:
+      err(f"{where}: 航路には sea（海域。map.json の seas の ID）を書いてください")
+    elif kind != "sea" and "sea" in r:
+      err(f"{where}: sea（海域）は航路にだけ書いてください")
     terrain = r.get("terrain")
     if kind == "trail":
       pass
     elif not _weights_ok(terrain) or any(t not in TERRAINS for t, _ in terrain):
       err(f"{where}: terrain は [地形, 正の重み] の一覧にしてください（地形は {'/'.join(TERRAINS)}）")
+    elif "sea" in r:
+      if r["sea"] not in sea_homes:
+        err(f"{where}: 海域（{r['sea']}）に、道の物の怪がいません（monsters.json の sea）")
     elif not {(places.get(r.get(e), {}).get("area"), t) for e in ("from", "to") for t, _ in terrain} & homes:
       err(f"{where}: 両端の町の地方に、terrain のどの地形にも住む道の物の怪がいません（主・大物以外。monsters.json）")
     path = r.get("path")
@@ -937,7 +979,18 @@ def _check_monsters(c: _Check, area_ids: set | None):
       err(f"monsters.json の {mid}: name がありません")
     if m.get("terrain") not in TERRAINS:
       err(f"monsters.json の {mid}: terrain は {'/'.join(TERRAINS)} のどれかにしてください")
-    if area_ids is not None and on_road(m) and m.get("area") not in area_ids:
+    if "sea" in m:  # 海域の物の怪（#347。航路だけに出る）
+      if not on_road(m):
+        err(f"monsters.json の {mid}: 主・大物には sea を書かないでください（道に出ないため）")
+      elif c.sea_ids is not None and m["sea"] not in c.sea_ids:
+        err(f"monsters.json の {mid}: sea（航路で出会う海域）は map.json の seas の ID にしてください")
+      if "area" in m:
+        err(f"monsters.json の {mid}: area と sea の両方は書けません（海の物の怪は sea だけ）")
+      if m.get("terrain") != "sea":
+        err(f"monsters.json の {mid}: 海域の物の怪の terrain は sea にしてください")
+    elif c.sea_ids is not None and on_road(m) and m.get("terrain") == "sea":
+      err(f"monsters.json の {mid}: 海に住む物の怪は、地方（area）ではなく海域（sea）に入れてください（#347）")
+    elif area_ids is not None and on_road(m) and m.get("area") not in area_ids:
       err(f"monsters.json の {mid}: area（道で出会う地方）は map.json の areas の ID にしてください")
     elif (
       on_road(m) and m.get("terrain") in TERRAINS and m.get("terrain") not in area_terrains.get(m.get("area"), set())
@@ -1297,6 +1350,7 @@ def validate(raw: dict) -> list[str]:
   _run(c, _check_ids)
   _run(c, _check_season)
   area_ids = _run(c, _check_areas)
+  _run(c, _check_seas, area_ids)
   start = _run(c, _check_open_and_starts)
   _run(c, _check_places, area_ids)
   _run(c, _check_layout)
@@ -1342,14 +1396,18 @@ def background_uri(bg: dict | None) -> str | None:
 
 
 def road_monsters(road: dict, places: dict, monsters: list[dict]) -> list[tuple[str, float]]:
-  """道に出る物の怪と重み。両端の町の地方（#265）の物の怪のうち、道の地形に住む物の怪（#267）。
+  """道に出る物の怪と重み。陸路は、両端の町の地方（#265）の物の怪のうち、道の地形に住む物の怪（#267）。
   地方をまたぐ道は、どちらの地方も半分ずつ（道の地形に住む物の怪のいない地方は入れない）。地方の中は、道の地形の割合を
-  （その地方の物の怪が住む地形だけで分け直して）、その地形の物の怪の数で分ける。terrain の形が崩れていれば空。"""
+  （その地方の物の怪が住む地形だけで分け直して）、その地形の物の怪の数で分ける。
+  航路（sea を書いた道）は、その海域の物の怪だけを同じ重みで（両端の町の地方からは選ばない。#347）。terrain の形が崩れていれば空。"""
   if not _weights_ok(road.get("terrain")):
     return []
-  homes: dict = {}  # (地方, 地形) → 物の怪（主・大物は道には出ない）
+  if road.get("sea") is not None:
+    ids = [m["id"] for m in monsters if on_road(m) and m.get("sea") == road["sea"]]
+    return [(mid, 1 / len(ids)) for mid in ids]
+  homes: dict = {}  # (地方, 地形) → 物の怪（主・大物・海域の物の怪は陸路には出ない）
   for m in monsters:
-    if on_road(m):
+    if on_road(m) and "sea" not in m:
       homes.setdefault((m.get("area"), m.get("terrain")), []).append(m["id"])
   areas = [
     a
@@ -1485,6 +1543,7 @@ def build(raw: dict) -> dict:
       path = r.get("path")
       info[(a, b)] = {
         "kind": kind,
+        "sea": r.get("sea"),  # 航路の海域（#347。陸路は None）
         "terrain": [t for t, _ in r["terrain"]],
         "monsters": pool,
         "path": path if a == r["from"] or not path else path[::-1],
@@ -1513,6 +1572,7 @@ def build(raw: dict) -> dict:
     "layout": mp.get("layout"),
     "background": background_uri(raw.get("background")),
     "areas": {a["id"]: a for a in mp.get("areas") or []},
+    "seas": {s["id"]: s for s in mp.get("seas") or []},
     "places": places,
     "towns": towns,
     "dungeons": [pid for pid, p in places.items() if p["type"] == "dungeon"],

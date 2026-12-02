@@ -726,16 +726,17 @@ class RoadTest(unittest.TestCase):
     state["quest"] = None
     self.assertEqual(day.danger_shift(), 0)
 
-  def test_sea_route_has_monsters_of_both_areas(self):
-    world = everything_open()  # 今は航路を開放していない
-    (a, b), _ = next((k, i) for k, i in world["road_info"].items() if i["kind"] == "sea")
+  def test_sea_route_has_monsters_of_its_sea(self):
+    world = everything_open()
+    (a, b), info = next((k, i) for k, i in world["road_info"].items() if i["kind"] == "sea")
     state = G.new_state(world)
     state.update(season=1, place=a)
     day = G.Day(world, state, START, random.Random("sea"))
     for _ in range(30):
       day.road_event(a, b)
-    areas = {world["places"][a]["area"], world["places"][b]["area"]}  # 航路も、両端の町の地方の物の怪（#265）
-    names = {m["name"] for m in world["monsters"].values() if m.get("area") in areas}
+    names = {
+      m["name"] for m in world["monsters"].values() if m.get("sea") == info["sea"]
+    }  # 航路は、その海域の物の怪（#347）
     fought = [e for e in day.events if "を倒した" in e]
     self.assertTrue(fought)
     self.assertTrue(all(any(n in e for n in names) for e in fought), fought)
