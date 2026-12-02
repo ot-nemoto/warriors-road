@@ -257,6 +257,7 @@ def build_map(world: dict, today: date) -> str:
       '<button id="tname" class="wide" aria-pressed="true" title="町と霊場の名前を出す・消す">名前</button></div></div>'
       '<p class="note">ホイールやボタンで拡大、ドラッグで移動できます。町や霊場の印にマウスを乗せると説明が出ます。'
       f"道の上の数字は移動にかかる行動回数です（もののふは 1 日に {world['season']['actions_per_day']} 回行動します）。"
+      "霊場への山道（点線）の行動回数は、霊場の名前の下に「甲府から 2」のように出します。"
       "「行動回数」「名前」のボタンで、道の上の数字と、町・霊場の名前を出したり消したりできます。</p>"
     )
   else:
