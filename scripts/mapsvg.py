@@ -79,7 +79,7 @@ def grid_lines(ox: float, oy: float, width: int, height: int) -> list[str]:
 
 def place_label(p: dict, x: float, y: float) -> list[str]:
   """場所の名前（町は呼び名を小さく添える）。p["label"] で置く向き（up/down/left/right）を変えられる。
-  ふだんは、町は上、霊場は下。"""
+  ふだんは、町は上、霊場は下。サイトの絵図で名前だけを消せるように、g.place-name にまとめる（#338）。"""
   town = p["type"] == "town"
   side = p.get("label") or ("up" if town else "down")
   alias = p.get("alias") if town else None
@@ -93,14 +93,16 @@ def place_label(p: dict, x: float, y: float) -> list[str]:
   else:
     nx, ny, anchor = x + 18, y + (0 if alias else 5), "start"
   out = [
+    '<g class="place-name">',
     f'<text x="{nx:.0f}" y="{ny:.0f}" text-anchor="{anchor}" font-size="{name_size}" font-weight="bold" '
-    f'fill="{color}" style="{HALO}">{escape(p["name"])}</text>'
+    f'fill="{color}" style="{HALO}">{escape(p["name"])}</text>',
   ]
   if alias:
     out.append(
       f'<text x="{nx:.0f}" y="{ny + 13:.0f}" text-anchor="{anchor}" font-size="10.5" fill="#4a4a4a" '
       f'style="{HALO}">{escape(alias)}</text>'
     )
+  out.append("</g>")
   return out
 
 
