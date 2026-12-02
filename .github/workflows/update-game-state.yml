@@ -16,9 +16,6 @@ on:
         type: string
         default: advance
     secrets:
-      # 使わない（番付の Gist は #331 でやめた）。リリース前の master-adventure.yml が渡すので、受け口だけ残す
-      GIST_PAT:
-        required: false
       CLOUDFLARE_API_TOKEN:
         required: false
       CLOUDFLARE_ACCOUNT_ID:
