@@ -62,16 +62,16 @@
    {"id": "nagano_3", "rank": 4, "type": "hunt", "name": "吹雪の雪女", "to": "kofu", "monster": "yeti", "count": 1, "text": "吹雪の晩、山から雪女が下りてくる。凍えた旅人が、峠でいくつも見つかっている。食い止めてほしい"}
   ],
   "sumpu": [
-   {"id": "sumpu_elite", "rank": 4, "type": "hunt", "name": "富士の高嶺の雪女", "to": "kofu", "monster": "yeti", "count": 1, "text": "富士の高嶺から吹き下ろす雪に乗って、雪女が里へ下りてくる。甲斐への道で、凍えた旅人が見つかっている。食い止めてほしい"}
+   {"id": "sumpu_elite", "rank": 4, "type": "hunt", "name": "安倍の山の鵺", "to": "kofu", "monster": "nue", "count": 1, "text": "夜ごと、安倍の山から「ひょう、ひょう」と気味の悪い声が響く。猿の顔に虎の手足、尾は蛇という鵺だ。甲斐への道で、毒に倒れた旅人が見つかっている。射止めてほしい"}
   ],
   "hamamatsu": [
-   {"id": "hamamatsu_elite", "rank": 4, "type": "hunt", "name": "遠州灘の海坊主", "to": "sumpu", "monster": "sea_monk", "count": 1, "text": "遠州灘の荒波から、黒い大入道が浜へ上がってくる。浜沿いの道を行く旅人が、波にさらわれている。討ってほしい"}
+   {"id": "hamamatsu_elite", "rank": 4, "type": "hunt", "name": "天竜川の大蛇", "to": "sumpu", "monster": "tenryu_serpent", "count": 1, "text": "天竜川の淵に、火を吐く大蛇が棲みついた。渡し舟が焼かれ、駿河への道が止まっている。討ってほしい"}
   ],
   "kiyosu": [
-   {"id": "kiyosu_elite", "rank": 4, "type": "hunt", "name": "濃尾の野のだいだらぼっち", "to": "hamamatsu", "monster": "rock_golem", "count": 1, "text": "濃尾の野を、山のような大男がのし歩く。足跡は池になり、田畑が水びたしだ。三河への道の村が困っている。討ってほしい"}
+   {"id": "kiyosu_elite", "rank": 4, "type": "hunt", "name": "三河の山の大百足", "to": "hamamatsu", "monster": "giant_centipede", "count": 1, "text": "三河の山あいから、山を七巻きするという大百足が這い出してきた。無数の足で村を襲い、遠江への道を行く者が逃げ帰ってくる。討ってほしい"}
   ],
   "ujiyamada": [
-   {"id": "ujiyamada_elite", "rank": 4, "type": "hunt", "name": "朝熊山の大天狗", "to": "kiyosu", "monster": "great_eagle", "count": 1, "text": "朝熊山の大天狗が、伊勢参りの人の荷を奪っていく。尾張へ向かう道で、参拝の人が足止めされている。追い払ってほしい"}
+   {"id": "ujiyamada_elite", "rank": 4, "type": "hunt", "name": "伊勢の浜の牛鬼", "to": "kiyosu", "monster": "ushi_oni", "count": 1, "text": "伊勢の浜に、牛の頭に鬼の体をした牛鬼が上がってくる。浜の村の銭や米が奪われ、尾張へ向かう伊勢参りの人も襲われている。退治してほしい"}
   ]
  }
 }

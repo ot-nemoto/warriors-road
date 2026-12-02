@@ -313,7 +313,7 @@ def boss_town(world: dict, monster: dict) -> str | None:
 def elite_ok(world: dict, quest: dict) -> bool:
   """大物・主の討伐が、今の決まりで作られた依頼か（受けられるレベルが物の怪のレベルで、倒す数が町の依頼と同じで、
   人数・★・必要な行動力・達成報酬が今の決まり）。決まりを変える前に貼られた・受けられた依頼は捨てる
-  （#297 で ★・行動力・報酬を変えた雪女の依頼など）。大物・主でなければ True。"""
+  （#297 で ★・行動力・報酬を変えた雪女の依頼、#344 で物の怪を替えた東海の大物の依頼など）。大物・主でなければ True。"""
   target = world["monsters"].get(quest.get("monster"), {})
   if not target.get("elite") and not target.get("boss"):
     return True
@@ -325,7 +325,11 @@ def elite_ok(world: dict, quest: dict) -> bool:
       (q for q in world["town_quests"].get(quest.get("town"), []) if q["id"] == quest.get("template")), None
     )
     count, rank = (template["count"], template["rank"]) if template else (None, None)
-    ok = template is not None and (quest.get("report"), quest.get("place")) in world["roads"]
+    ok = (
+      template is not None
+      and template["monster"] == quest.get("monster")  # 町の依頼の物の怪が替わった（#344）
+      and (quest.get("report"), quest.get("place")) in world["roads"]
+    )
   if not ok:
     return False
   cost = sum(n for _, n in hunt_steps(world, quest["report"], quest["place"]))
