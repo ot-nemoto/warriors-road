@@ -203,7 +203,10 @@ class QuestTest(unittest.TestCase):
 
   def test_elites_are_not_on_roads_and_need_their_level(self):
     elites = [mid for mid, m in WORLD["monsters"].items() if m.get("elite")]
-    self.assertEqual(set(elites), {"sea_monk", "yeti", "rock_golem", "great_eagle"})
+    self.assertEqual(
+      set(elites),
+      {"sea_monk", "yeti", "rock_golem", "great_eagle", "nue", "tenryu_serpent", "giant_centipede", "ushi_oni"},
+    )
     on_roads = {m for i in WORLD["road_info"].values() for m, _ in i["monsters"]}
     self.assertFalse(on_roads & set(elites))  # 道では出会わない
     for town, quests in WORLD["town_quests"].items():  # どの大物の依頼も、物の怪のレベルから受けられる
@@ -878,8 +881,8 @@ class PartyQuestTest(unittest.TestCase):
       )
 
   def test_each_tokai_town_has_its_own_elite(self):
-    """東海の 4 町にも大物の依頼を 1 件ずつ置く（坂東の大物を使い回す。#336）。★★★ 武具は東海の 4 種。"""
-    want = {"sumpu": "yeti", "hamamatsu": "sea_monk", "kiyosu": "rock_golem", "ujiyamada": "great_eagle"}
+    """東海の 4 町にも大物の依頼を 1 件ずつ置く（#336）。大物は東海だけのもの（#344）。★★★ 武具は東海の 4 種。"""
+    want = {"sumpu": "nue", "hamamatsu": "tenryu_serpent", "kiyosu": "giant_centipede", "ujiyamada": "ushi_oni"}
     for town, mid in want.items():
       (q,) = self.world["town_quests"][town]
       self.assertEqual(q["monster"], mid, town)
@@ -917,6 +920,25 @@ class PartyQuestTest(unittest.TestCase):
       loaded = G.load_state(self.world, path, "a")
     self.assertIsNone(loaded["quest"])
     self.assertEqual(loaded["inbox"], ["受けていた「吹雪の雪女」は、決まりが変わったので取り下げられた"])
+
+  def test_tokai_elite_quests_made_before_344_are_dropped(self):
+    """東海の大物を替える前（#344）に貼られた・受けられた依頼（坂東の大物を狙う）は捨て、日誌に残す。"""
+    (q,) = self.world["town_quests"]["sumpu"]
+    e = G.make_town_quest(self.world, q, "sumpu", START)
+    self.assertTrue(G.quest_ok(self.world, e))
+    old = e | {
+      "monster": "yeti",
+      "name": "富士の高嶺の雪女",
+    }  # 雪女も鵺も Lv13 なので、レベルの決まりでは見分けられない
+    self.assertFalse(G.quest_ok(self.world, old, steps=False))  # 高札に貼られていたもの
+    state = self.hero("a")
+    state["quest"] = old
+    with tempfile.TemporaryDirectory() as tmp:
+      path = Path(tmp) / "a.json"
+      G.save_state(state, path)
+      loaded = G.load_state(self.world, path, "a")
+    self.assertIsNone(loaded["quest"])
+    self.assertEqual(loaded["inbox"], ["受けていた「富士の高嶺の雪女」は、決まりが変わったので取り下げられた"])
 
   def test_boss_quest_reward_is_fixed(self):
     boss = G.make_boss_quest(self.world, "den_lord", START)
