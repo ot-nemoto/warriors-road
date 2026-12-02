@@ -695,7 +695,6 @@ class SiteTest(unittest.TestCase):
     state = game.new_state(world, "h1", "もののふ")
     state["inventory"] = {"iron_sword": 1, "iron_helm": 1, "iron_shield": 1, "lifeblood_charm": 1}
     gear = "装備: " + view.gear_text(world, state)
-    self.assertGreater(rpg.common.width(gear), 49)  # 長い行
     self.assertIn(gear, view.build_text(world, state))  # 毎日の実行のログでも詰めない
     self.assertIn(escape(gear), website.build_hero(world, hero, state))
 

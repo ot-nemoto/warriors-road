@@ -4,7 +4,7 @@
 
 1. もののふは名簿（`world/roster.json`）に書く（README の「もののふを投入する（名簿）」）。develop にマージすると開発のゲームに、リリースで master に入れると本番のゲームに、次の毎日の実行で加わる
 2. 本番の冒険は、毎日の実行（JST 7:17）で進む。すぐ進めたいときは *Advance hero adventure (text RPG)* を **Run workflow** で手動実行する
-3. 番付・もののふ・絵図はサイトで見る（番付の Gist は #331 でやめた）
+3. 番付・もののふ・絵図はサイトで見る（番付の Gist は #331 でやめた。#331 のリリースの後、プロフィールの **Customize your pins** で番付の Gist の Pin を外して Gist を消し、Secret `GIST_PAT` とその Classic PAT も消す）
 4. 名前・二つ名・特性・性格を変えるときも、名簿を直す（引退はない。状態があるもののふの行は消さない）
 
 手元で試す場合は `python scripts/rpg.py --dry-run --actions 4`（名簿のもののふで、記録せずに 1 日分を試す）。

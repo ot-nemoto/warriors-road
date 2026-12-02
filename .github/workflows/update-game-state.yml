@@ -147,6 +147,7 @@ jobs:
         run: python -m unittest discover -s tests
 
       - name: Advance game
+        if: inputs.branch == 'master' || inputs.branch == 'develop'
         run: python scripts/rpg.py
 
       # 一部のもののふが失敗しても、進められた分の日次セーブは渡す。
