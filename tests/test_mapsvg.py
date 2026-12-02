@@ -75,9 +75,14 @@ class RenderTest(unittest.TestCase):
       if (g.get("id") or "").startswith("place-")
       for c in g.findall(f"{NS}circle")
     ]
+    marks += [  # 霊場の印（ひし形）は場所の座標で見る
+      (p["pos"][0] + mapsvg.PAD_X, p["pos"][1] + mapsvg.PAD_TOP)
+      for p in WORLD["places"].values()
+      if p["type"] == "dungeon" and "pos" in p
+    ]
     r = mapsvg.BADGE_R
-    for x, y in spots:  # 印（13）＋札
-      self.assertTrue(all(((x - mx) ** 2 + (y - my) ** 2) ** 0.5 >= 13 + r for mx, my in marks), (x, y))
+    for x, y in spots:  # 印（13）＋札。甲府〜富士山の山道（約 39px）は短いので、ふちが 1px 触れるまでは許す（#342）
+      self.assertTrue(all(((x - mx) ** 2 + (y - my) ** 2) ** 0.5 >= 13 + r - 1 for mx, my in marks), (x, y))
     for i, (x, y) in enumerate(spots):
       for px, py in spots[:i]:
         self.assertGreaterEqual(((x - px) ** 2 + (y - py) ** 2) ** 0.5, 2 * r)

@@ -240,10 +240,11 @@ def render(world: dict, entries: list[tuple[dict, dict]], grid: bool = False) ->
       x, y = at(*p["pos"])
       marks.append((x, y, 13))
       boxes += [text_box(ln) for ln in label_lines(p, x, y)]
+  costs = []
   for r in lines:
     spot = badge_spot(r["pts"], at, marks, boxes, placed)
     placed.append(spot)
-    out.append(badge(*spot, r["distance"], r["kind"]))
+    costs.append(badge(*spot, r["distance"], r["kind"]))
 
   # 場所
   for pid, p in places.items():
@@ -271,6 +272,8 @@ def render(world: dict, entries: list[tuple[dict, dict]], grid: bool = False) ->
         f'style="{HALO}">{escape(pid)} ({px:g}, {py:g})</text>'
       )
     out.append("</g>")
+  # 札は場所の印より後に描く（甲府〜富士山のような短い山道では、札のふちが印にわずかに触れるので、数字を隠さないように。#342）
+  out += costs
 
   # もののふのいる場所（同じ位置ごとに赤い丸を 1 つ。名前は出さず、マウスを乗せると名前と Lv が出る。
   # もののふの名前と居場所の一覧は、サイトのもののふのページ（heroes.html）で見る）
