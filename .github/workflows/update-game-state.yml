@@ -16,6 +16,7 @@ on:
         type: string
         default: advance
     secrets:
+      # 使わない（番付の Gist は #331 でやめた）。リリース前の master-adventure.yml が渡すので、受け口だけ残す
       GIST_PAT:
         required: false
       CLOUDFLARE_API_TOKEN:
@@ -145,16 +146,9 @@ jobs:
         name: Test
         run: python -m unittest discover -s tests
 
-      - name: Advance production game
-        if: inputs.branch == 'master'
-        env:
-          GIST_PAT: ${{ secrets.GIST_PAT }}
-          RPG_SITE_URL: ${{ vars.PRODUCTION_SITE_URL || 'https://ot-nemoto.github.io/warriors-road/' }}
+      - name: Advance game
+        if: inputs.branch == 'master' || inputs.branch == 'develop'
         run: python scripts/rpg.py
-
-      - name: Advance development game
-        if: inputs.branch == 'develop'
-        run: python scripts/rpg.py --no-gist
 
       # 一部のもののふが失敗しても、進められた分の日次セーブは渡す。
       - id: upload

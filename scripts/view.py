@@ -1,5 +1,5 @@
 """もののふの見た目（カードやページに出す文章・番付の並べ方）。状態を読むだけで、ファイルも API も触らない。
-rpg.py（番付の Gist・毎日の実行）と website.py（サイト）の両方から使う。"""
+rpg.py（毎日の実行）と website.py（サイト）の両方から使う。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import common
 import game
 import world as W
 
-# カードに優先して出す出来事（前ほど優先）
+# 優先して出す出来事（前ほど優先）
 HIGHLIGHTS = (
   "★★「",  # レアの武具（★★「…」以上。ふつうの装備は ★「…」、依頼のレアリティは「★ 名前」で区別する）
   "シーズン",
@@ -25,25 +25,16 @@ HIGHLIGHTS = (
 )
 TEASERS = ("新しい依頼を探している…", "次の町を目指している…", "腕が鳴る…")
 RANKING_TOP = 10  # 番付の順位表に出す人数（同じ順位でも 10 人で切る。並びは登録の早い順）
-RANKINGS = (  # (見出し, カードでの見出し（None ならカードに出さない）, 並べる値, 表示する値, 単位)
-  ("レベル", "Lv  ", lambda s: s["hero"]["level"], lambda s: s["hero"]["level"], ""),
-  ("討伐数", "討伐", lambda s: s["season_stats"]["kills"], lambda s: s["season_stats"]["kills"], "体"),
-  ("依頼達成", "依頼", lambda s: s["season_stats"]["quests_done"], lambda s: s["season_stats"]["quests_done"], "件"),
-  ("珍しい武具", None, lambda s: len(s["season_stats"]["rares"]), lambda s: len(s["season_stats"]["rares"]), "個"),
+RANKINGS = (  # (見出し, 並べる値, 表示する値, 単位)
+  ("レベル", lambda s: s["hero"]["level"], lambda s: s["hero"]["level"], ""),
+  ("討伐数", lambda s: s["season_stats"]["kills"], lambda s: s["season_stats"]["kills"], "体"),
+  ("依頼達成", lambda s: s["season_stats"]["quests_done"], lambda s: s["season_stats"]["quests_done"], "件"),
+  ("珍しい武具", lambda s: len(s["season_stats"]["rares"]), lambda s: len(s["season_stats"]["rares"]), "個"),
 )
 
 
-def fit(text: str, limit: int = common.LINE_MAX) -> str:
-  """表示幅が limit を超えたら末尾を「…」にして詰める。"""
-  if common.width(text) <= limit:
-    return text
-  while common.width(text) > limit - 1:
-    text = text[:-1]
-  return text + "…"
-
-
 def highlights(events: list[str], n: int = 2) -> list[str]:
-  """カードに出す出来事を n 個選ぶ（レア・依頼達成・力尽きたなどを優先し、起きた順に並べる）。"""
+  """目立つ出来事を n 個選ぶ（レア・依頼達成・力尽きたなどを優先し、起きた順に並べる）。"""
   ups = [i for i, e in enumerate(events) if "レベルが上がった" in e]
   events = [e for i, e in enumerate(events) if i not in ups[:-1]]  # レベルアップは最後の 1 つだけ
 
@@ -208,10 +199,6 @@ def build_text(world: dict, state: dict) -> str:
   return "\n".join(lines + detail) + "\n"
 
 
-def shorten(text: str, limit: int) -> str:
-  return text if common.width(text) <= limit else fit(text, limit)
-
-
 def season_view(world: dict, state: dict, season: int) -> dict:
   """番付用に、今のシーズンの状態を返す（まだ今のシーズンを進めていないもののふは最初の状態として扱う）。"""
   if state["season"] == season:
@@ -230,15 +217,13 @@ def ranked(entries: list[tuple[dict, dict]], key) -> list[tuple[int, dict, dict]
   return out
 
 
-def news(entries: list[tuple[dict, dict]], today: date, name_width: int | None = None) -> list[str]:
-  """今日の出来事（もののふごとに目立つものを 1 つ）。目立つ順。name_width を渡すと、名前をその表示幅に詰める
-  （番付のカードで、名前が長くても出来事が読めるように）。"""
+def news(entries: list[tuple[dict, dict]], today: date) -> list[str]:
+  """今日の出来事（もののふごとに目立つものを 1 つ）。目立つ順。"""
   picks = []
   for hero, state in entries:
     last = state["last"]
     if last and last["date"] == today.isoformat() and last["events"]:
       (event,) = highlights(last["events"], 1)
       rank = next((r for r, key in enumerate(HIGHLIGHTS) if key in event), len(HIGHLIGHTS))
-      name = shorten(hero["name"], name_width) if name_width else hero["name"]
-      picks.append((rank, f"{name}: {event}"))
+      picks.append((rank, f"{hero['name']}: {event}"))
   return [text for _, text in sorted(picks, key=lambda p: p[0])]

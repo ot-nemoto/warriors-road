@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""シーズン制のテキスト RPG。もののふ（最大 store.MAX_HEROES 人）を 1 日分ずつ進め、番付の Gist を更新する。
+"""シーズン制のテキスト RPG。もののふ（最大 store.MAX_HEROES 人）を 1 日分ずつ進める。
 
 もののふは名簿（world/roster.json）に書いて投入する（登録・引退の操作はない。名簿に足したもののふは、次の毎日の実行で加わる。#328）。世界（MAP・敵・武具・依頼）は world/ の下のデータで、
 1 日分の進め方は game.py にある。もののふは毎日、乱数で決まる回数だけ行動し、町の口入れ屋の依頼をこなして育つ。
@@ -7,16 +7,12 @@
 workflow が動かなかった日があれば、次の実行で最大 CATCH_UP_DAYS 日分までさかのぼって進める。
 
 状態は .state/heroes/<id>.json（もののふごとの状態）に保存し、
-もののふごとの詳細（ステータス・装備・持ち物・日誌）と絵図は、サイト（scripts/website.py）で見る（Gist は作らない）。
-番付の Gist の ID は .state/board.json に記録する（なければ毎日の実行で作る）。
+番付・もののふごとの詳細（ステータス・装備・持ち物・日誌）・絵図は、サイト（scripts/website.py）で見る（番付の Gist は #331 でやめた）。
 状態は workflow が Cloudflare R2 から取得し、R2 に保存する。
 乱数は「日付＋シーズン＋もののふの ID」を種にするので、同じ日に何度実行しても結果は同じ（その日の分が処理済みなら進めない）。
 
-環境変数:
-  GIST_PAT   番付の Gist の作成・更新に使う（gist スコープの Classic PAT）
-
 使い方:
-  python scripts/rpg.py                          # 名簿のもののふを全員 1 日分進めて Gist を更新する（毎日の workflow）
+  python scripts/rpg.py                          # 名簿のもののふを全員 1 日分進める（毎日の workflow）
   python scripts/rpg.py --dry-run --actions 4    # 記録せずに 1 日分を試す
 """
 
@@ -24,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import json
 import os
 import random
 import sys
@@ -39,10 +34,6 @@ import store  # noqa: E402
 import view  # noqa: E402
 import world as W  # noqa: E402
 
-BOARD_PATH = common.ROOT / ".state" / "board.json"
-BOARD_FILENAME = "hero-ranking.txt"
-BOARD_NAME_WIDTH = 8  # 番付のカードに出す名前の表示幅
-MEDALS = ("🥇", "🥈", "🥉")
 CATCH_UP_DAYS = 7  # 実行されなかった日をさかのぼって進める最大の日数
 
 
@@ -50,26 +41,7 @@ def load_world() -> dict:
   return W.load_world()
 
 
-# ---- 表示 ---------------------------------------------------------------------------
-
-
-def page_url(hero_id: str) -> str:
-  """もののふの詳細のページ（サイトの heroes/<id>.html）の URL。GitHub Actions の外では、サイトの中のパス。"""
-  return f"{site_url() or ''}heroes/{hero_id}.html"
-
-
-def site_url() -> str | None:
-  """設定された公開先の URL。未設定の GitHub Actions では GitHub Pages の URL。"""
-  configured = os.environ.get("RPG_SITE_URL")
-  if configured is not None:
-    return configured.rstrip("/") + "/" if configured else None
-  repo = os.environ.get("GITHUB_REPOSITORY", "")
-  if "/" not in repo:
-    return None
-  owner, name = repo.split("/", 1)
-  if name.lower() == f"{owner.lower()}.github.io":  # ユーザー・組織のサイトのリポジトリは、ドメインの直下
-    return f"https://{owner.lower()}.github.io/"
-  return f"https://{owner.lower()}.github.io/{name}/"
+# ---- 確認用の地図 -----------------------------------------------------------------
 
 
 def write_map_grid(world: dict, out: str) -> int:
@@ -82,122 +54,6 @@ def write_map_grid(world: dict, out: str) -> int:
   return 0
 
 
-# ---- 番付（Pin 用の Gist）------------------------------------------------------
-
-
-def build_board(world: dict, entries: list[tuple[dict, dict]], today: date) -> str:
-  """Pin 用の番付の Gist の中身。entries は名簿のもののふの (名簿の行, 状態)。カードは名前だけ、本文は二つ名＋名前。"""
-  season = game.season_of(world, today)
-  first, last = game.season_range(world, season)
-  views = [(hero, view.season_view(world, state, season)) for hero, state in entries]
-  if today < first:
-    when = "開幕前"
-  else:
-    when = f"Day {(today - first).days + 1}/{(last - first).days + 1}"
-  lines = [f"🏆 シーズン{season}  {when}  もののふ{len(views)}人"]
-  for _, label, key, value, _ in view.RANKINGS:
-    if label is None:
-      continue
-    top = [
-      f"{MEDALS[min(r, 3) - 1]}{view.shorten(h['name'], BOARD_NAME_WIDTH)} {value(s)}"
-      for r, h, s in view.ranked(views, key)[:3]
-    ]
-    lines.append(f"{label} " + (" ".join(top) or "まだいない"))
-  today_news = view.news(views, today, BOARD_NAME_WIDTH)
-  lines.append("📰 " + (today_news[0] if today_news else "今日も、もののふたちは冒険中…"))
-  card = [view.fit(line) for line in lines]
-
-  detail = ["", f"── シーズン{season}（{first}〜{last}）──"]
-  if site_url():
-    detail.append(
-      f"サイト「{common.SITE_TITLE}」（絵図・番付・もののふ・町・口入れ屋・武具・物の怪・手引き）: {site_url()}"
-    )
-  for title, _, key, value, unit in view.RANKINGS:
-    detail += ["", f"── {title} ──"]
-    detail += [
-      f"{r:>2}. {store.full_name(h)}  " + (f"Lv.{value(s)}" if title == "レベル" else f"{value(s)}{unit}")
-      for r, h, s in view.ranked(views, key)[: view.RANKING_TOP]
-    ]
-  detail += ["", "── 今日の出来事 ──"] + (today_news or ["まだない"])
-  detail += ["", "── もののふたち ──"]
-  for hero, state in views:
-    detail += [""] + hero_summary(world, hero, state, today)
-  past = sorted({r["season"] for _, state in entries for r in state["seasons"]})
-  if past:
-    detail += ["", "── 歴代のシーズン ──"]
-    for n in past:
-      recs = [(hero, r) for hero, state in entries for r in state["seasons"] if r["season"] == n]
-      lv_hero, lv = max(recs, key=lambda x: x[1]["level"])
-      kill_hero, kill = max(recs, key=lambda x: x[1]["kills"])
-      detail.append(
-        f"シーズン{n}: 最高レベル {store.full_name(lv_hero)} Lv.{lv['level']}  討伐数 {store.full_name(kill_hero)} {kill['kills']}体"
-      )
-  return "\n".join(card + detail) + "\n"
-
-
-def hero_summary(world: dict, entry: dict, state: dict, today: date) -> list[str]:
-  """番付の本文に載せる、もののふごとの短い欄（entry は名簿の行）。"""
-  hero, s = state["hero"], game.stats(world, state)
-  rares = sorted(
-    {x["id"] for x in game.owned(state) if world["items"][x["id"]]["rarity"] != "common"},
-    key=lambda i: (-world["rarities"].index(world["items"][i]["rarity"]), i),
-  )
-  last = state["last"]
-  events = view.highlights(last["events"]) if last and last["date"] == today.isoformat() and last["events"] else []
-  return [
-    f"■ {store.full_name(entry)}  Lv.{hero['level']}  {view.location(world, state)}",
-    f"  HP {hero['hp']}/{s['max_hp']}  攻{s['atk']} 防{s['def']}  {hero['gold']}文  丸薬 {hero['potions']}",
-    f"  装備: {view.gear_text(world, state)}",
-    f"  レア: {'、'.join(view.item_label(world, i) for i in rares) or 'まだない'}",
-    f"  今日: {'、'.join(events) or '—'}",
-    f"  詳細: {page_url(entry['id'])}",
-  ]
-
-
-def board_description(world: dict, today: date) -> str:
-  return f"もののふ番付 シーズン{game.season_of(world, today)}"
-
-
-def load_board(path: Path | None = None) -> dict | None:
-  path = path or BOARD_PATH
-  try:
-    return json.loads(path.read_text(encoding="utf-8"))
-  except FileNotFoundError:
-    return None
-  except json.JSONDecodeError as e:
-    raise SystemExit(f"{path} が JSON として読めません（マージ衝突などを確認してください）: {e}") from e
-
-
-def create_board(content: str, description: str, today: date, token: str | None) -> None:
-  gist = common.create_gist(token, BOARD_FILENAME, content, description)
-  board = {"gist_id": gist["id"], "gist_url": gist["html_url"], "created": today.isoformat()}
-  BOARD_PATH.parent.mkdir(parents=True, exist_ok=True)
-  BOARD_PATH.write_text(json.dumps(board, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-  write_summary(
-    f"## 番付の Gist を作りました\n\n{gist['html_url']}\n\nプロフィールの **Customize your pins** で Pin できます。"
-  )
-
-
-def update_board(world: dict, entries: list[tuple[dict, dict]], today: date, dry_run: bool, token: str | None) -> None:
-  """番付の Gist を更新する。まだないか、消えていたら（404）作って board.json に記録する。"""
-  content = build_board(world, entries, today)
-  print(content)
-  if dry_run:
-    return
-  description = board_description(world, today)
-  board = load_board()
-  if board is None:
-    create_board(content, description, today, token)
-    return
-  try:
-    common.update_gist(board["gist_id"], token, BOARD_FILENAME, content, description=description)
-  except common.GistAPIError as e:
-    if e.status != 404:
-      raise
-    common.warn(f"番付の Gist（{board['gist_url']}）が見つからないので、新しく作ります。Pin し直してください")
-    create_board(content, description, today, token)
-
-
 # ---- 実行 ---------------------------------------------------------------------------
 def pending_days(state: dict, today: date) -> list[date]:
   """進める日の一覧（古い順）。last_date の翌日から today まで、最大 CATCH_UP_DAYS 日。"""
@@ -205,14 +61,6 @@ def pending_days(state: dict, today: date) -> list[date]:
     return [today]
   first = max(date.fromisoformat(state["last_date"]) + timedelta(days=1), today - timedelta(days=CATCH_UP_DAYS - 1))
   return [first + timedelta(days=i) for i in range((today - first).days + 1)]
-
-
-def write_summary(text: str) -> None:
-  print(text)
-  summary = os.environ.get("GITHUB_STEP_SUMMARY")
-  if summary:
-    with open(summary, "a", encoding="utf-8") as f:
-      f.write(text + "\n")
 
 
 def advance_heroes(world: dict, loaded: dict, today: date, actions: int | None, guild: dict) -> dict:
@@ -248,8 +96,8 @@ def advance_heroes(world: dict, loaded: dict, today: date, actions: int | None, 
   return errors
 
 
-def advance_all(world: dict, today: date, actions: int | None, dry_run: bool, *, no_gist: bool = False) -> int:
-  """名簿のもののふを全員進めて、状態と、番付の Gist を更新する（詳細と絵図はサイトで見る）。
+def advance_all(world: dict, today: date, actions: int | None, dry_run: bool) -> int:
+  """名簿のもののふを全員進めて、状態を保存する（番付・詳細・絵図はサイトで見る）。
   名簿に足したもののふは、ここで状態を作って加える（その日から進む）。
   1 人が失敗しても残りは続け、1 つでも失敗したら終了コード 1。"""
   roster = store.load_roster(world)
@@ -261,10 +109,7 @@ def advance_all(world: dict, today: date, actions: int | None, dry_run: bool, *,
   if not roster:
     print("名簿にもののふがいません（world/roster.json に書きます）")
     return 0
-  token = os.environ.get("GIST_PAT")
-  if not token and not dry_run and not no_gist:
-    raise SystemExit("GIST_PAT を環境変数で指定してください")
-  failed, entries, loaded = 0, [], {}
+  failed, loaded = 0, {}
 
   def fail(hero: dict, e: BaseException) -> None:
     nonlocal failed
@@ -315,12 +160,11 @@ def advance_all(world: dict, today: date, actions: int | None, dry_run: bool, *,
       continue
     _, state, days = loaded[hero["id"]]
     if not days:
-      print(f"{hero['name']}: {today} の分は処理済みのため進めません（表示だけ更新します）")
+      print(f"{hero['name']}: {today} の分は処理済みのため進めません")
     try:
       if not dry_run:  # 進めていなくても保存する（名簿で変えた名前・特性を状態にも残す）
         game.save_state(state, store.hero_state_path(hero["id"]))
         existing.add(hero["id"])
-      entries.append((hero, state))
       print(view.build_text(world, state))
     except (Exception, SystemExit) as e:  # noqa: BLE001
       fail(hero, e)
@@ -329,19 +173,12 @@ def advance_all(world: dict, today: date, actions: int | None, dry_run: bool, *,
     # 状態があるもののふだけを記録する（失敗したもののふの日誌の前の名前も、次に読んだときに置き換えられる）
     store.record_names(members, roster, existing)
     store.save_members(members)
-  if entries and not no_gist:
-    try:
-      update_board(world, entries, today, dry_run, token)
-    except (Exception, SystemExit) as e:  # noqa: BLE001
-      failed += 1
-      common.warn(f"番付の Gist を更新できませんでした: {e}")
   return 1 if failed else 0
 
 
 def main() -> int:
   ap = argparse.ArgumentParser()
-  ap.add_argument("--dry-run", action="store_true", help="状態を保存せず、Gist も更新しない")
-  ap.add_argument("--no-gist", action="store_true", help="冒険の状態は保存し、番付の Gist の作成・更新を省く")
+  ap.add_argument("--dry-run", action="store_true", help="状態を保存しない")
   ap.add_argument("--date", help="進める日付（既定は今日の JST）")
   ap.add_argument(
     "--actions", type=int, help="その日の行動回数を指定する（試すとき用。ふだんは season.json の actions_per_day）"
@@ -357,7 +194,7 @@ def main() -> int:
   if a.map_grid:
     return write_map_grid(world, a.map_grid)
   today = date.fromisoformat(a.date) if a.date else datetime.now(UTC).astimezone(common.JST).date()
-  return advance_all(world, today, a.actions, a.dry_run, no_gist=a.no_gist)
+  return advance_all(world, today, a.actions, a.dry_run)
 
 
 if __name__ == "__main__":
