@@ -103,70 +103,11 @@ class DisplayTest(unittest.TestCase):
     self.assertIn("★★業物の太刀", text)
     self.assertIn("シーズン0: Lv.20", text)
 
-  def test_board_links_to_the_site(self):
-    with mock.patch.dict("os.environ", {"GITHUB_REPOSITORY": "o/r"}, clear=True):
-      text = rpg.build_board(WORLD, [({"id": "h1", "name": "アリス"}, play(1))], DAY)
-    self.assertIn("詳細: https://o.github.io/r/heroes/h1.html", text)
-    self.assertNotIn("MAP:", text)  # リポジトリの MAP のページはない
-
-  def test_board_card_fits_and_ranks(self):
-    names = ["アリス", "ボブ", "ゴールドヒルデガルト", "あ" * 8]
-    entries = [({"id": f"h{i}", "name": n}, play(30, f"h{i}")) for i, n in enumerate(names)]
-    today = DAY + timedelta(days=29)
-    lines = rpg.build_board(WORLD, entries, today).splitlines()
-    for line in lines[:5]:
-      self.assertLessEqual(common.width(line), common.LINE_MAX, line)
-    self.assertEqual(lines[5], "")
-    first, last = game.season_range(WORLD, 1)
-    self.assertEqual(lines[0], f"🏆 シーズン1  Day 30/{(last - first).days + 1}  もののふ4人")
-    self.assertTrue(lines[1].startswith("Lv   🥇"))
-    self.assertTrue(lines[2].startswith("討伐 🥇"))
-    self.assertTrue(lines[4].startswith("📰 "))
-    text = "\n".join(lines)
-    self.assertIn("ゴールドヒルデガルト", text)  # 本文は名前を切り詰めない
-    self.assertIn(
-      f"詳細: {rpg.page_url('h0')}", text
-    )  # もののふごとの欄と、詳細のページへのリンク（Actions では URL になる）
-    self.assertIn("■ アリス  Lv.", text)
-
-  def test_board_before_the_season_and_for_heroes_not_started(self):
-    entries = [({"id": "h1", "name": "アリス"}, game.new_state(WORLD, "h1", "アリス"))]
-    lines = rpg.build_board(WORLD, entries, DAY - timedelta(days=3)).splitlines()
-    self.assertIn("開幕前", lines[0])
-    self.assertIn("今日も、もののふたちは冒険中", lines[4])
-
-  def test_same_level_gets_the_same_medal(self):
-    entries = []
-    for i, exp in enumerate((5, 30, 10)):
-      state = play(1, f"h{i}")
-      state["hero"].update(level=13, exp=exp)
-      entries.append(({"id": f"h{i}", "name": f"もののふ{i}"}, state))
-    line = rpg.build_board(WORLD, entries, DAY).splitlines()[1]
-    self.assertEqual(line.count("🥇"), 3, line)
-
   def test_ranked_shares_rank_on_ties(self):
     rows = [({"name": n}, {"v": v}) for n, v in (("a", 5), ("b", 7), ("c", 5), ("d", 1))]
     self.assertEqual(
       [(r, h["name"]) for r, h, _ in view.ranked(rows, lambda s: s["v"])], [(1, "b"), (2, "a"), (2, "c"), (4, "d")]
     )
-
-  def test_board_shows_past_season_champions(self):
-    state = play(3)
-    state["seasons"] = [
-      {
-        "season": 1,
-        "days": 90,
-        "level": 22,
-        "quests_done": 30,
-        "quests_failed": 1,
-        "kills": 150,
-        "deaths": 0,
-        "rares": [],
-        "ended_on": "2027-02-28",
-      }
-    ]
-    text = rpg.build_board(WORLD, [({"id": "h1", "name": "アリス"}, state)], DAY)
-    self.assertIn("シーズン1: 最高レベル アリス Lv.22  討伐数 アリス 150体", text)
 
   def test_highlights_prefer_important_events_and_merge_level_ups(self):
     events = ["小鬼を倒した", "レベルが上がった！ Lv.2", "レベルが上がった！ Lv.3", "依頼達成！x", "景色"]
@@ -175,10 +116,6 @@ class DisplayTest(unittest.TestCase):
       view.highlights(["a", "宝箱から★★「蒼炎の剣」を手に入れた！", "力尽きた…"]),
       ["宝箱から★★「蒼炎の剣」を手に入れた！", "力尽きた…"],
     )
-
-  def test_fit(self):
-    self.assertEqual(view.fit("abc", 5), "abc")
-    self.assertEqual(common.width(view.fit("あ" * 30)), common.LINE_MAX)
 
   def test_pending_days(self):
     state = game.new_state(WORLD)
@@ -207,7 +144,7 @@ def row(n, name, title="", trait=None, personality=None):
 
 
 class HeroesTest(unittest.TestCase):
-  """名簿・状態・番付を一時ディレクトリに向けて、main を動かす。"""
+  """名簿・状態を一時ディレクトリに向けて、main を動かす。"""
 
   def setUp(self):
     tmp = tempfile.TemporaryDirectory()
@@ -216,20 +153,12 @@ class HeroesTest(unittest.TestCase):
     for module, target, value in (
       (store, "ROSTER_PATH", self.dir / "roster.json"),
       (store, "HERO_DIR", self.dir / "heroes"),
-      (rpg, "BOARD_PATH", self.dir / "board.json"),
       (store, "GUILD_PATH", self.dir / "guild.json"),
       (store, "MEMBERS_PATH", self.dir / "members.json"),
     ):
       patcher = mock.patch.object(module, target, value)
       patcher.start()
       self.addCleanup(patcher.stop)
-    # Gist を作るのは番付だけ（毎日の実行の最初）
-    patcher = mock.patch.object(common, "create_gist", return_value={"id": "board", "html_url": "https://g/board"})
-    self.create_board = patcher.start()
-    self.addCleanup(patcher.stop)
-    patcher = mock.patch.object(common, "update_gist")
-    self.update_gist = patcher.start()
-    self.addCleanup(patcher.stop)
 
   def run_main(self, argv, env=None):
     with (
@@ -249,10 +178,10 @@ class HeroesTest(unittest.TestCase):
     store.ROSTER_PATH.write_text(json.dumps({"heroes": rows}, ensure_ascii=False), encoding="utf-8")
 
   def daily(self, day="2026-12-01"):
-    return self.run_main(["--date", day], {"GIST_PAT": "p"})
+    return self.run_main(["--date", day])
 
   def test_long_names(self):
-    # 表示幅 32 の名前でも、番付のカードの出来事が読める。もののふの文章は詰めないので、名前も Lv・日も全部出る
+    # 表示幅 32 の名前でも、もののふの文章は詰めないので、名前も Lv・日も全部出る
     name = "あいうえおかきくけこさしすせそた"
     world = WORLD
     state = game.new_state(world, "h1", name)
@@ -260,22 +189,13 @@ class HeroesTest(unittest.TestCase):
     head = view.build_text(world, state).splitlines()[0]
     self.assertEqual(head, f"⚔️ {name} Lv.{state['hero']['level']}  S{state['season']} {state['season_day']}日目")
     hero = {"id": "h1", "name": name}
-    news = view.news([(hero, state)], DAY, rpg.BOARD_NAME_WIDTH)
-    self.assertTrue(news[0].startswith(view.shorten(name, rpg.BOARD_NAME_WIDTH) + ": "), news)
-    self.assertLessEqual(common.width(news[0].split(": ")[0]), rpg.BOARD_NAME_WIDTH)
+    news = view.news([(hero, state)], DAY)
+    self.assertTrue(news[0].startswith(name + ": "), news)
 
-  def test_daily_advances_the_roster_and_only_the_board_gist(self):
+  def test_daily_advances_the_roster(self):
     self.new_game("アリス", title="鉄壁の")
     self.new_game("ボブ")
     self.assertEqual(self.daily(), 0)
-    # Gist は番付の 1 つだけ（最初の実行で作られ、board.json に記録される）
-    self.assertEqual(self.create_board.call_count, 1)
-    self.assertEqual(self.create_board.call_args.args[1], rpg.BOARD_FILENAME)
-    self.update_gist.assert_not_called()
-    self.assertEqual(rpg.load_board()["gist_id"], "board")
-    board = self.create_board.call_args.args[2]
-    self.assertIn("■ 鉄壁のアリス", board)  # 本文は二つ名＋名前
-    self.assertIn("🥇アリス", board.split("\n\n")[0])  # カードは名前だけ
     self.assertEqual((load("h1")["day"], load("h2")["day"]), (1, 1))  # 名簿に書いたもののふは、最初の実行から進む
 
   def test_heroes_added_to_the_roster_join_on_the_next_daily(self):
@@ -395,18 +315,6 @@ class HeroesTest(unittest.TestCase):
     self.assertIn("h2", str(e.exception))
     self.assertEqual(load("h1")["day"], 1)
 
-  def test_site_url_for_a_user_pages_repo(self):
-    with mock.patch.dict("os.environ", {"GITHUB_REPOSITORY": "Alice/alice.github.io"}, clear=True):
-      self.assertEqual(rpg.site_url(), "https://alice.github.io/")
-    with mock.patch.dict("os.environ", {}, clear=True):
-      self.assertIsNone(rpg.site_url())  # サイトの URL が分からなければ、URL は出さない
-
-  def test_page_url_points_to_the_site(self):
-    with mock.patch.dict("os.environ", {"GITHUB_REPOSITORY": "O/r"}, clear=True):
-      self.assertEqual(rpg.page_url("h1"), "https://o.github.io/r/heroes/h1.html")  # サイトのもののふの詳細
-    with mock.patch.dict("os.environ", {}, clear=True):
-      self.assertEqual(rpg.page_url("h1"), "heroes/h1.html")
-
   def test_daily_is_idempotent_and_catches_up(self):
     self.new_game("アリス")
     self.daily("2026-12-01")
@@ -424,9 +332,6 @@ class HeroesTest(unittest.TestCase):
       self.assertEqual(self.daily(), 1)
     warn.assert_called_once()
     self.assertEqual(load("h2")["day"], 1)
-    board = self.create_board.call_args.args[2]
-    self.assertIn("■ ボブ", board)  # 進められたもののふだけで番付を作る
-    self.assertNotIn("■ アリス", board)
 
   def test_a_hero_whose_state_cannot_be_saved_does_not_stop_the_others(self):
     self.new_game("アリス")
@@ -445,9 +350,6 @@ class HeroesTest(unittest.TestCase):
     self.assertIn("ディスクがいっぱい", warn.call_args.args[0])
     self.assertEqual(load("h2")["day"], 1)  # ボブは進んで、保存された
     self.assertEqual(load("h1")["day"], 0)  # アリスは進んでいない（次の実行でやり直す）
-    board = self.create_board.call_args.args[2]
-    self.assertIn("■ ボブ", board)  # 進められたもののふだけで番付を作る
-    self.assertNotIn("■ アリス", board)
 
   def test_current_entries_skip_heroes_without_a_state_file(self):
     self.new_game("アリス")
@@ -564,53 +466,9 @@ class HeroesTest(unittest.TestCase):
     self.daily("2026-12-03")
     self.assertTrue(find()["returned"])  # 翌日、受付中に戻る（誰かがすぐ受けることもある）
 
-  def test_board_is_updated_after_it_is_created(self):
-    self.new_game("アリス")
-    self.daily("2026-12-01")
-    self.daily("2026-12-02")
-    self.assertEqual(self.create_board.call_count, 1)
-    (call,) = self.update_gist.call_args_list
-    self.assertEqual(call.args[:3], ("board", "p", rpg.BOARD_FILENAME))
-    self.assertEqual(call.kwargs["description"], "もののふ番付 シーズン1")
-
-  def test_board_is_recreated_when_the_gist_is_gone(self):
-    self.new_game("アリス")
-    self.daily("2026-12-01")
-    self.create_board.return_value = {"id": "board2", "html_url": "https://g/board2"}
-    self.update_gist.side_effect = common.GistAPIError(404, "Gist API エラー 404")
-    with mock.patch.object(common, "warn") as warn:
-      self.assertEqual(self.daily("2026-12-02"), 0)
-    warn.assert_called_once()
-    self.assertEqual(rpg.load_board()["gist_id"], "board2")
-
-  def test_board_other_errors_are_not_recreated(self):
-    self.new_game("アリス")
-    self.daily("2026-12-01")
-    self.update_gist.side_effect = common.GistAPIError(403, "Gist API エラー 403")
-    with mock.patch.object(common, "warn"):
-      self.assertEqual(self.daily("2026-12-02"), 1)
-    self.assertEqual(self.create_board.call_count, 1)
-    self.assertEqual(rpg.load_board()["gist_id"], "board")
-
-  def test_board_failure_fails_the_run_but_keeps_heroes(self):
-    self.new_game("アリス")
-    self.create_board.side_effect = SystemExit("Gist API エラー 403")
-    with mock.patch.object(common, "warn") as warn:
-      self.assertEqual(self.daily(), 1)
-    warn.assert_called_once()
-    self.assertEqual(load("h1")["day"], 1)
-    self.assertIsNone(rpg.load_board())
-
-  def test_daily_needs_pat(self):
-    self.new_game("アリス")
-    with self.assertRaises(SystemExit):
-      self.run_main(["--date", "2026-12-01"])
-    self.assertEqual(load("h1")["day"], 0)
-
   def test_no_heroes_is_a_noop(self):
     self.write_roster([])
     self.assertEqual(self.daily(), 0)
-    self.create_board.assert_not_called()
 
   def test_map_option_is_gone(self):
     with self.assertRaises(SystemExit), mock.patch("sys.stderr"):  # 地図はサイト（website.py）で書き出す
@@ -623,26 +481,11 @@ class HeroesTest(unittest.TestCase):
     self.assertIn("kyoto (784, 641)", out.read_text(encoding="utf-8"))  # 確認用: 場所の ID と座標
     self.assertEqual(load("h1")["day"], 0)
 
-  def test_no_gist_advances_development_without_touching_the_production_board(self):
-    self.new_game("アリス")
-    self.assertEqual(self.daily("2026-12-01"), 0)
-    board_before = rpg.BOARD_PATH.read_bytes()
-    self.create_board.reset_mock()
-
-    self.assertEqual(self.run_main(["--date", "2026-12-02", "--no-gist"]), 0)
-    self.assertEqual(load("h1")["last_date"], "2026-12-02")
-    self.assertEqual(json.loads(store.GUILD_PATH.read_text())["refreshed"][load("h1")["place"]], "2026-12-02")
-    self.assertEqual(rpg.BOARD_PATH.read_bytes(), board_before)
-    self.create_board.assert_not_called()
-    self.update_gist.assert_not_called()
-
   def test_dry_run_writes_nothing(self):
     self.new_game("アリス")
     self.run_main(["--dry-run", "--actions", "1"])
-    self.create_board.assert_not_called()
-    self.update_gist.assert_not_called()
     self.assertEqual(load("h1")["day"], 0)
-    self.assertIsNone(rpg.load_board())
+    self.assertFalse(store.HERO_DIR.exists())
 
 
 class RosterTest(unittest.TestCase):

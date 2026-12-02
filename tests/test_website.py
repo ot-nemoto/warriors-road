@@ -184,10 +184,6 @@ class SiteTest(unittest.TestCase):
     self.assertNotIn("もののふ12<", level)
     kills = html[html.index("<h3>討伐数</h3>") :]
     self.assertEqual(kills[: kills.index("</table>")].count("<tr>"), 10)  # 全員 0 体（同率 1 位）でも 10 人
-    board = rpg.build_board(WORLD, entries, DAY)
-    part = board[board.index("── レベル ──") :]
-    part = part[: part.index("\n\n")]
-    self.assertEqual(len(part.splitlines()) - 1, 10)  # Gist の本文も 10 人まで
 
   def test_guild_shows_who_took_todays_quests(self):
     entries, guild, today = party(4, 3)
@@ -699,14 +695,8 @@ class SiteTest(unittest.TestCase):
     state = game.new_state(world, "h1", "もののふ")
     state["inventory"] = {"iron_sword": 1, "iron_helm": 1, "iron_shield": 1, "lifeblood_charm": 1}
     gear = "装備: " + view.gear_text(world, state)
-    self.assertGreater(rpg.common.width(gear), rpg.common.LINE_MAX)  # Gist のカードの幅より長い行
     self.assertIn(gear, view.build_text(world, state))  # 毎日の実行のログでも詰めない
     self.assertIn(escape(gear), website.build_hero(world, hero, state))
-
-  def test_configured_site_url_is_used_for_the_board_and_hero_pages(self):
-    with mock.patch.dict("os.environ", {"RPG_SITE_URL": "https://example.pages.dev"}, clear=True):
-      self.assertIn("https://example.pages.dev/", rpg.build_board(WORLD, [], DAY))
-      self.assertEqual(rpg.page_url("h1"), "https://example.pages.dev/heroes/h1.html")
 
   def test_redirect_preserves_paths_query_and_fragment(self):
     files = website.write_site(WORLD, [], DAY, {}, self.out)
@@ -715,19 +705,10 @@ class SiteTest(unittest.TestCase):
     self.assertIn('href="https://example.pages.dev/guide.html"', guide)
     self.assertIn('location.replace("https://example.pages.dev/guide.html" + location.search + location.hash)', guide)
 
-  def test_site_url_only_in_actions(self):
-    with mock.patch.dict("os.environ", {"GITHUB_REPOSITORY": "Owner/warriors-road"}, clear=True):
-      self.assertEqual(rpg.site_url(), "https://owner.github.io/warriors-road/")
-      board = rpg.build_board(WORLD, [], DAY)
-      self.assertIn("https://owner.github.io/warriors-road/", board)
-      self.assertIn("サイト「もののふ道中」", board)
-    with mock.patch.dict("os.environ", {}, clear=True):
-      self.assertIsNone(rpg.site_url())
-
 
 class ImportsTest(unittest.TestCase):
   def test_website_does_not_depend_on_rpg(self):
-    """サイトの書き出しは、もののふの登録や番付の Gist の更新（rpg.py）を読み込まない（表示は view.py、状態は store.py）。"""
+    """サイトの書き出しは、毎日の実行（rpg.py）を読み込まない（表示は view.py、状態は store.py）。"""
     tree = ast.parse(Path(website.__file__).read_text(encoding="utf-8"))
     imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     imported |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}

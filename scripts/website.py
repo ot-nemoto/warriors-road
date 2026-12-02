@@ -267,7 +267,7 @@ def build_ranking(world: dict, entries: list[tuple[dict, dict]], today: date) ->
     + "</div>"
   )
   cards = []
-  for title, _, key, value, unit in view.RANKINGS:
+  for title, key, value, unit in view.RANKINGS:
     rows = "".join(
       f'<tr><td class="num">{r}</td><td><a href="{hero_href(h["id"])}">{escape(store.full_name(h))}</a></td>'
       f'<td class="num">{"Lv." if title == "レベル" else ""}{value(s)}{"" if title == "レベル" else unit}</td></tr>'
