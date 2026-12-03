@@ -6,7 +6,7 @@
 
 - 作業は GitHub の Issue から始める。小さな直しでも Issue を作ってからコードを変える
 - 何をするか・名前・数値は人が決める。エージェントは案を出し、Issue にするか・実装を始めるかは人の指示を待つ
-- ラベルは次の 5 種だけを使い、Issue と PR に同じものを付ける
+- ラベルは次の 5 種だけを使い、Issue と PR に同じものを付ける。リポジトリにまだないラベルは、先に `gh label create <名前>` で作る
 
   | ラベル | 使うとき | ブランチ名 |
   | --- | --- | --- |
@@ -26,7 +26,7 @@
 ## リリース
 
 - 本番は `master`、開発は `develop`（デフォルトブランチ）。リリースは develop から master への PR で、**人に頼まれたときだけ**作る
-- master に直接 push しない。マージは **Create a merge commit**
+- master に直接 push しない。マージは **Create a merge commit**。緊急で master を直接直すのは、人に指示されたときだけで、docs/SETUP.md の手順（Ruleset を一時的に止める）に従う
 - 版はタグだけで持ち、`tools/version.py` が PR のラベルから決める（`enhancement` があればマイナー、なければリビジョン）。手順の細かいところは [docs/SETUP.md](docs/SETUP.md) の「2. 開発と本番リリース」
 
 ## コードとテスト
@@ -40,8 +40,8 @@
   ruff format --check .
   ```
 
-- Ruff は `pip install ruff==0.17.4`（CI と同じ版）
-- 地図（`tools/worldgen/`・`world/map.json`・`world/map-base.svg`）を変えたら、`python tools/worldgen/make.py` で作り直し（20 秒ほど）、遅いテストで、作り直した地図とコミットした地図が一致するかを確かめる。作り直したあとの `tools/worldgen/.cache/` はコミットしない
+- Ruff は、CI と同じ版（`.github/workflows/pages.yml` の `RUFF_VERSION`）を `pip install ruff==<版>` で入れる
+- 地図（`tools/worldgen/`・`world/map.json`・`world/map-base.svg`）を変えたら、`python tools/worldgen/make.py` で作り直し（20 秒ほど）、遅いテスト（45 秒ほど）で、作り直した地図とコミットした地図が一致するかを確かめる。作り直したあとの `tools/worldgen/.cache/` はコミットしない
 
   ```sh
   CRYEPIS_SLOW_TESTS=1 python -m unittest tests.test_worldgen_stages.RegenerationTest
