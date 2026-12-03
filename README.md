@@ -10,6 +10,7 @@
 - workflow・スクリプト・ファイルの関係と、各ファイルの使い道は [docs/DATA_FLOW.md](docs/DATA_FLOW.md) の図を参照
 - `.state/` 配下のファイルの JSON 構成と項目の意味は [docs/STATE_FORMAT.md](docs/STATE_FORMAT.md) を参照
 - セットアップ（Secrets / Variables・R2・Worker）は [docs/SETUP.md](docs/SETUP.md) を参照
+- 開発の進め方（Issue・ブランチ・ラベル・リリース・テスト・秘密の扱い）は [CLAUDE.md](CLAUDE.md) を参照（Claude Code はこのファイルを自動で読む）
 - 物の怪と武具の強さの決め方（大物・主・道の物の怪・武具の点数の基準・目標・検証の結果・測り方）は [docs/BALANCE.md](docs/BALANCE.md) を参照
 - 記録用のデータ（`.state/`）は Cloudflare R2 に置き、リポジトリにはコミットしない。workflow は R2 から取得して進め、R2 に保存する（[docs/SETUP.md](docs/SETUP.md) の「4. ゲームの状態を R2 に置く」）
 - 毎日の実行は、Cloudflare Workers の Cron Trigger（`cloudflare/scheduler`）が毎日 JST 7:17 に `workflow_dispatch` で動かす。GitHub Actions の `schedule` は使わない（公開リポジトリに 60 日動きがないと止まり、開始も遅れるため。[docs/SETUP.md](docs/SETUP.md) の「5. 毎日の実行を動かす Worker」）
