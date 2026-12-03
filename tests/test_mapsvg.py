@@ -54,13 +54,17 @@ class RenderTest(unittest.TestCase):
 
   def test_trail_is_a_straight_line_from_the_town(self):
     """霊場への道は、地形をたどらず町から霊場へまっすぐ引く（街道と並んで隠れないように。#340）。"""
-    (trail,) = [r for r in mapsvg.road_lines(WORLD) if r["kind"] == "trail"]
-    self.assertEqual(trail["pts"], [WORLD["places"]["kofu"]["pos"], WORLD["places"]["fuji"]["pos"]])
+    trails = sorted((r["pts"] for r in mapsvg.road_lines(WORLD) if r["kind"] == "trail"), key=str)
+    pos = {pid: WORLD["places"][pid]["pos"] for pid in ("kofu", "fuji", "hamamatsu", "akiba")}
+    expected = [[pos["kofu"], pos["fuji"]], [pos["hamamatsu"], pos["akiba"]]]  # 秋葉山は #345
+    self.assertEqual(trails, sorted(expected, key=str))
 
   def test_dungeon_title_tells_the_way(self):
     root = ET.fromstring(mapsvg.render(WORLD, []))
     fuji = next(g for g in root.iter(f"{NS}g") if g.get("id") == "place-fuji")
     self.assertEqual(fuji.find(f"{NS}title").text, "富士山（霊場）駿河・甲斐。甲府から山道 2")
+    akiba = next(g for g in root.iter(f"{NS}g") if g.get("id") == "place-akiba")
+    self.assertEqual(akiba.find(f"{NS}title").text, "秋葉山（霊場）遠江。浜松から山道 2")
     aso = next(g for g in root.iter(f"{NS}g") if g.get("id") == "place-aso")
     self.assertEqual(aso.find(f"{NS}title").text, "阿蘇山（霊場）肥後")  # 山道が通れない霊場は、行き方を出さない
 
