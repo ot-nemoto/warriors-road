@@ -7,7 +7,7 @@
   heroes.html         旅をしているもののふの一覧（居場所・能力・装備・今日の出来事）
   towns.html          町の情報（全部の町を地方ごとのタブで切り替える。説明・口入れ屋の規模・特産品・店・レア・道。開放していない町は「-」）
   items.html          開放した地域で手に入る武具（装備の種類ごとのタブ。珍しさで絞り込める）
-  monsters.html       開放した道に出る物の怪と主（地方ごとのタブ。街道の地形の割合・Lv・生息地・性質・属性・強さ。生息地で絞り込める）
+  monsters.html       開放した道に出る物の怪と主（地方・海域ごとのタブ。街道の地形の割合・航路・Lv・生息地・性質・属性・強さ。生息地で絞り込める）
   training.html       調練（戦闘シミュレーションの結果）
   guide.html          手引き（能力・もののふの特性・物の怪の性質・属性と相性・戦いの決まりの説明）
   guild.html          町ごとの口入れ屋の高札（地方ごとのタブ。珍しさで絞り込める。受けられた依頼は 引受済）
@@ -861,25 +861,23 @@ def build_monsters(world: dict) -> str:
       + "</table></div>"
     )
 
+  def road_item(a: str, b: str) -> str:  # 道 1 本: 地形の割合の円グラフと、名前（行動回数）と、地形ごとの割合
+    shares = terrain_shares(monsters, world["road_info"][(a, b)]["monsters"])
+    legend = "".join(f"<li>{terrain_label(t)} {share_text(share)}</li>" for t, share in shares)
+    return (
+      f'<div class="road">{pie_svg(shares)}<div><div class="name">{escape(places[a]["name"])}〜'
+      f"{escape(places[b]['name'])}（{world['roads'][(a, b)]}）</div><ul>{legend}</ul></div></div>"
+    )
+
   def road_card(members: list[str]) -> str:  # この地方の町につながる、開放した街道と、その地形の割合
-    items = []
-    for (a, b), info in world["road_info"].items():
-      if place_order[a] > place_order[b] or not ({a, b} & set(members)):
-        continue
-      shares = terrain_shares(monsters, info["monsters"])
-      legend = "".join(f"<li>{terrain_label(t)} {share_text(share)}</li>" for t, share in shares)
-      items.append(
-        f'<div class="road">{pie_svg(shares)}<div><div class="name">{escape(places[a]["name"])}〜'
-        f"{escape(places[b]['name'])}（{world['roads'][(a, b)]}）</div><ul>{legend}</ul></div></div>"
-      )
+    items = [
+      road_item(a, b)
+      for (a, b), info in world["road_info"].items()
+      if place_order[a] < place_order[b] and {a, b} & set(members) and not info.get("sea")  # 航路は海域のタブ（#356）
+    ]
     if not items:
       return ""
-    return (
-      '<div class="card"><h3>街道</h3><div class="roads">'
-      + "".join(items)
-      + '</div><p class="note">かっこの中は移動にかかる行動回数。円グラフは、道で戦いになったときに、どの地形の物の怪が出るかの割合'
-      "（その地形に住む、道の両端の町がある地方の物の怪のうち、もののふの Lv に近い物の怪が出る。航路は、その海域の物の怪）。</p></div>"
-    )
+    return '<div class="card"><h3>街道</h3><div class="roads">' + "".join(items) + "</div></div>"
 
   def sea_panel(sid: str) -> str:
     """海域の物の怪（#347）。航路に出るのは、その海域の物の怪だけ。開いた航路がなければ、開くと出る物の怪を出す。"""
@@ -891,18 +889,19 @@ def build_monsters(world: dict) -> str:
     members = [m for m, x in monsters.items() if x.get("sea") == sid and W.on_road(x)]
     members.sort(key=lambda m: (monsters[m]["level"], m))
     shown.update(habitat(monsters[m]) for m in members)
-    if routes:
-      names = "・".join(f"{places[a]['name']}〜{places[b]['name']}（{world['roads'][(a, b)]}）" for a, b in routes)
-      note = (
-        f'<p class="note">航路: {escape(names)}。かっこの中は移動にかかる行動回数。'
-        "航路で戦いになったときは、この海域の物の怪のうち、もののふの Lv に近い物の怪が出ます。"
+    if routes:  # 地方のタブの「街道」と同じ形の「航路」のカード（#356）
+      card = (
+        '<div class="card"><h3>航路</h3><div class="roads">'
+        + "".join(road_item(a, b) for a, b in routes)
+        + "</div></div>"
       )
     else:
-      note = (
-        '<p class="note">まだ開放されていません（この海域の航路は通れません）。下の物の怪は、航路を開放すると出ます。'
+      card = (
+        '<div class="card"><p class="note">まだ開放されていません（この海域の航路は通れません）。'
+        "下の物の怪は、航路を開放すると出ます。</p></div>"
       )
     return (
-      f'<div class="card">{note}</p></div>'
+      card
       + monster_table([monster_row(mid) for mid in members])
       + '<p class="note">HP・攻・防は、性質の効果がかかる前の値です。</p></div>'
     )
