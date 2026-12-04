@@ -437,8 +437,8 @@ class BuildWorldMainTest(unittest.TestCase):
 
   # 試しの航路 2 本の海域（#347）。CLOSED は今は空なので、閉じる道の書き出しを見るために 1 本閉じる
   SEAS = [
-    ("inland_sea", "瀬戸内", "Seto Inland Sea", [("大坂", "勝瑞")]),
-    ("pacific", "太平洋", "Pacific", [("宇治山田", "江戸")]),
+    ("inland_sea", "内海", "Inner Sea", [("大坂", "勝瑞")]),
+    ("pacific", "大海", "Great Sea", [("宇治山田", "江戸")]),
   ]
 
   def run_main(self, seas=None, closed=(("宇治山田", "江戸"),)):
@@ -492,7 +492,7 @@ class BuildWorldMainTest(unittest.TestCase):
       self.run_main(seas=self.SEAS[:1])  # 宇治山田〜江戸の海域がない
     self.assertIn("宇治山田", str(cm.exception))
     with self.assertRaises(SystemExit) as cm:
-      self.run_main(seas=[*self.SEAS, ("sea_of_japan", "日本海", "Sea of Japan", [("敦賀", "酒田")])])
+      self.run_main(seas=[*self.SEAS, ("sea_of_japan", "北海", "Northern Sea", [("敦賀", "酒田")])])
     self.assertIn("tsuruga", str(cm.exception))
 
   def test_json_is_compact_where_it_should_be(self):

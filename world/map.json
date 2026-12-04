@@ -9,9 +9,9 @@
   {"id": "kyushu", "name": "九州", "en": "Kyushu", "stone": "熾焔鋼", "stone_effect": "熱く燃え、炎の力を宿す"}
  ],
  "seas": [
-  {"id": "pacific", "name": "太平洋", "en": "Pacific"},
-  {"id": "sea_of_japan", "name": "日本海", "en": "Sea of Japan"},
-  {"id": "inland_sea", "name": "瀬戸内", "en": "Seto Inland Sea"}
+  {"id": "pacific", "name": "大海", "en": "Great Sea"},
+  {"id": "sea_of_japan", "name": "北海", "en": "Northern Sea"},
+  {"id": "inland_sea", "name": "内海", "en": "Inner Sea"}
  ],
  "open": [
   "edo",
@@ -59,7 +59,7 @@
    "area": "ou",
    "region": "出羽",
    "emoji": "⚓",
-   "text": "最上川の河口の港町。米や紅花を積んだ船が日本海へ出ていく。冬の荒海では、船を呼ぶ声が聞こえるという",
+   "text": "最上川の河口の港町。米や紅花を積んだ船が北海へ出ていく。冬の荒海では、船を呼ぶ声が聞こえるという",
    "shop": ["iron_sword","iron_axe","wooden_helm","iron_helm","wooden_shield","iron_shield","soaring_leaf_charm","silkvine_charm","lifeblood_charm"],
    "pos": [1311,313],
    "quests_per_day": 4
@@ -259,7 +259,7 @@
    "area": "hokuriku",
    "region": "越前",
    "emoji": "⚓",
-   "text": "越前の港町。日本海の船の荷が集まり、峠を越えて京へ運ばれる。気比の松原には、狐火が灯るという",
+   "text": "越前の港町。北海の船の荷が集まり、峠を越えて京へ運ばれる。気比の松原には、狐火が灯るという",
    "shop": ["iron_sword","iron_axe","wooden_helm","iron_helm","wooden_shield","iron_shield","soaring_leaf_charm","silkvine_charm","lifeblood_charm"],
    "pos": [836,576],
    "quests_per_day": 5,
@@ -303,7 +303,7 @@
    "area": "kinai",
    "region": "摂津",
    "emoji": "🛕",
-   "text": "摂津の寺内町。石山本願寺を囲む大きな町で、淀川と瀬戸内海の舟運の要。今井町を経て、南の熊野へ向かう参詣の道も通る",
+   "text": "摂津の寺内町。石山本願寺を囲む大きな町で、淀川と内海の舟運の要。今井町を経て、南の熊野へ向かう参詣の道も通る",
    "shop": ["iron_sword","iron_axe","wooden_helm","iron_helm","wooden_shield","iron_shield","soaring_leaf_charm","silkvine_charm","lifeblood_charm"],
    "pos": [750,671],
    "quests_per_day": 5,

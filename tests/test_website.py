@@ -464,7 +464,7 @@ class SiteTest(unittest.TestCase):
     self.assertIn("<td>川獺</td>", hokuriku)
     self.assertEqual(
       hokuriku.count("<tr data-f="), 30
-    )  # 陸の道の物の怪 30 体（海の 7 体は日本海へ移し、空いた枠は #354 で埋めた。大物・主はまだいない）
+    )  # 陸の道の物の怪 30 体（海の 7 体は北海へ移し、空いた枠は #354 で埋めた。大物・主はまだいない）
     self.assertNotIn("<h3>街道</h3>", hokuriku)  # 通れる道がないので、街道の円グラフは出さない
     self.assertNotIn("江戸〜小田原（", south[south.index("<table") :])  # 物の怪の表には出る道と割合を出さない
     self.assertIn(
@@ -520,9 +520,7 @@ class SiteTest(unittest.TestCase):
 
   def test_guide_tells_sea_routes_use_their_sea(self):
     html = website.build_guide(WORLD)
-    self.assertIn(
-      "航路では、両端の地方ではなく、その航路の海域（太平洋・日本海・瀬戸内）の物の怪から出る", html
-    )  # #347
+    self.assertIn("航路では、両端の地方ではなく、その航路の海域（大海・北海・内海）の物の怪から出る", html)  # #347
     world = copy.deepcopy(WORLD)
     world["seas"] = {"pacific": {"id": "pacific", "name": "<海>"}}
     self.assertIn("海域（&lt;海&gt;）", website.build_guide(world))
