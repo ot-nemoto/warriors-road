@@ -439,13 +439,17 @@ class SiteTest(unittest.TestCase):
     self.assertNotIn("<td>蛸入道</td>", south)  # 海の物の怪は、地方のタブに出さない（海域のタブ。#347）
     self.assertNotIn("<td>蛸入道</td>", tokai)
     self.assertIn("<td>蛸入道</td>", pacific)
-    self.assertIn("航路: 江戸〜宇治山田（6）", pacific)  # 開いた航路
+    self.assertIn("<h3>航路</h3><ul><li>江戸〜宇治山田（6）</li></ul>", pacific)  # 開いた航路は海域のタブに（#356）
+    self.assertNotIn("<h3>航路</h3>", south)
+    for panel in (south, tokai):  # 地方のタブの「街道」には、航路を出さない（#356）
+      self.assertNotIn("江戸〜宇治山田", panel)
     self.assertEqual(pacific.count("<tr data-f="), 30)
     self.assertIn('data-tab="pacific"', html)  # 海域のタブは地方のあと
     self.assertLess(html.index('data-tab="kyushu"'), html.index('data-tab="pacific"'))
     inland = html[html.index('id="panel-inland_sea"') :]
     inland = inland[: inland.index("</section>")]
     self.assertIn("まだ開放されていません", inland)  # 開いた航路のない海域も、物の怪の表を出す
+    self.assertNotIn("<h3>航路</h3>", inland)
     self.assertEqual(inland.count("<tr data-f="), 30)
     self.assertIn("<h3>街道</h3>", tokai)  # 東海も開放した（#336）
     hokuriku = html[html.index('id="panel-hokuriku"') :]
@@ -485,8 +489,8 @@ class SiteTest(unittest.TestCase):
     self.assertIn("<h3>街道</h3>", roads)
     south_towns = {t for t, p in WORLD["places"].items() if p.get("area") == "bando"}
     roads_here = {
-      frozenset(k) for k in WORLD["road_info"] if set(k) & south_towns
-    }  # 坂東の町につながる道（向きは 1 つ）
+      frozenset(k) for k, i in WORLD["road_info"].items() if set(k) & south_towns and not i.get("sea")
+    }  # 坂東の町につながる陸路（向きは 1 つ。航路は海域のタブ）
     self.assertEqual(roads.count('<div class="road">'), len(roads_here))
     self.assertIn("江戸〜小田原（2）", roads)  # 道の名前（行動回数）
     self.assertIn('<span class="tdot" style="background:var(--t-plain)"></span>草原 88%</li>', roads)
