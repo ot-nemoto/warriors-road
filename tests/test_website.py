@@ -453,8 +453,8 @@ class SiteTest(unittest.TestCase):
     self.assertIn("まだ開放されていません", hokuriku)  # 開放していない地方も、その地方の物の怪の表を出す（#267）
     self.assertIn("<td>川獺</td>", hokuriku)
     self.assertEqual(
-      hokuriku.count("<tr data-f="), 23
-    )  # 陸の道の物の怪 23 体（海の 7 体は日本海へ。大物・主はまだいない）
+      hokuriku.count("<tr data-f="), 30
+    )  # 陸の道の物の怪 30 体（海の 7 体は日本海へ移し、空いた枠は #354 で埋めた。大物・主はまだいない）
     self.assertNotIn("<h3>街道</h3>", hokuriku)  # 通れる道がないので、街道の円グラフは出さない
     self.assertNotIn("江戸〜小田原（", south[south.index("<table") :])  # 物の怪の表には出る道と割合を出さない
     self.assertIn(
