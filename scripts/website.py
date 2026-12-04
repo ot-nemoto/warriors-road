@@ -245,12 +245,22 @@ h2.hp-name{font-size:30px;line-height:1.2;margin:0 0 8px;border:0;padding:0;font
 .hp-tl .d span{display:inline-block;margin-top:2px;padding:0 6px;border-radius:4px;background:var(--bg);font-size:11px}
 .hp-tl ul{font-size:14px}
 .hp-more summary{cursor:pointer;color:var(--accent);padding:8px 0;border-top:1px solid var(--line)}
+.hn-side{position:fixed;top:50%;transform:translateY(-50%);z-index:5;width:44px;height:44px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--line);
+  box-shadow:0 2px 8px rgba(0,0,0,.2);color:var(--ink);text-decoration:none;font-size:24px;line-height:1;opacity:.9}
+.hn-side:hover,.hn-side:focus-visible{opacity:1}
+.hn-side.prev{left:8px}.hn-side.next{right:8px}
+.hn-side .tip{position:absolute;top:50px;white-space:nowrap;font-size:12px;line-height:1.5;background:var(--card);
+  border:1px solid var(--line);border-radius:6px;padding:2px 8px;display:none}
+.hn-side.prev .tip{left:0}.hn-side.next .tip{right:0}
+.hn-side:hover .tip,.hn-side:focus-visible .tip{display:block}
 @media (max-width:600px){
   .hp-head{grid-template-columns:1fr;justify-items:center;text-align:center}
   .hp-head .hp-chips,.hp-head .hp-facts{justify-content:center}
   .hp-head .hp-meter{text-align:left;width:100%}
   .hp-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
   .hp-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hn-side{width:34px;height:34px;font-size:20px;opacity:.75}.hn-side.prev{left:2px}.hn-side.next{right:2px}
   .hp-tl>li{grid-template-columns:1fr;gap:2px}
 }
 """
@@ -2018,7 +2028,25 @@ def hero_seasons(world: dict, state: dict) -> str:
   )
 
 
-def build_hero(world: dict, hero: dict, state: dict) -> str:
+def hero_nav(prev: dict | None, nxt: dict | None) -> str:
+  """前後のもののふへの、画面の左右の端に浮かせたボタン（スクロールしてもついてくる。名前はマウスを乗せたときに出す。#388）。"""
+  if not prev or not nxt:
+    return ""
+
+  def button(cls: str, hero: dict, arrow: str, word: str) -> str:
+    label = escape(f"{word}: {store.full_name(hero)}")
+    return (
+      f'<a class="hn-side {cls}" href="{escape(hero["id"])}.html" aria-label="{label}">'
+      f'<span aria-hidden="true">{arrow}</span><span class="tip" aria-hidden="true">{label}</span></a>'
+    )
+
+  return (
+    '<nav aria-label="前後のもののふ">' + button("prev", prev, "‹", "前") + button("next", nxt, "›", "次") + "</nav>"
+  )
+
+
+def build_hero(world: dict, hero: dict, state: dict, prev: dict | None = None, nxt: dict | None = None) -> str:
+  """もののふのページ。prev・nxt は一覧で前後のもののふ（名簿の行。省くとボタンを出さない）。"""
   body = (
     hero_head(world, hero, state)
     + f'<div class="hp-cols">{hero_today(state)}{hero_quest(world, state)}</div>'
@@ -2027,6 +2055,7 @@ def build_hero(world: dict, hero: dict, state: dict) -> str:
     + hero_journal(state)
     + hero_seasons(world, state)
     + '<p><a href="../heroes.html">もののふの一覧へ戻る</a></p>'
+    + hero_nav(prev, nxt)
   )
   html, script = with_zoom(body)
   return page(store.full_name(hero), html, "", depth=1, script=script)
@@ -2093,8 +2122,10 @@ def write_site(
     "training.html": build_training(world, training_report),
     "towns.html": build_towns(world),
   }
-  for hero, state in entries:
-    files[f"heroes/{hero['id']}.html"] = build_hero(world, hero, state)
+  for i, (hero, state) in enumerate(entries):  # 前後は一覧と同じ順。端は最初・最後につなぐ（#388）
+    others = len(entries) > 1
+    prev, nxt = (entries[i - 1][0], entries[(i + 1) % len(entries)][0]) if others else (None, None)
+    files[f"heroes/{hero['id']}.html"] = build_hero(world, hero, state, prev, nxt)
   written = []
   for rel, text in files.items():
     path = out / rel
