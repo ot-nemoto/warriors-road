@@ -1220,7 +1220,6 @@ class Day:
     """物の怪を倒したあと（経験値・お金・スキル・毒・盗み）。c は ready の支度。
     何人かで戦ったときは、経験値は全員が満額、お金は物の怪のお金を人数で割った額（切り捨て。合計が物の怪のお金を超えない。#72）。"""
     hero, trait, sk = self.hero, monster.get("trait"), self.skill
-    thief = self.world["traits"].get("thief", {})
     items, usual_wpn = self.world["items"], equipment(self.world, self.state)["weapon"]
     rate, weapon, accessory = c["rate"], c["weapon"], c["accessory"]
     exp = monster["exp"]
@@ -1259,8 +1258,13 @@ class Day:
         hero["hp"] -= lost
         self.log(f"毒で HP が {lost} 減った")
         self.use_potion()
-    elif trait == "thief" and not sk("anti_theft") and hero["gold"] > 0 and self.rng.random() < thief["value"]:  # 盗み
-      stolen = min(hero["gold"], self.rng.randint(*thief["steal"]))  # 盗む確率と銭の範囲は traits.thief（#364）
+    elif (  # 盗み: 盗む確率と銭の範囲は traits.thief（#364）
+      trait == "thief"
+      and not sk("anti_theft")
+      and hero["gold"] > 0
+      and self.rng.random() < self.world["traits"]["thief"]["value"]
+    ):
+      stolen = min(hero["gold"], self.rng.randint(*self.world["traits"]["thief"]["steal"]))
       hero["gold"] -= stolen
       self.log(f"逃げ際に {stolen}文盗まれた")
     self.gain_exp(exp)

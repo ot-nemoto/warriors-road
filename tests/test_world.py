@@ -452,6 +452,8 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["traits"]["thief"].pop("value"), ["thief", "value"])
     self.assertError(lambda r: r["traits"]["thief"].update(steal=[20, 5]), ["thief", "steal"])
     self.assertError(lambda r: r["traits"]["thief"].update(steal=[5]), ["thief", "steal"])
+    self.assertError(lambda r: r["traits"]["thief"].update(steal=[0, 20]), ["thief", "steal"])  # 0 文は盗まない
+    self.assertError(lambda r: r["traits"]["thief"].pop("gold_rate"), ["thief", "gold_rate"])  # logic に名前がある
 
     def both(r):  # score と gold_rate の両方が誤りなら、両方を 1 度に知らせる
       r["traits"]["thief"].update(score={"atk": "2"}, gold_rate=-1)

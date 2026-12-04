@@ -997,12 +997,15 @@ def _check_monster_traits(c: _Check):
     if key == "thief" and not (
       isinstance(steal, list)
       and len(steal) == 2
-      and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in steal)
+      and all(isinstance(v, int) and not isinstance(v, bool) and v >= 1 for v in steal)
       and steal[0] <= steal[1]
     ):
       err(
-        f"monsters.json の traits の {key}: steal（盗む銭の範囲）は [少ないほう, 多いほう]（0 以上の整数）にしてください"
+        f"monsters.json の traits の {key}: steal（盗む銭の範囲）は [少ないほう, 多いほう]（1 以上の整数）にしてください"
       )
+    for name in ("steal", "gold_rate"):  # しくみに名前で書いた値は、データにいる（手引きで値にする。#364）
+      if name in str(t.get("logic", "")) and name not in t:
+        err(f"monsters.json の traits の {key}: logic に {name} を使うので、{name} を書いてください")
 
 
 def _check_monsters(c: _Check, area_ids: set | None):
