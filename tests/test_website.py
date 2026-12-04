@@ -374,6 +374,15 @@ class SiteTest(unittest.TestCase):
       self.assertIn(WORLD["skills"][item["fixed_skill"]]["name"], html)
     self.assertIn('href="towns.html#odawara"', html)
 
+  def test_guide_and_shop_tell_the_potion_cap(self):
+    """丸薬は持てる数（keep）までで、拾って持ちきれなければ使うか捨てる（#382）。"""
+    keep = WORLD["season"]["potion"]["keep"]
+    self.assertIn(
+      f"持てるのは {keep} 個までで、町の店でここまで買い足す。宝箱で拾って持ちきれないときは",
+      website.build_guide(WORLD),
+    )
+    self.assertIn(f"持てるのは {keep} 個までで、町でここまで買い足す", website.build_towns(WORLD))
+
   def test_guide_lists_legendary_forge_probability(self):
     html = website.build_guide(WORLD)
     for iid in ("gengaku_odachi", "gengaku_helmet", "gengaku_armor", "gengaku_charm"):

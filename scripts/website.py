@@ -667,7 +667,7 @@ def build_towns(world: dict) -> str:
   p = world["season"]["potion"]  # 丸薬はどの町の店でも売る（装備のあとに出す）
   potion = (
     f'丸薬<span class="note">（{p["price"]}文。戦いで HP が減ったときに使い（使う早さは性格で決まる）、最大 HP の {p["heal_rate"]:.0%} ぶん回復。'
-    f"町で {p['keep']} 個まで買い足す）</span>"
+    f"持てるのは {p['keep']} 個までで、町でここまで買い足す）</span>"
   )
 
   def rows_of(town: str) -> list[tuple[str, str]]:
@@ -1373,7 +1373,9 @@ def build_guide(world: dict) -> str:
     (
       "丸薬",
       f"HP が性格で決まった割合を下回ったら、自動で使う。最大 HP の {potion['heal_rate']:.0%} ぶん回復する"
-      "（最大 HP は超えない）。HP が 0 になったら、丸薬があっても力尽きる",
+      "（最大 HP は超えない）。HP が 0 になったら、丸薬があっても力尽きる。"
+      f"持てるのは {potion['keep']} 個までで、町の店でここまで買い足す。宝箱で拾って持ちきれないときは、"
+      "HP が減っていればその場で使い、減っていなければ捨てる",
     ),
     (
       "武器の持ち替え",
