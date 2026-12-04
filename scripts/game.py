@@ -777,7 +777,8 @@ def make_town_quest(world: dict, q: dict, town: str, d: date) -> dict:
 
 def elite_kills(guild: dict) -> dict[str, int]:
   """地方ごとの、大物を討った数（地方の ID → 数。高札の elite_kills。#345）。
-  #345 より前の高札は地方を分けずに数えていて、そのころ大物がいたのは坂東だけなので、数のままなら坂東の数にする。"""
+  #345 より前の高札は地方を分けずに数えていた。数のままなら坂東の数にする（本番では、東海を開放する前で坂東の大物しか
+  いなかった。開発のゲームでは #344 からの東海の大物も混じりうるが、2026-12-03 の R2 の高札には、どちらもまだ数がなかった）。"""
   kills = guild.get("elite_kills")
   if not isinstance(kills, dict):
     kills = {"bando": kills} if isinstance(kills, int) and kills > 0 else {}
