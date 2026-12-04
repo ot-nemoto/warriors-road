@@ -78,8 +78,8 @@ class DataTest(unittest.TestCase):
         self.assertGreater(weight, 0)
 
   def test_each_area_has_two_monsters_per_level(self):
-    """道の物の怪は、Lv ごとに坂東の 2 体と同じ能力・性質（#265）。陸の地方は海に住む物の怪を持たず（海は海域。#347）、
-    Lv ごとに 2 体まで。海域は Lv ごとに 2 体ずつで、坂東の 2 体の型を 1 体ずつ使う。"""
+    """道の物の怪は、Lv ごとに坂東の 2 体と同じ能力・性質（#265）。陸の地方は海に住む物の怪を持たない（海は海域。#347）。
+    陸の地方も海域も、Lv ごとに 2 体ずつで、坂東の 2 体の型を 1 体ずつ使う（陸の地方は #354 でそろえた）。"""
     world = W.load_world()
     road = [m for m in world["monsters"].values() if W.on_road(m)]
     keys = ("hp", "atk", "def", "spd", "dex", "trait")
@@ -94,8 +94,9 @@ class DataTest(unittest.TestCase):
     for area in world["areas"]:
       here = [m for m in road if m.get("area") == area]
       self.assertFalse([m["id"] for m in here if m["terrain"] == "sea"], area)
+      self.assertEqual(sorted(m["level"] for m in here), sorted(list(range(1, 16)) * 2), area)
       for level in range(1, 16):
-        self.assertLessEqual(sum(1 for m in here if m["level"] == level), 2, (area, level))
+        self.assertEqual(sorted(shape(m) for m in here if m["level"] == level), sorted(bando[level]), (area, level))
     for sea in world["seas"]:
       here = [m for m in road if m.get("sea") == sea]
       self.assertEqual(sorted(m["level"] for m in here), sorted(list(range(1, 16)) * 2), sea)
@@ -118,13 +119,12 @@ class DataTest(unittest.TestCase):
 
   def test_every_terrain_has_a_foe_for_every_level(self):
     """道の地形ごとに、Lv1〜15 のどのもののふにも Lv −3〜+1 の物の怪が住む（#269）。陸路は両端の地方それぞれで、
-    航路はその海域で（#347）。Lv1〜2 の物の怪は地方に 4 体なので、地形が 5 つの北陸の雪原の Lv1 だけは除く。"""
+    航路はその海域で（#347）。"""
     raw = copy.deepcopy(RAW)
     raw["map"].pop("open", None)  # 開放していない道も
     world = W.build(raw)
     low, high = world["season"]["encounter_levels"]
     road_foes = [m for m in world["monsters"].values() if W.on_road(m)]
-    allowed = {("hokuriku", "snow", 1)}
     for r in raw["map"]["roads"]:
       if r.get("kind", "land") == "trail":
         continue
@@ -139,8 +139,7 @@ class DataTest(unittest.TestCase):
           if r.get("kind") == "sea":
             self.assertIn(r["sea"], here, (r["from"], r["to"], t, level))
           else:
-            for area in areas - here:
-              self.assertIn((area, t, level), allowed, (r["from"], r["to"]))
+            self.assertFalse(areas - here, (r["from"], r["to"], t, level))  # 北陸の雪原の Lv1 も #354 で埋めた
 
   def test_road_weights_follow_the_terrain_shares(self):
     world = W.load_world()
