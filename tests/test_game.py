@@ -2568,15 +2568,15 @@ def gear(*pairs):
 class SkillTest(unittest.TestCase):
   """装備のスキル（#233）・入れ替え（#234）・性格のルール（#235）。"""
 
-  def test_every_slot_has_skills_of_every_kind(self):
+  def test_every_slot_has_skills(self):
     by_slot = {}
     for sk in WORLD["skills"].values():
-      by_slot.setdefault(sk["slot"], []).append(sk["kind"])
+      by_slot.setdefault(sk["slot"], []).append(sk["id"])
     self.assertEqual(sorted(by_slot), sorted(W.SLOTS))
     sizes = {"weapon": 11, "helmet": 11, "shield": 11, "accessory": 10}  # #362 で武器・頭・胴に対策を 1 つずつ足した
-    for slot, kinds in by_slot.items():
-      self.assertEqual(len(kinds), sizes[slot], slot)
-      self.assertEqual(set(kinds), set(W.SKILL_KINDS), slot)  # どの部位にも、どの系統も 1 つ以上
+    for slot, ids in by_slot.items():
+      self.assertEqual(len(ids), sizes[slot], slot)
+    self.assertFalse([sk["id"] for sk in WORLD["skills"].values() if "kind" in sk])  # 系統はなくした（#366）
 
   def test_smith_follows_the_personality(self):
     price = WORLD["skill_prices"]["rare"]

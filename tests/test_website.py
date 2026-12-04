@@ -610,14 +610,12 @@ class SiteTest(unittest.TestCase):
     self.assertIn("戦いのはじめの HP の 5% 回復する", html)  # 再生
     self.assertIn("1 回ごとに 25% の確率で外れる", html)  # 幻
     self.assertIn("攻撃 × 1.3（四捨五入）、防御 ÷ 2（切り捨て）", html)  # 凶暴（前からある性質にも書く）
-    # 性質の系統（#364）と、データから作る盗みのしくみ
-    self.assertIn("<th>系統</th><th>性質</th><th>効果</th><th>しくみ</th>", html)
-    for kind in ("能力", "手番", "戦いの中", "戦いのあと"):
-      self.assertIn(f"<td>{kind}</td>", html)
+    # 系統の列はない（#366）。盗みのしくみは、データから作る（#364）
+    self.assertIn("<th>性質</th><th>効果</th><th>しくみ</th>", html)
+    self.assertIn("<th>スキル</th><th>効果</th><th>しくみ</th>", html)
+    self.assertNotIn("<th>系統</th>", html)
     self.assertIn("倒したあと、40% の確率で銭を 5〜20 文盗んで逃げる。倒したときの銭は 1.5 倍", html)
     self.assertIn("性質「盗み」で銭を盗まれる確率を 0% にする", html)  # 盗みよけに数を書き写さない
-    pos = [html.index(f'<span class="tag">{name}</span></td><td>') for name in ("群れ", "先手", "手負い", "毒")]
-    self.assertEqual(pos, sorted(pos))  # 系統の順（能力・手番・戦いの中・戦いのあと）に並ぶ
     self.assertIn("強さ点 × 強さ点 ÷ 700", html)
     rate = WORLD["traits"]["thief"]["gold_rate"]
     self.assertIn(f"経験値 × 0.75（盗みの物の怪はさらに × {rate:g}）。最後に四捨五入", html)

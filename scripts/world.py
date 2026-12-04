@@ -46,7 +46,6 @@ TERRAIN_NAMES = {
 }
 TRAITS = ("first_strike", "poison", "swarm", "fierce", "armored", "thief", "wounded", "regen", "phantom")
 VALUE_TRAITS = ("wounded", "regen", "phantom", "thief")  # value（倍率・割合・確率）を使う性質（#362・#364）
-TRAIT_KINDS = ("stats", "turn", "battle", "after")  # 性質の系統: 能力・手番・戦いの中・戦いのあと（#364）
 REWARD_STATS = ("hp", "atk", "def", "spd", "dex")  # 物の怪の強さ点に使う能力（season.json の monster_reward）
 QUEST_TYPES = ("hunt", "deliver")
 ROAD_EVENTS = ("battle", "treasure", "nothing")
@@ -137,12 +136,10 @@ def load_raw(directory: Path | None = None) -> dict:
     "background": background,
     "monsters": _need(monsters, "monsters", "monsters.json"),
     "traits": monsters.get("traits", {}),
-    "trait_kinds": monsters.get("trait_kinds", {}),
     "elements": monsters.get("elements", {}),
     "rarities": _need(items, "rarities", "items.json"),
     "items": _need(items, "items", "items.json"),
     "skills": items.get("skills", []),
-    "skill_kinds": items.get("skill_kinds", {}),
     "skill_prices": items.get("skill_prices", {}),
     "quests": _need(quests, "templates", "quests.json"),
     "quest_ranks": quests.get("ranks"),
@@ -878,19 +875,9 @@ def _check_personalities(c: _Check):
             err(f"{where}: skill.prefer の {slot} は、その部位のスキルの ID の一覧（1 つ以上）にしてください")
 
 
-SKILL_KINDS = ("counter", "attack", "guard", "heal", "travel", "money", "growth")
-
-
 def _check_skills(c: _Check):
-  """items.json の skills（装備のスキル。#233）・skill_kinds・skill_prices。"""
+  """items.json の skills（装備のスキル。#233）・skill_prices。"""
   err, raw = c.err, c.raw
-  kinds = raw.get("skill_kinds")
-  if (
-    not isinstance(kinds, dict)
-    or set(kinds) != set(SKILL_KINDS)
-    or not all(isinstance(v, str) and v for v in kinds.values())
-  ):
-    err(f"items.json: skill_kinds は {'/'.join(SKILL_KINDS)} の名前（文字列）にしてください")
   prices = raw.get("skill_prices")
   rarities = raw.get("rarities") if isinstance(raw.get("rarities"), list) else []
   if not isinstance(prices, dict) or any(
@@ -916,8 +903,6 @@ def _check_skills(c: _Check):
         err(f"{where}: {key}（文字列）を書いてください")
     if k.get("slot") not in SLOTS:
       err(f"{where}: slot は {'/'.join(SLOTS)} のどれかにしてください")
-    if k.get("kind") not in SKILL_KINDS:
-      err(f"{where}: kind は {'/'.join(SKILL_KINDS)} のどれかにしてください")
     if "value" in k and (not isinstance(k["value"], (int, float)) or isinstance(k["value"], bool)):
       err(f"{where}: value は数にしてください")
     if "value" not in k and "value" in str(k.get("logic", "")):  # しくみに value を使うスキルは、値がいる
@@ -957,13 +942,6 @@ def _check_monster_traits(c: _Check):
   if not isinstance(traits, dict):
     err("monsters.json の traits は {性質の ID: {name, ...}} にしてください")
     return
-  kinds = raw.get("trait_kinds")  # 性質の系統の名前（スキルの skill_kinds と同じ形。#364）
-  if (
-    not isinstance(kinds, dict)
-    or set(kinds) != set(TRAIT_KINDS)
-    or not all(isinstance(v, str) and v for v in kinds.values())
-  ):
-    err(f"monsters.json: trait_kinds は {'/'.join(TRAIT_KINDS)} の名前（文字列）にしてください")
   for key in TRAITS:
     if not isinstance(traits.get(key), dict) or not traits[key].get("name"):
       err(f"monsters.json: traits に {key}（name のある項目）を書いてください")
@@ -991,8 +969,6 @@ def _check_monster_traits(c: _Check):
       err(f"monsters.json の traits の {key}: value は 1 より大きい倍率にしてください（攻撃が強くなる）")
     elif key == "thief" and t["value"] > 1:
       err(f"monsters.json の traits の {key}: value（盗む確率）は 1 以下にしてください")
-    if t.get("kind") not in TRAIT_KINDS:
-      err(f"monsters.json の traits の {key}: kind（系統）は {'/'.join(TRAIT_KINDS)} のどれかにしてください")
     steal = t.get("steal")
     if key == "thief" and not (
       isinstance(steal, list)
@@ -1630,12 +1606,10 @@ def build(raw: dict) -> dict:
       for m in raw["monsters"]
     },
     "traits": raw.get("traits", {}),
-    "trait_kinds": dict(raw.get("trait_kinds") or {}),
     "elements": raw.get("elements", {}),
     "rarities": raw["rarities"],
     "items": {i["id"]: i for i in raw["items"]},
     "skills": {k["id"]: k for k in raw.get("skills") or []},
-    "skill_kinds": dict(raw.get("skill_kinds") or {}),
     "skill_prices": dict(raw.get("skill_prices") or {}),
     # 開放した地域の common（開放した町の店で売っている品）
     "region_items": sorted({iid for t in towns for iid in places[t].get("shop", [])}),
