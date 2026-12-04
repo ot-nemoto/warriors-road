@@ -978,6 +978,8 @@ def _check_monster_traits(c: _Check):
       err(f"monsters.json の traits の {key}: value（数）を書いてください")
     elif key in ("regen", "phantom") and t["value"] >= 1:
       err(f"monsters.json の traits の {key}: value は 1 より小さい割合にしてください")
+    elif key == "wounded" and t["value"] <= 1:
+      err(f"monsters.json の traits の {key}: value は 1 より大きい倍率にしてください（攻撃が強くなる）")
 
 
 def _check_monsters(c: _Check, area_ids: set | None):
