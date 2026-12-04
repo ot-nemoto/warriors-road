@@ -116,7 +116,7 @@ def build_text(world: dict, state: dict) -> str:
   hp_bar = common.bar(hero["hp"], s["max_hp"], 10).replace(" ", "░")
   worn = game.equipment(world, state)
   gear = gear_text(world, state)
-  season = f"S{state['season']}" if state["season"] else "旅立ち前"
+  season = "旅立ち前" if state["season"] is None else f"S{state['season']}"
   if state["last"] is None:
     today = "新たなもののふが旅立とうとしている…"
   elif state["last"]["events"]:
