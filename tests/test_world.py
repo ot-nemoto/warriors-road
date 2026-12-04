@@ -99,6 +99,8 @@ class DataTest(unittest.TestCase):
     - 地方・海域ごとに、どの性質も Lv1〜7 と Lv8〜15 の両方にいる
       金縛り・精気吸い（#368）は、地方・海域のうち 5 か所ずつにだけいる。いる所では Lv1〜7 と Lv8〜15 の両方にいる
       （性質が 11 あると、どこにも全部を置けば性質なしが 3 割を切るため）
+      化かし・呼び寄せ・祟り（#370）は、地方・海域ごとにどれか 1 つだけが、1 体以上いる（3〜4 か所ずつ。Lv 帯は問わない。
+      まんべんなく出すより、性質の種類をそろえておくため）
     - 性質なしは、道の物の怪全体の 25〜40%（#368 で、3 割から下げた。性質が 11 あると 3 割を保てないため）"""
     world = W.load_world()
     road = [m for m in world["monsters"].values() if W.on_road(m)]
@@ -112,8 +114,15 @@ class DataTest(unittest.TestCase):
       combos[key] = combos.get(key, 0) + 1
     self.assertEqual([k for k, n in combos.items() if n > 2], [])
     local = {"bind": 5, "drain": 5}  # 一部の地方・海域にだけいる性質と、いる所の数
+    after = ("trick", "summon", "curse")  # 戦いのあとに効く性質（#370）
     places = [*world["areas"], *world["seas"]]
-    for trait in world["traits"]:
+    for place in places:
+      found = [m.get("trait") for m in road if (m.get("area") or m.get("sea")) == place and m.get("trait") in after]
+      self.assertEqual(len(set(found)), 1, (place, found))  # どれか 1 つだけ（1 体以上）
+    for trait in after:
+      found = [p for p in places if any(trait in groups[(p, lv)] for lv in range(1, 16))]
+      self.assertIn(len(found), (3, 4), trait)
+    for trait in [t for t in world["traits"] if t not in after]:
       found = [p for p in places if any(trait in groups[(p, lv)] for lv in range(1, 16))]
       self.assertEqual(len(found), local.get(trait, len(places)), trait)
       for place in found:

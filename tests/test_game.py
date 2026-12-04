@@ -874,6 +874,111 @@ class NewTraitTest(unittest.TestCase):
     self.assertGreaterEqual(sum(dealt), 300 * 2 + heal - hits / 2)
 
 
+class AfterBattleTraitTest(unittest.TestCase):
+  """戦いのあとに効く性質: 化かし・呼び寄せ・祟り（#370）と、それを破るスキル。
+  確率は 0.999 にして必ず起こし、物の怪は弱くして必ず勝つ。"""
+
+  def setUp(self):
+    self.patches = [
+      mock.patch.dict(WORLD["traits"]["trick"], value=0.999),
+      mock.patch.dict(WORLD["traits"]["summon"], value=0.999),
+    ]
+    for p in self.patches:
+      p.start()
+
+  def tearDown(self):
+    for p in self.patches:
+      p.stop()
+
+  def hero(self, inventory=(), seed="a", today=START):
+    state = G.new_state(WORLD, "h")
+    state["hero"]["level"] = 15
+    G.set_base_stats(WORLD, state)
+    state["hero"].update(hp=G.stats(WORLD, state)["max_hp"], potions=3)
+    state["inventory"] = gear(*inventory)
+    return day_of(state, d=today, seed=seed)
+
+  def foe(self, trait):
+    return dict(WORLD["monsters"]["wild_dog"], hp=5, atk=1, trait=trait)
+
+  def road_fight(self, day, trait, stroll=False, go=False):
+    """道の出来事で、trait の弱い物の怪と必ず戦う。go なら、となりの町への道に出て 1 行動進む（返り値は道）。"""
+    monster = dict(self.foe(trait), id="test_foe")
+    with (
+      mock.patch.dict(WORLD["monsters"], test_foe=monster),
+      mock.patch.object(G, "encounters", return_value=[("test_foe", 1)]),
+      mock.patch.object(day, "event_weights", return_value={"battle": 1}),
+    ):
+      if go:
+        town = day.state["place"]
+        to = next(b for (a, b), n in WORLD["roads"].items() if a == town and n >= 2)
+        self.assertTrue(day.go(to))
+        return day.state["road"], WORLD["roads"][(town, to)]
+      town = day.state["place"]
+      self.assertTrue(day.road_event(town, WORLD["neighbors"][town][0], stroll=stroll))
+    return None
+
+  def test_trick_makes_the_hero_lose_the_way_on_the_road(self):
+    day = self.hero()
+    road, length = self.road_fight(day, "trick", go=True)
+    self.assertEqual(road["left"], length)  # 1 行動進んだのに、道の残りが減っていない
+    self.assertTrue(any("道に迷った" in e for e in day.events))
+    day = self.hero(inventory=(("iron_helm", "pathfinder"),))
+    road, length = self.road_fight(day, "trick", go=True)
+    self.assertEqual(road["left"], length - 1)  # 道しるべ: 迷わない
+    self.assertFalse(any("道に迷った" in e for e in day.events))
+
+  def test_trick_does_nothing_on_a_stroll_or_a_hunt(self):
+    day = self.hero()
+    self.road_fight(day, "trick", stroll=True)
+    self.assertFalse(day.lost_way)
+    self.assertTrue(day.battle(self.foe("trick")))  # 討伐の連戦（道の出来事でない戦い）
+    self.assertFalse(day.lost_way)
+
+  def test_summon_brings_one_more_foe(self):
+    day = self.hero()
+    kills = day.state["season_stats"]["kills"]
+    self.road_fight(day, "summon")
+    self.assertEqual(day.state["season_stats"]["kills"] - kills, 2)  # 呼ばれた 1 体は呼ばない
+    self.assertEqual(sum("もう 1 体現れた" in e for e in day.events), 1)
+    self.assertEqual(sum("仲間を呼んだ" in e for e in day.events), 1)
+    day = self.hero(inventory=(("iron_sword", "silence"),))
+    kills = day.state["season_stats"]["kills"]
+    self.road_fight(day, "summon", stroll=True)
+    self.assertEqual(day.state["season_stats"]["kills"] - kills, 1)  # 口封じ: 呼ばない
+    day = self.hero()
+    kills = day.state["season_stats"]["kills"]
+    self.assertTrue(day.battle(self.foe("summon")))  # 討伐の連戦では呼ばない
+    self.assertEqual(day.state["season_stats"]["kills"] - kills, 1)
+
+  def test_curse_lowers_attack_for_the_rest_of_the_day(self):
+    target = self.foe(None)
+    effect = W.trait_effect(target)
+
+    def attack(day):
+      try:
+        return day.ready(target, effect)["s"]["atk"]
+      finally:
+        day.gear = None
+
+    day = self.hero()
+    before = attack(day)
+    self.assertTrue(day.battle(self.foe("curse")))
+    self.assertTrue(any("祟られて" in e for e in day.events))
+    self.assertEqual(attack(day), W.half_up(before * 0.9))
+    self.assertTrue(day.battle(self.foe("curse")))  # 重ならない
+    self.assertEqual(attack(day), W.half_up(before * 0.9))
+    same_day = day_of(day.state, d=START)  # 同じ日の仲間の番でも祟られたまま
+    self.assertEqual(attack(same_day), W.half_up(before * 0.9))
+    next_day = day_of(day.state, d=START + timedelta(days=1))
+    self.assertEqual(attack(next_day), before)  # 次の日に消える
+    day = self.hero(inventory=(("lifeblood_charm", "purify"),))
+    before = attack(day)
+    self.assertTrue(day.battle(self.foe("curse")))
+    self.assertEqual(attack(day), before)  # お祓い: 下がらない
+    self.assertFalse(day.cursed)
+
+
 class PartyBattleTest(unittest.TestCase):
   """何人かで力を合わせて戦う（#72）。1 人なら Day.battle と同じ戦い。"""
 
@@ -2626,12 +2731,7 @@ class SkillTest(unittest.TestCase):
     for sk in WORLD["skills"].values():
       by_slot.setdefault(sk["slot"], []).append(sk["id"])
     self.assertEqual(sorted(by_slot), sorted(W.SLOTS))
-    sizes = {
-      "weapon": 11,
-      "helmet": 11,
-      "shield": 12,
-      "accessory": 11,
-    }  # 対策を #362 で武器・頭・胴に、#368 で胴・御守に足した
+    sizes = dict.fromkeys(("weapon", "helmet", "shield", "accessory"), 12)  # 対策を #362・#368・#370 で足した
     for slot, ids in by_slot.items():
       self.assertEqual(len(ids), sizes[slot], slot)
     self.assertFalse([sk["id"] for sk in WORLD["skills"].values() if "kind" in sk])  # 系統はなくした（#366）

@@ -1050,6 +1050,10 @@ class Day:
     same_day = used.get("date") == today.isoformat()
     self.endured = bool(same_day and used.get("endured"))
     self.decoyed = bool(same_day and used.get("decoyed"))
+    self.cursed = bool(same_day and used.get("cursed"))  # 今日、祟られたか（その日の残りの戦いで攻撃が下がる。#370）
+    self.on_road: str | None = None  # 道の出来事の戦いか（"road"＝道を進む途中・"stroll"＝散策。化かし・呼び寄せ）
+    self.lost_way = False  # 化かしで道に迷ったか（その行動では道が進まない）
+    self.summoned = False  # 呼び寄せで仲間を呼ばれたか（勝ったあと、もう 1 体と戦う）
     self.hunting = False  # 討伐の連戦の途中か（スキルの息継ぎ）
     self.smithed = False  # 今日、鍛冶屋でスキルを付けたか（1 日 1 回）
     self.forged = bool(same_day and used.get("forged"))  # 今日、★★★★武具を生成したか（1 日 1 回）
@@ -1186,6 +1190,8 @@ class Day:
       atk = monster["atk"]
     if trait == "swarm" and sk("swarm_guard"):
       hits = max(1, hits - 1)
+    if self.cursed:  # 祟り: その日の残りの戦いは、攻撃が下がる（#370）
+      s = dict(s, atk=max(1, W.half_up(s["atk"] * self.world["traits"]["curse"]["value"])))
     spd = s["spd"]
     mspd = monster.get("spd", spd)
     return {
@@ -1224,6 +1230,7 @@ class Day:
     """物の怪を倒したあと（経験値・お金・スキル・毒・盗み）。c は ready の支度。
     何人かで戦ったときは、経験値は全員が満額、お金は物の怪のお金を人数で割った額（切り捨て。合計が物の怪のお金を超えない。#72）。"""
     hero, trait, sk = self.hero, monster.get("trait"), self.skill
+    value = self.world["traits"].get(trait, {}).get("value")  # 化かし・呼び寄せの確率（#370）
     items, usual_wpn = self.world["items"], equipment(self.world, self.state)["weapon"]
     rate, weapon, accessory = c["rate"], c["weapon"], c["accessory"]
     exp = monster["exp"]
@@ -1262,6 +1269,18 @@ class Day:
         hero["hp"] -= lost
         self.log(f"毒で HP が {lost} 減った")
         self.use_potion()
+    elif (
+      trait == "trick" and self.on_road == "road" and not sk("pathfinder") and self.rng.random() < value
+    ):  # 化かし（#370）
+      self.lost_way = True
+      self.log("化かされて、道に迷った")
+    elif trait == "summon" and self.on_road and not sk("silence") and self.rng.random() < value:  # 呼び寄せ
+      self.summoned = True
+      self.log("倒れぎわに、仲間を呼んだ")
+    elif trait == "curse" and not sk("purify") and not self.cursed:  # 祟り: その日の残りの戦いで攻撃が下がる
+      self.cursed = True
+      self.remember("cursed")
+      self.log("祟られて、力が出なくなった")
     elif (  # 盗み: 盗む確率と銭の範囲は traits.thief（#364）
       trait == "thief"
       and not sk("anti_theft")
@@ -1784,8 +1803,17 @@ class Day:
       if gap and monster["level"] <= self.hero["level"] - gap:  # 露払い: 弱い物の怪は戦わずに追い払う
         self.log(f"{self.monster_name(monster)}を追い払った")
         return True
-      if not self.battle(monster):
-        return False
+      self.on_road = "stroll" if stroll else "road"
+      try:
+        if not self.battle(monster):
+          return False
+        if self.summoned:  # 呼び寄せ: 同じ物の怪がもう 1 体。HP は減ったまま続けて戦う（呼ばれた 1 体は呼ばない。#370）
+          self.log(f"{self.monster_name(monster)}がもう 1 体現れた")
+          self.on_road = None
+          if not self.battle(monster):
+            return False
+      finally:
+        self.on_road, self.summoned = None, False
     elif kind == "treasure":
       chances = self.cfg["stroll_treasure" if stroll else "road_treasure"]
       found = self.rng.choices(list(chances), list(chances.values()))[0]
@@ -1831,6 +1859,9 @@ class Day:
     state["road"] = road
     if not self.road_event(origin, road["to"]):
       return False
+    if self.lost_way:  # 化かし: 道に迷って、この行動では進まない（#370）
+      self.lost_way = False
+      road["left"] += 1
     if road["left"] > 0:  # まだ道の途中
       return True
     state.update(place=road["to"], road=None)
@@ -1884,6 +1915,9 @@ class Day:
     else:
       if not self.road_event(quest["report"], quest["place"]):
         return False
+      if self.lost_way:  # 化かし: 道に迷って、この行動では進まない（#370）
+        self.lost_way = False
+        return True
       quest["away"] += 1 if phase[0] == "go" else -1
     phase[1] -= 1
     if phase[1] <= 0:
