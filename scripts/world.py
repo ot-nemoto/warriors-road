@@ -44,7 +44,8 @@ TERRAIN_NAMES = {
   "volcano": "火山",
   "sea": "海",
 }
-TRAITS = ("first_strike", "poison", "swarm", "fierce", "armored", "thief")
+TRAITS = ("first_strike", "poison", "swarm", "fierce", "armored", "thief", "wounded", "regen", "phantom")
+VALUE_TRAITS = ("wounded", "regen", "phantom")  # 戦いで value（倍率・割合・確率）を使う性質（#362）
 REWARD_STATS = ("hp", "atk", "def", "spd", "dex")  # 物の怪の強さ点に使う能力（season.json の monster_reward）
 QUEST_TYPES = ("hunt", "deliver")
 ROAD_EVENTS = ("battle", "treasure", "nothing")
@@ -966,6 +967,17 @@ def _check_monster_traits(c: _Check):
       "gold_rate" in traits[key] and (not _num(traits[key]["gold_rate"]) or traits[key]["gold_rate"] < 0)
     ):
       err(f"monsters.json の traits の {key}: gold_rate（倒したときのお金の倍率）は 0 以上の数にしてください")
+    if not isinstance(traits.get(key), dict):
+      continue
+    t = traits[key]
+    if not isinstance(t.get("logic"), str) or not t["logic"]:  # しくみ（スキルの logic と同じ。#362）
+      err(f"monsters.json の traits の {key}: logic（しくみ。文字列）を書いてください")
+    if "value" in t and (not _num(t["value"]) or t["value"] <= 0):
+      err(f"monsters.json の traits の {key}: value は正の数にしてください")
+    elif "value" not in t and ("value" in str(t.get("logic", "")) or key in VALUE_TRAITS):
+      err(f"monsters.json の traits の {key}: value（数）を書いてください")
+    elif key in ("regen", "phantom") and t["value"] >= 1:
+      err(f"monsters.json の traits の {key}: value は 1 より小さい割合にしてください")
 
 
 def _check_monsters(c: _Check, area_ids: set | None):

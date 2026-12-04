@@ -417,6 +417,11 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"]["monster_reward"]["weights"].update(luck=1), ["monster_reward"])
     self.assertError(lambda r: r["traits"]["poison"].update(score={"atk": "2"}), ["poison", "score"])
     self.assertError(lambda r: r["traits"]["thief"].update(gold_rate=-1), ["thief", "gold_rate"])
+    # 性質のしくみ（#362）: logic は必須、value は正の数、手負い・再生・幻は value が要る、再生・幻の value は 1 未満
+    self.assertError(lambda r: r["traits"]["fierce"].pop("logic"), ["fierce", "logic"])
+    self.assertError(lambda r: r["traits"]["regen"].pop("value"), ["regen", "value"])
+    self.assertError(lambda r: r["traits"]["wounded"].update(value=0), ["wounded", "value"])
+    self.assertError(lambda r: r["traits"]["phantom"].update(value=1), ["phantom", "value"])
 
     def both(r):  # score と gold_rate の両方が誤りなら、両方を 1 度に知らせる
       r["traits"]["thief"].update(score={"atk": "2"}, gold_rate=-1)

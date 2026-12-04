@@ -742,6 +742,79 @@ class RoadTest(unittest.TestCase):
     self.assertTrue(all(any(n in e for n in names) for e in fought), fought)
 
 
+class NewTraitTest(unittest.TestCase):
+  """手負い・再生・幻と、それを破るスキル（#362）。会心が出ないよう、もののふと物の怪の器用さを 0 にする。
+  もののふの攻撃は、物の怪の守り（0）に向けた damage の呼び出し、物の怪の攻撃は、もののふの守りに向けた呼び出しで見分ける。"""
+
+  def run_fight(self, trait, gears=((),), hp=60, atk=4, seed="n"):
+    """gears（もののふごとの装備）で、trait の物の怪と戦う。もののふごとに、与えたダメージと、受けた攻撃の攻撃力の並びを返す。"""
+    days, logs = [], []
+    for k, pairs in enumerate(gears):
+      state = G.new_state(WORLD, f"h{k}")
+      state["hero"].update(base_dex=0, max_hp=999, hp=999, potions=0)
+      state["inventory"] = gear(*pairs)
+      day = day_of(state, seed=f"{seed}{k}")
+      day.gain_exp = lambda exp: None  # レベルが上がると HP が戻るので、育てない
+      log = {"dealt": [], "taken_atk": []}
+      real = day.damage
+
+      def spy(attack, guard, dex=0, log=log, real=real, **kw):
+        dmg = real(attack, guard, dex, **kw)
+        if guard == 0:  # もののふの攻撃（物の怪の守りは 0）
+          log["dealt"].append(dmg)
+        else:  # 物の怪の攻撃
+          log["taken_atk"].append(attack)
+        return dmg
+
+      day.damage = spy
+      days.append(day)
+      logs.append(log)
+    monster = dict(WORLD["monsters"]["wild_dog"], hp=hp, atk=atk, dex=0, spd=1) | {"def": 0, "trait": trait}
+    won = G.party_battle(days, monster)
+    return won, logs, days
+
+  def test_wounded_hits_harder_below_half(self):
+    won, (log,), _ = self.run_fight("wounded", hp=200)
+    self.assertTrue(won)
+    self.assertEqual(log["taken_atk"][0], 4)  # はじめはそのまま
+    self.assertEqual(log["taken_atk"][-1], 6)  # 半分を切ったら 4 × 1.5
+    _, (calm,), _ = self.run_fight("wounded", gears=((("steel_shield", "calm_beast"),),), hp=200)
+    self.assertEqual(set(calm["taken_atk"]), {4})  # 鎮め: 増えない
+
+  def test_wounded_in_a_party_only_the_calm_one_is_spared(self):
+    _, (plain, calm), _ = self.run_fight("wounded", gears=((), (("steel_shield", "calm_beast"),)), hp=400)
+    self.assertIn(6, plain["taken_atk"])  # 誰の攻撃で半分を切っても、全員への攻撃が強くなる
+    self.assertEqual(set(calm["taken_atk"]) - {4}, set())  # 鎮めを着けたもののふへは増えない
+
+  def test_regen_heals_unless_severed(self):
+    def before_last(logs):  # とどめの一撃の前までに与えたダメージの合計
+      dealt = [x for log in logs for x in log["dealt"]]
+      return sum(dealt) - dealt[-1] if len(logs) == 1 else sum(dealt) - max(dealt)
+
+    won, logs, _ = self.run_fight("regen")
+    self.assertTrue(won)
+    self.assertGreaterEqual(before_last(logs), 60 + 3)  # 物の怪の番ごとに 60 × 5% ＝ 3 戻る
+    _, logs, _ = self.run_fight("regen", gears=((("iron_sword", "sever"),),))
+    self.assertLess(before_last(logs), 60)  # 断ち切り: 戻らない
+    _, logs, _ = self.run_fight(None)
+    self.assertLess(before_last(logs), 60)  # 性質なしも戻らない
+    # 何人かで戦うときは、1 人が断ち切りを持っていれば戻らない
+    _, logs, _ = self.run_fight("regen", gears=((), (("iron_sword", "sever"),)), hp=200)
+    self.assertLess(sum(x for log in logs for x in log["dealt"]), 200 + 20)
+
+  def test_phantom_makes_attacks_miss_unless_seen_through(self):
+    def hit_rate(gears):  # もののふは物の怪（速さ 1）の 2 倍以上速いので、物の怪の番 1 回につき 2 回攻撃する
+      _, (log,), days = self.run_fight("phantom", gears=gears, hp=3000, atk=1)
+      return len(log["dealt"]) / (2 * len(log["taken_atk"])), days[0].events
+
+    rate, events = hit_rate(((),))
+    self.assertTrue(0.68 <= rate <= 0.82, rate)  # 25% 外れる（当たるのは 75% ほど）
+    self.assertEqual(sum("すり抜けた" in e for e in events), 1)  # 日誌には 1 戦で 1 回だけ
+    rate, events = hit_rate(((("steel_helm", "see_through"),),))
+    self.assertGreater(rate, 0.98)  # 見破り: 外れない
+    self.assertFalse(any("すり抜けた" in e for e in events))
+
+
 class PartyBattleTest(unittest.TestCase):
   """何人かで力を合わせて戦う（#72）。1 人なら Day.battle と同じ戦い。"""
 
@@ -2479,13 +2552,14 @@ def gear(*pairs):
 class SkillTest(unittest.TestCase):
   """装備のスキル（#233）・入れ替え（#234）・性格のルール（#235）。"""
 
-  def test_every_slot_has_ten_skills_of_every_kind(self):
+  def test_every_slot_has_skills_of_every_kind(self):
     by_slot = {}
     for sk in WORLD["skills"].values():
       by_slot.setdefault(sk["slot"], []).append(sk["kind"])
     self.assertEqual(sorted(by_slot), sorted(W.SLOTS))
+    sizes = {"weapon": 11, "helmet": 11, "shield": 11, "accessory": 10}  # #362 で武器・頭・胴に対策を 1 つずつ足した
     for slot, kinds in by_slot.items():
-      self.assertEqual(len(kinds), 10, slot)
+      self.assertEqual(len(kinds), sizes[slot], slot)
       self.assertEqual(set(kinds), set(W.SKILL_KINDS), slot)  # どの部位にも、どの系統も 1 つ以上
 
   def test_smith_follows_the_personality(self):
