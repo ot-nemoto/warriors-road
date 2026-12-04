@@ -814,6 +814,12 @@ class NewTraitTest(unittest.TestCase):
     self.assertGreater(rate, 0.98)  # 見破り: 外れない
     self.assertFalse(any("すり抜けた" in e for e in events))
 
+  def test_phantom_in_a_party_only_the_one_who_sees_through_always_hits(self):
+    _, (plain, seer), days = self.run_fight("phantom", gears=((), (("steel_helm", "see_through"),)), hp=3000, atk=1)
+    self.assertTrue(any("すり抜けた" in e for e in days[0].events))
+    self.assertFalse(any("すり抜けた" in e for e in days[1].events))  # 見破りは、着けたもののふの攻撃だけに効く
+    self.assertGreater(len(seer["dealt"]), len(plain["dealt"]))
+
 
 class PartyBattleTest(unittest.TestCase):
   """何人かで力を合わせて戦う（#72）。1 人なら Day.battle と同じ戦い。"""
