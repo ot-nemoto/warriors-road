@@ -65,12 +65,12 @@ CSS = """
 --minus:#c0262d;color-scheme:light;
 --t-plain:#a9c25d;--t-forest:#2f6b3a;--t-jungle:#3f8f4f;--t-desert:#d9b36c;--t-wetland:#4f9a8c;--t-snow:#8fc3e0;
 --t-mountain:#8a7462;--t-volcano:#c4553a;--t-sea:#3f74b5;
---r1:#7a6450;--r2:#2f6fb5;--r3:#8b3fb5;--r4:#c2621c}
+--r1:#7a6450;--r2:#2f6fb5;--r3:#8b3fb5;--r4:#c2621c;--plus:#15803d}
 @media (prefers-color-scheme:dark){:root{--bg:#1f1a14;--card:#2a231b;--ink:#efe4cf;--sub:#bfae92;--line:#4a3d2c;
 --accent:#e0b878;--hero:#f87171;--minus:#f87171;color-scheme:dark;
 --t-plain:#b8d16a;--t-forest:#4f9a5c;--t-jungle:#5fb06e;--t-desert:#e3c483;--t-wetland:#62b5a6;--t-snow:#a8d4ee;
 --t-mountain:#a68d79;--t-volcano:#e07258;--t-sea:#6a9ad6;
---r1:#cdb99c;--r2:#7fb0f0;--r3:#c79af0;--r4:#f0a868}}
+--r1:#cdb99c;--r2:#7fb0f0;--r3:#c79af0;--r4:#f0a868;--plus:#6ee08a}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 'Hiragino Sans','Hiragino Kaku Gothic ProN',
 'Noto Sans JP','Yu Gothic',Meiryo,sans-serif}
@@ -182,12 +182,14 @@ font-size:18px;cursor:pointer}
 @media (max-width:480px){.zoom{right:4px;top:4px;gap:3px}.zoom button{width:28px;height:28px;font-size:15px}
 .zoom button.wide{padding:0 6px;font-size:12px}}
 .hp-head{display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:end;margin:16px 0 18px}
+.hp-head.no-por{grid-template-columns:minmax(0,1fr)}
 .hp-head .por-l{border-radius:10px}
 .hp-sub{color:var(--sub);font-size:14px;letter-spacing:.06em}
 h2.hp-name{font-size:30px;line-height:1.2;margin:0 0 8px;border:0;padding:0;font-weight:800}
 .hp-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
 .hp-chip{display:inline-flex;align-items:center;padding:2px 10px;border-radius:999px;font-size:13px;
-  background:var(--card);border:1px solid var(--line);white-space:nowrap}
+  background:var(--card);border:1px solid var(--line);overflow-wrap:anywhere;min-width:0}
+.hp-head .hp-chip{white-space:nowrap}
 .hp-chip.lv{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:bold}
 .hp-loc{font-size:15px;margin:2px 0 10px}
 .hp-meter{display:grid;grid-template-columns:4.5em minmax(0,1fr) auto;gap:8px;align-items:center;font-size:13px;
@@ -214,7 +216,8 @@ h2.hp-name{font-size:30px;line-height:1.2;margin:0 0 8px;border:0;padding:0;font
 .hp-stat .k,.hp-tile .k,.hp-slot .k{font-size:12px;color:var(--sub)}
 .hp-stat .v,.hp-tile .v{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.3}
 .hp-stat .d{font-size:11px;color:var(--sub)}
-.hp-stat .d.up{color:#15803d}
+.hp-stat .d.up{color:var(--plus)}
+.hp-stat .d.down{color:var(--minus)}
 .hp-about{font-size:13px;color:var(--sub)}
 .hp-gear{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .hp-slot{padding:8px 10px}
@@ -1755,9 +1758,10 @@ def hero_head(world: dict, hero: dict, state: dict) -> str:
     exp = '<div class="hp-meter exp"><span>経験値</span><span>上限</span><b></b></div>'
   else:
     exp = hp_meter("経験値", h["exp"], game.exp_need(world, h["level"]), "exp")
+  por = portrait(hero, "l", depth=1)
   return (
-    '<div class="hp-head">'
-    + portrait(hero, "l", depth=1)
+    ('<div class="hp-head">' if por else '<div class="hp-head no-por">')
+    + por
     + "<div>"
     + (f'<div class="hp-sub">{escape(hero["title"])}</div>' if hero.get("title") else "")
     + f'<h2 class="hp-name">{escape(hero["name"])}</h2>'
@@ -1823,7 +1827,10 @@ def hero_stats(world: dict, state: dict) -> str:
   tiles = []
   for key, name in HERO_STAT_NAMES.items():
     diff = st[key] - base[key]
-    note = f'<div class="d up">基本 {base[key]} +{diff}</div>' if diff > 0 else f'<div class="d">基本 {base[key]}</div>'
+    if diff:
+      note = f'<div class="d {"up" if diff > 0 else "down"}">基本 {base[key]} {diff:+d}</div>'
+    else:
+      note = f'<div class="d">基本 {base[key]}</div>'
     tiles.append(f'<div class="hp-stat"><div class="k">{name}</div><div class="v">{st[key]}</div>{note}</div>')
   trait, pers = game.hero_trait(world, state), game.personality(world, state)
   about = (
@@ -1835,11 +1842,13 @@ def hero_stats(world: dict, state: dict) -> str:
 
 def hero_gear(world: dict, state: dict) -> str:
   slots = []
-  for slot, iid in game.equipment(world, state).items():
-    if iid:
+  for slot, x in game.worn(world, state).items():
+    if x:
+      iid = x["id"]
+      name = view.item_label(world, iid) + game.equipment_skill_note(world, x)
       slots.append(
         f'<div class="hp-slot"><div class="k">{W.SLOT_NAMES[slot]}</div>'
-        f'<div class="n {rarity_class(world, iid)}">{escape(view.item_label(world, iid))}</div>'
+        f'<div class="n {rarity_class(world, iid)}">{escape(name)}</div>'
         f'<div class="p">{escape(view.item_power(world["items"][iid], world))}</div></div>'
       )
     else:

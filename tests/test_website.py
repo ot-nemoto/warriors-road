@@ -895,6 +895,35 @@ class SiteTest(unittest.TestCase):
       self.assertIn(f"<li>{escape(event)}</li>", html)
     self.assertNotIn("<h3>歴代のシーズン", html)  # 終えたシーズンがなければ出さない
 
+  def test_hero_page_gear_and_header(self):
+    """装備のスキルの札を出す。能力が装備で下がれば赤く出す。立ち絵がなければ見出しを 1 列にする（#378 のレビュー）。"""
+    entries, _, _ = party(1, 1)
+    hero, state = entries[0]
+    noted = next(
+      {"id": iid, "skill": sk}
+      for iid in sorted(WORLD["items"])
+      for sk in (None, *sorted(WORLD.get("skills") or {}))
+      if game.equipment_skill_note(WORLD, {"id": iid, "skill": sk})
+    )
+    slow = next(iid for iid in sorted(WORLD["items"]) if WORLD["items"][iid].get("spd", 0) < 0)
+    state["inventory"] = [noted, {"id": slow, "skill": None}]
+    worn = game.worn(WORLD, state)
+    html = website.build_hero(WORLD, hero, state)
+    for x in worn.values():
+      if x:
+        self.assertIn(escape(view.item_label(WORLD, x["id"]) + game.equipment_skill_note(WORLD, x)), html)
+    self.assertEqual(worn[WORLD["items"][noted["id"]]["slot"]], noted)  # どちらも、その部位にはこれしか持っていない
+    self.assertEqual(worn[WORLD["items"][slow]["slot"]]["id"], slow)
+    self.assertIn(escape(game.equipment_skill_note(WORLD, noted)), html)
+    st, base = game.stats(WORLD, state), state["hero"]["base_spd"]
+    self.assertLess(st["spd"], base)
+    self.assertIn(f'<div class="d down">基本 {base} {st["spd"] - base:+d}</div>', html)
+    self.assertIn('<div class="hp-head no-por">', html)  # 名簿に立ち絵がない
+    self.assertIn(
+      '<div class="hp-head"><a class="por por-l"',
+      website.build_hero(WORLD, {**hero, "portrait": "male-01-matsu"}, state),
+    )
+
   def test_hero_journal_folds_and_marks_seasons(self):
     """冒険の記録は直近 7 日を開き、それより前は「もっと見る」で開く。シーズンが変わった日に区切りを入れる（#378）。"""
     entries, _, _ = party(1, 10)
