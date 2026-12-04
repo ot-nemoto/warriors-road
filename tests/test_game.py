@@ -2577,6 +2577,7 @@ class SkillTest(unittest.TestCase):
     for slot, ids in by_slot.items():
       self.assertEqual(len(ids), sizes[slot], slot)
     self.assertFalse([sk["id"] for sk in WORLD["skills"].values() if "kind" in sk])  # 系統はなくした（#366）
+    self.assertFalse([k for k, t in WORLD["traits"].items() if "kind" in t])  # 物の怪の性質も同じ（#366）
 
   def test_smith_follows_the_personality(self):
     price = WORLD["skill_prices"]["rare"]
