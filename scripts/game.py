@@ -1209,6 +1209,10 @@ class Day:
       "calm_beast": trait == "wounded" and bool(sk("calm_beast")),  # 鎮め: 手負いの攻撃が増えない（#362）
       "sever": trait == "regen" and bool(sk("sever")),  # 断ち切り: 再生させない
       "see_through": trait == "phantom" and bool(sk("see_through")),  # 見破り: 幻でも外れない
+      "ward_bind": trait == "bind" and bool(sk("ward_bind")),  # 護符: 金縛りで休まない（#368）
+      "seal_drain": trait == "drain" and bool(sk("seal_drain")),  # 精気封じ: 精気吸いで戻らない
+      "bound": False,  # 金縛りで、次の自分の番を休むか
+      "was_bound": False,  # 金縛りにかかったか（日誌に 1 回だけ残す）
       "missed": False,  # 幻で攻撃が外れたか（日誌に 1 回だけ残す）
       "taken": 0,
       "max_hp": self.stats["max_hp"],
@@ -2081,7 +2085,9 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
   alive = list(sides)
   solo = len(sides) == 1
   trait = monster.get("trait")
-  value = sides[0]["day"].world["traits"].get(trait, {}).get("value")  # 手負い・再生・幻の倍率・割合・確率（#362）
+  value = (
+    sides[0]["day"].world["traits"].get(trait, {}).get("value")
+  )  # 手負い・再生・幻・金縛り・精気吸いの倍率・割合・確率（#362・#368）
 
   def strike(c: dict) -> int:
     d = c["day"]
@@ -2103,6 +2109,9 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
 
   def hero_turn(c: dict) -> bool:  # 物の怪を倒したら True
     nonlocal hp
+    if c["bound"]:  # 金縛り: この番は休む
+      c["bound"] = False
+      return False
     for _ in range(c["hero_hits"]):
       hp -= strike(c)
       if hp <= 0:
@@ -2123,6 +2132,8 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
       dmg = d.guard_skills(dmg, monster, c["spd"], c["mspd"])
       hero["hp"] -= dmg
       c["taken"] += dmg
+      if dmg > 0 and trait == "drain" and not c["seal_drain"]:  # 精気吸い: 与えたダメージの一部だけ戻る（#368）
+        hp = min(full, hp + max(1, W.half_up(dmg * value)))
       if hero["hp"] <= 0 and d.skill("endure") and not d.endured:  # 踏ん張り: 1 日 1 回、HP 1 で耐える
         d.endured = True
         d.remember("endured")
@@ -2140,8 +2151,17 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
         alive.remove(c)
         d.log(f"{d.monster_name(monster)}に敗れた" if solo else f"{d.monster_name(monster)}に倒された")
         return False if not alive else None
+      if (
+        dmg > 0 and trait == "bind" and not c["ward_bind"] and d.rng.random() < value
+      ):  # 金縛り: 倒れずに受けたら、次の番を休むことがある（乱数は金縛りのときだけ引く）
+        if not c["was_bound"]:
+          c["was_bound"] = True
+          d.log("金縛りで体が動かなくなった")
+        c["bound"] = True
       d.use_potion()
-      if dmg > 0 and d.skill("counter") and d.rng.random() < d.skill("counter"):  # 返し技
+      if (
+        dmg > 0 and not c["bound"] and d.skill("counter") and d.rng.random() < d.skill("counter")
+      ):  # 返し技（金縛りの間は出ない）
         hp -= strike(c)
         if hp <= 0:
           c["killer"] = True

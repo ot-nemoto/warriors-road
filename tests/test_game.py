@@ -743,25 +743,27 @@ class RoadTest(unittest.TestCase):
 
 
 class NewTraitTest(unittest.TestCase):
-  """手負い・再生・幻と、それを破るスキル（#362）。会心が出ないよう、もののふと物の怪の器用さを 0 にする。
+  """手負い・再生・幻（#362）、金縛り・精気吸い（#368）と、それを破るスキル。会心が出ないよう、もののふと物の怪の器用さを 0 にする。
   もののふの攻撃は、物の怪の守り（0）に向けた damage の呼び出し、物の怪の攻撃は、もののふの守りに向けた呼び出しで見分ける。"""
 
   def run_fight(self, trait, gears=((),), hp=60, atk=4, seed="n"):
-    """gears（もののふごとの装備）で、trait の物の怪と戦う。もののふごとに、与えたダメージと、受けた攻撃の攻撃力の並びを返す。"""
-    days, logs = [], []
+    """gears（もののふごとの装備）で、trait の物の怪と戦う。もののふごとに、与えたダメージと、受けた攻撃の攻撃力の並びを返す。
+    order には、全員の与えたダメージを攻撃した順に入れる（どのもののふの log からも同じ並びが見える）。"""
+    days, logs, order = [], [], []
     for k, pairs in enumerate(gears):
       state = G.new_state(WORLD, f"h{k}")
       state["hero"].update(base_dex=0, max_hp=999, hp=999, potions=0)
       state["inventory"] = gear(*pairs)
       day = day_of(state, seed=f"{seed}{k}")
       day.gain_exp = lambda exp: None  # レベルが上がると HP が戻るので、育てない
-      log = {"dealt": [], "taken_atk": []}
+      log = {"dealt": [], "taken_atk": [], "order": order}
       real = day.damage
 
       def spy(attack, guard, dex=0, log=log, real=real, **kw):
         dmg = real(attack, guard, dex, **kw)
         if guard == 0:  # もののふの攻撃（物の怪の守りは 0）
           log["dealt"].append(dmg)
+          log["order"].append(dmg)
         else:  # 物の怪の攻撃
           log["taken_atk"].append(attack)
         return dmg
@@ -819,6 +821,57 @@ class NewTraitTest(unittest.TestCase):
     self.assertTrue(any("すり抜けた" in e for e in days[0].events))
     self.assertFalse(any("すり抜けた" in e for e in days[1].events))  # 見破りは、着けたもののふの攻撃だけに効く
     self.assertGreater(len(seer["dealt"]), len(plain["dealt"]))
+
+  def test_bind_makes_heroes_skip_turns_unless_warded(self):
+    def turns(gears):  # 物の怪の番 1 回あたりの、もののふの番の数（もののふは 2 倍以上速いので、番ごとに 2 回攻撃する）
+      _, (log,), days = self.run_fight("bind", gears=gears, hp=3000, atk=1)
+      return len(log["dealt"]) / 2 / len(log["taken_atk"]), days[0].events
+
+    rate, events = turns(((),))
+    self.assertTrue(0.72 <= rate <= 0.88, rate)  # 攻撃を受けるたびに 20% で、次の番を休む
+    self.assertEqual(sum("体が動かなく" in e for e in events), 1)  # 日誌には 1 戦で 1 回だけ
+    rate, events = turns(((("lifeblood_charm", "ward_bind"),),))
+    self.assertGreater(rate, 0.98)  # 護符: 休まない
+    self.assertFalse(any("体が動かなく" in e for e in events))
+
+  def test_no_counter_while_bound(self):
+    # 金縛りと返し技を必ず起こす。物の怪に当てられるたびに動けなくなるので、返し技も出ない
+    with mock.patch.dict(WORLD["traits"]["bind"], value=0.999), mock.patch.dict(WORLD["skills"]["counter"], value=1.0):
+      _, (log,), _ = self.run_fight("bind", gears=((("steel_shield", "counter"),),), hp=3000, atk=1)
+    self.assertEqual(len(log["dealt"]), 2)  # はじめの番の 2 回だけ
+    with mock.patch.dict(WORLD["skills"]["counter"], value=1.0):
+      _, (log,), _ = self.run_fight(None, gears=((("steel_shield", "counter"),),), hp=3000, atk=1)
+    self.assertGreater(len(log["dealt"]), 2 * len(log["taken_atk"]))  # 金縛りがなければ、受けるたびに返す
+
+  def test_bind_in_a_party_only_the_warded_one_keeps_moving(self):
+    _, _, days = self.run_fight("bind", gears=((), (("lifeblood_charm", "ward_bind"),)), hp=3000, atk=1)
+    self.assertTrue(any("体が動かなく" in e for e in days[0].events))
+    self.assertFalse(any("体が動かなく" in e for e in days[1].events))  # 護符は、着けたもののふだけに効く
+
+  def test_drain_heals_by_half_the_damage_unless_sealed(self):
+    def fight(gears):
+      won, (log,), days = self.run_fight("drain", gears=gears, hp=300, atk=12)
+      self.assertTrue(won)
+      return log["dealt"], 999 - days[0].hero["hp"], len(log["taken_atk"])  # 与えた・受けたダメージ、受けた回数
+
+    dealt, taken, hits = fight(((),))
+    heal = taken * 0.5  # 1 回ごとに四捨五入するので、合計は 0.5 × 回数 までずれる
+    self.assertGreater(taken, 0)
+    self.assertLess(sum(dealt[:-1]), 300 + heal + hits / 2)  # とどめの前は、戻った分だけまだ残っている
+    self.assertGreaterEqual(sum(dealt), 300 + heal - hits / 2)  # 戻った分も削って倒した
+    dealt, taken, _ = fight(((("steel_shield", "seal_drain"),),))
+    self.assertGreater(taken, 0)
+    self.assertLess(sum(dealt[:-1]), 300)  # 精気封じ: 戻らない
+    self.assertGreaterEqual(sum(dealt), 300)
+
+  def test_drain_in_a_party_heals_only_from_the_unsealed_one(self):
+    _, (plain, sealed), days = self.run_fight("drain", gears=((), (("steel_shield", "seal_drain"),)), hp=600, atk=12)
+    taken = [999 - d.hero["hp"] for d in days]
+    self.assertTrue(all(taken), taken)
+    dealt = plain["order"]  # 2 人の与えたダメージを、攻撃した順に
+    heal, hits = taken[0] * 0.5, len(plain["taken_atk"])  # 戻るのは、精気封じのないもののふが受けた分だけ
+    self.assertLess(sum(dealt[:-1]), 300 * 2 + heal + hits / 2)  # とどめの前は、戻った分だけまだ残っている
+    self.assertGreaterEqual(sum(dealt), 300 * 2 + heal - hits / 2)
 
 
 class PartyBattleTest(unittest.TestCase):
@@ -2573,7 +2626,12 @@ class SkillTest(unittest.TestCase):
     for sk in WORLD["skills"].values():
       by_slot.setdefault(sk["slot"], []).append(sk["id"])
     self.assertEqual(sorted(by_slot), sorted(W.SLOTS))
-    sizes = {"weapon": 11, "helmet": 11, "shield": 11, "accessory": 10}  # #362 で武器・頭・胴に対策を 1 つずつ足した
+    sizes = {
+      "weapon": 11,
+      "helmet": 11,
+      "shield": 12,
+      "accessory": 11,
+    }  # 対策を #362 で武器・頭・胴に、#368 で胴・御守に足した
     for slot, ids in by_slot.items():
       self.assertEqual(len(ids), sizes[slot], slot)
     self.assertFalse([sk["id"] for sk in WORLD["skills"].values() if "kind" in sk])  # 系統はなくした（#366）

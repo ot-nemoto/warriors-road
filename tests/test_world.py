@@ -97,7 +97,9 @@ class DataTest(unittest.TestCase):
     - 同じ地方（海域）の同じ Lv の 2 体は、性質が重ならない（どちらも性質なし、もない）
     - 同じ Lv で、性質の組み合わせが同じ地方・海域は 2 つまで
     - 地方・海域ごとに、どの性質も Lv1〜7 と Lv8〜15 の両方にいる
-    - 性質なしは、道の物の怪全体の 3〜4 割"""
+      金縛り・精気吸い（#368）は、地方・海域のうち 5 か所ずつにだけいる。いる所では Lv1〜7 と Lv8〜15 の両方にいる
+      （性質が 11 あると、どこにも全部を置けば性質なしが 3 割を切るため）
+    - 性質なしは、道の物の怪全体の 25〜40%（#368 で、3 割から下げた。性質が 11 あると 3 割を保てないため）"""
     world = W.load_world()
     road = [m for m in world["monsters"].values() if W.on_road(m)]
     groups: dict[tuple, list] = {}
@@ -109,12 +111,16 @@ class DataTest(unittest.TestCase):
       key = (level, frozenset(traits))
       combos[key] = combos.get(key, 0) + 1
     self.assertEqual([k for k, n in combos.items() if n > 2], [])
-    for place in [*world["areas"], *world["seas"]]:
-      for trait in world["traits"]:
+    local = {"bind": 5, "drain": 5}  # 一部の地方・海域にだけいる性質と、いる所の数
+    places = [*world["areas"], *world["seas"]]
+    for trait in world["traits"]:
+      found = [p for p in places if any(trait in groups[(p, lv)] for lv in range(1, 16))]
+      self.assertEqual(len(found), local.get(trait, len(places)), trait)
+      for place in found:
         for low, high in ((1, 7), (8, 15)):
           self.assertTrue(any(trait in groups[(place, lv)] for lv in range(low, high + 1)), (place, trait, low, high))
     none = sum(1 for m in road if m.get("trait") is None)
-    self.assertTrue(0.3 <= none / len(road) <= 0.4, none)
+    self.assertTrue(0.25 <= none / len(road) <= 0.4, none)
 
   def test_trait_logic_matches_the_code(self):
     """性質のしくみ（logic）に書いた数が、コードの数（world.trait_effect、盗みの gold_rate）と合う（#362）。
