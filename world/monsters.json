@@ -135,7 +135,7 @@
   {"id": "tokai_15b", "name": "毒竜", "level": 15, "hp": 55, "atk": 19, "def": 5, "spd": 14, "dex": 6, "terrain": "mountain", "area": "tokai", "trait": "poison"},
   {"id": "hokuriku_01a", "name": "川獺", "level": 1, "hp": 13, "atk": 5, "def": 1, "spd": 8, "dex": 6, "terrain": "plain", "area": "hokuriku"},
   {"id": "hokuriku_01b", "name": "小蟹", "level": 1, "hp": 9, "atk": 3, "def": 1, "spd": 7, "dex": 6, "terrain": "sea", "trait": "swarm", "sea": "sea_of_japan"},
-  {"id": "hokuriku_01c", "name": "山蟻の群れ", "level": 1, "hp": 9, "atk": 3, "def": 1, "spd": 7, "dex": 6, "terrain": "forest", "area": "hokuriku", "trait": "swarm"},
+  {"id": "hokuriku_01c", "name": "雪鼠の群れ", "level": 1, "hp": 9, "atk": 3, "def": 1, "spd": 7, "dex": 6, "terrain": "snow", "area": "hokuriku", "trait": "swarm"},
   {"id": "hokuriku_02a", "name": "豆腐小僧", "level": 2, "hp": 19, "atk": 6, "def": 2, "spd": 6, "dex": 6, "terrain": "forest", "area": "hokuriku"},
   {"id": "poison_frog", "name": "大蝦蟇", "level": 2, "hp": 21, "atk": 8, "def": 2, "spd": 3, "dex": 6, "terrain": "mountain", "area": "hokuriku", "trait": "poison"},
   {"id": "hokuriku_03a", "name": "臼負い婆", "level": 3, "hp": 33, "atk": 12, "def": 3, "spd": 2, "dex": 6, "terrain": "sea", "sea": "sea_of_japan"},
