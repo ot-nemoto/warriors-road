@@ -13,6 +13,7 @@
   {"id": "hunter", "name": "手柄", "slot": "weapon", "text": "討伐の報酬が増える", "logic": "討伐の依頼の報酬 × value", "value": 1.2},
   {"id": "training", "name": "修練", "slot": "weapon", "text": "強い物の怪から多く学ぶ", "logic": "自分より Lv の高い物の怪を倒したら、経験値 × value", "value": 1.2},
   {"id": "sever", "name": "断ち切り", "slot": "weapon", "text": "再生する物の怪の傷を断つ", "logic": "性質「再生」の物の怪が HP を戻さなくなる（何人かで戦うときは、誰か 1 人が持っていれば効く）", "counter": {"trait": "regen"}},
+  {"id": "silence", "name": "口封じ", "slot": "weapon", "text": "仲間を呼ばせない", "logic": "性質「呼び寄せ」の物の怪が、仲間を呼ばない（倒したときの武器に付いていれば効く）", "counter": {"trait": "summon"}},
   {"id": "antidote", "name": "毒よけ", "slot": "helmet", "text": "毒にかからない", "logic": "毒の、倒したあとの HP の減りを 0 にする", "counter": {"trait": "poison"}},
   {"id": "insight", "name": "見切り", "slot": "helmet", "text": "先手の物の怪の先手を許さない", "logic": "性質「先手」を打ち消す", "counter": {"trait": "first_strike"}},
   {"id": "element_guard", "name": "魔除け", "slot": "helmet", "text": "属性のある物の怪の攻撃に強い", "logic": "属性のある物の怪から受けるダメージ × value（炎・氷・雷のどれでも）", "value": 0.77, "counter": {"element": true}},
@@ -24,6 +25,7 @@
   {"id": "keen_eye", "name": "目ざとい", "slot": "helmet", "text": "物の怪の持ち物を見逃さない", "logic": "物の怪を倒したときのお金 × value", "value": 1.1},
   {"id": "study", "name": "稽古", "slot": "helmet", "text": "経験を積みやすい", "logic": "物の怪の経験値 × value", "value": 1.1},
   {"id": "see_through", "name": "見破り", "slot": "helmet", "text": "幻を見破る", "logic": "性質「幻」で攻撃が外れる確率を 0% にする", "counter": {"trait": "phantom"}},
+  {"id": "pathfinder", "name": "道しるべ", "slot": "helmet", "text": "化かされても道に迷わない", "logic": "性質「化かし」で道に迷う確率を 0% にする", "counter": {"trait": "trick"}},
   {"id": "swarm_guard", "name": "群れ払い", "slot": "shield", "text": "群れの攻撃を減らす", "logic": "性質「群れ」の攻撃回数を 1 回減らす", "counter": {"trait": "swarm"}},
   {"id": "deflect", "name": "受け流し", "slot": "shield", "text": "凶暴な攻撃をいなす", "logic": "性質「凶暴」の攻撃の増え分を 0 にする", "counter": {"trait": "fierce"}},
   {"id": "counter", "name": "返し技", "slot": "shield", "text": "受けたらやり返す", "logic": "攻撃を受けたとき value の確率で、もののふが 1 回攻撃する", "value": 0.2},
@@ -46,7 +48,8 @@
   {"id": "treasure_hunt", "name": "宝探し", "slot": "accessory", "text": "宝箱が見つかりやすい", "logic": "道・散策の出来事で、宝箱の重み × value", "value": 1.5},
   {"id": "haggle", "name": "値切り", "slot": "accessory", "text": "店で安く買える", "logic": "店・旅籠・鍛冶屋の値段 × value（切り上げ）", "value": 0.9},
   {"id": "inspiration", "name": "悟り", "slot": "accessory", "text": "会心の一撃から学ぶ", "logic": "会心の一撃で倒したら、経験値 × value", "value": 1.5},
-  {"id": "ward_bind", "name": "護符", "slot": "accessory", "text": "金縛りを寄せつけない", "logic": "性質「金縛り」で番を休む確率を 0% にする", "counter": {"trait": "bind"}}
+  {"id": "ward_bind", "name": "護符", "slot": "accessory", "text": "金縛りを寄せつけない", "logic": "性質「金縛り」で番を休む確率を 0% にする", "counter": {"trait": "bind"}},
+  {"id": "purify", "name": "お祓い", "slot": "accessory", "text": "祟りを祓う", "logic": "性質「祟り」で攻撃が下がらない（倒したときの御守に付いていれば効く）", "counter": {"trait": "curse"}}
  ],
  "items": [
   {"id": "iron_sword", "name": "打刀", "slot": "weapon", "rarity": "common", "atk": 1, "price": 400, "text": "町の鍛冶屋が、ふつうに打った刀。ふつうがいちばん折れない、と鍛冶屋は言う"},
