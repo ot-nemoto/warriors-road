@@ -843,12 +843,12 @@ class PartyQuestTest(unittest.TestCase):
     state["hero"].update(hp=G.stats(self.world, state)["max_hp"], potions=3)
     return state
 
-  def elite_entry(self, guild, mid="yeti"):
-    q = next(q for q in self.world["town_quests"]["nagano"] if q.get("monster") == mid)
-    e = G.make_town_quest(self.world, q, "nagano", START)
+  def elite_entry(self, guild, mid="yeti", town="nagano"):
+    q = next(q for q in self.world["town_quests"][town] if q.get("monster") == mid)
+    e = G.make_town_quest(self.world, q, town, START)
     e.update(id="e1", posted=START.isoformat(), status="open", holder=None, returned=False)
     e.update(members=[], arrived=[], gather_until=None)
-    guild.setdefault("towns", {}).setdefault("nagano", []).append(e)
+    guild.setdefault("towns", {}).setdefault(town, []).append(e)
     return e
 
   def at_the_hunt(self, state, entry):
@@ -1019,7 +1019,7 @@ class PartyQuestTest(unittest.TestCase):
     day_b = G.Day(self.world, b, START, random.Random(2), guild, others)
     self.assertTrue(day_b.act())  # b が着いて、2 人で戦う
     self.assertEqual(entry["status"], "done")
-    self.assertEqual(guild["elite_kills"], 1)
+    self.assertEqual(guild["elite_kills"], {"bando": 1})  # 長野の大物なので、坂東の数（#345）
     for st in (a, b):
       self.assertEqual(st["quest"]["steps"], [["back", 2]])  # 倒したので帰る
       self.assertEqual(st["quest"]["progress"], 1)
@@ -1093,18 +1093,25 @@ class PartyQuestTest(unittest.TestCase):
     self.assertEqual(a["season_stats"]["quests_failed"], 0)  # 失敗にはしない
     self.assertFalse(any("依頼失敗" in e for e in day.events))
 
-  def test_boss_wakes_after_enough_elites(self):
-    guild = G.new_guild()
-    G.refresh_guild(self.world, guild, START, 1)
-    guild.update(elite_kills=self.world["season"]["party"]["boss_after_elites"] - 1)
-    self.world["monsters"]["yeti"].update(hp=50, atk=10)
-    entry = self.elite_entry(guild)
+  def win_elite(self, guild, mid="yeti", town="nagano"):
+    """a と b の 2 人で、town の大物 mid を討つ（必ず勝てるように弱くする）。"""
+    self.world["monsters"][mid].update(hp=50, atk=10)
+    entry = self.elite_entry(guild, mid, town)
     entry.update(members=["a", "b"], status="held", arrived=["a"], gather_until=START.isoformat())
-    a, b = self.hero("a"), self.hero("b")
+    a, b = self.hero("a", place=town), self.hero("b", place=town)
     for st in (a, b):
       self.at_the_hunt(st, entry)
     G.Day(self.world, b, START, random.Random(2), guild, {"a": a, "b": b}).act()
-    self.assertEqual((guild["elite_kills"], guild["awake"]), (0, ["den_lord"]))
+    self.assertEqual(entry["status"], "done")
+
+  def test_boss_wakes_after_enough_elites(self):
+    guild = G.new_guild()
+    G.refresh_guild(self.world, guild, START, 1)
+    need = self.world["season"]["party"]["boss_after_elites"]
+    guild.update(elite_kills={"bando": need - 1, "tokai": need - 1})
+    self.win_elite(guild)
+    # 坂東の大物を討ったので、坂東の主（酒呑童子）だけが目覚め、坂東の数だけ数え直す（#345）
+    self.assertEqual((guild["elite_kills"], guild["awake"]), ({"tokai": need - 1}, ["den_lord"]))
     G.refresh_guild(self.world, guild, START + timedelta(days=1), 1)
     boss = [e for e in guild["towns"]["kofu"] if e["monster"] == "den_lord"]
     self.assertEqual(len(boss), 1)  # 霊場への山道がつながる甲府に、主の依頼が出る（高札の枠とは別）
@@ -1112,6 +1119,53 @@ class PartyQuestTest(unittest.TestCase):
     self.assertEqual(boss[0]["steps"], [["go", 2], ["hunt", 1], ["back", 2]])
     self.assertTrue(G.quest_ok(self.world, boss[0]))
     self.assertIn("富士山の酒呑童子を討つ", G.quest_text(self.world, boss[0]))
+
+  def test_tokai_elites_wake_the_tokai_boss(self):
+    """東海の大物を決まった数だけ討つと、秋葉山の秋葉三尺坊が目覚め、浜松に主の依頼が出る（#345）。"""
+    guild = G.new_guild()
+    G.refresh_guild(self.world, guild, START, 1)
+    need = self.world["season"]["party"]["boss_after_elites"]
+    guild.update(elite_kills={"bando": need - 1, "tokai": need - 1})
+    self.win_elite(guild, "tenryu_serpent", "hamamatsu")
+    self.assertEqual((guild["elite_kills"], guild["awake"]), ({"bando": need - 1}, ["akiba_sanjakubo"]))
+    G.refresh_guild(self.world, guild, START + timedelta(days=1), 1)
+    boss = [e for e in guild["towns"]["hamamatsu"] if e["monster"] == "akiba_sanjakubo"]
+    self.assertEqual(len(boss), 1)
+    self.assertEqual((boss[0]["place"], boss[0]["party"], boss[0]["min_level"]), ("akiba", 3, 18))
+    self.assertTrue(G.quest_ok(self.world, boss[0]))
+    self.assertIn("秋葉山の秋葉三尺坊を討つ", G.quest_text(self.world, boss[0]))
+    self.assertFalse([e for t in guild["towns"].values() for e in t if e["monster"] == "den_lord"])
+
+  def test_elite_kills_before_areas_count_for_bando(self):
+    """#345 より前の高札は、大物を討った数が地方を分けない数なので、坂東の数として引き継ぐ。"""
+    need = self.world["season"]["party"]["boss_after_elites"]
+    self.assertEqual(G.elite_kills({"elite_kills": 3}), {"bando": 3})
+    self.assertEqual(G.elite_kills({"elite_kills": 0}), {})
+    self.assertEqual(G.elite_kills({}), {})  # まだ 1 体も討っていない（今の本番・開発の高札）
+    guild = G.new_guild()
+    G.refresh_guild(self.world, guild, START, 1)
+    guild["elite_kills"] = need - 1  # 古い形
+    self.win_elite(guild, "tenryu_serpent", "hamamatsu")  # 東海の大物を討っても、坂東の主は目覚めない
+    self.assertEqual((guild["elite_kills"], guild.get("awake")), ({"bando": need - 1, "tokai": 1}, []))
+    self.win_elite(guild)
+    self.assertEqual((guild["elite_kills"], guild["awake"]), ({"tokai": 1}, ["den_lord"]))
+
+  def test_defeating_a_boss_resets_only_its_area(self):
+    """主を倒すと、その主の地方の大物だけを数え直す（ほかの地方の数と、目覚めている主は残る。#345）。"""
+    guild = G.new_guild()
+    G.refresh_guild(self.world, guild, START, 1)
+    guild.update(elite_kills={"bando": 3, "tokai": 4}, awake=["den_lord", "akiba_sanjakubo"])
+    self.world["monsters"]["akiba_sanjakubo"].update(hp=50, atk=10)
+    entry = G.make_boss_quest(self.world, "akiba_sanjakubo", START)
+    entry.update(posted=START.isoformat(), status="held", holder=None, returned=False)
+    entry.update(members=["a", "b", "c"], arrived=["a", "b"], gather_until=START.isoformat())
+    guild["towns"]["hamamatsu"].append(entry)
+    heroes = {h: self.hero(h, place="hamamatsu") for h in ("a", "b", "c")}
+    for st in heroes.values():
+      self.at_the_hunt(st, entry)
+    G.Day(self.world, heroes["c"], START, random.Random(2), guild, heroes).act()
+    self.assertEqual(entry["status"], "done")
+    self.assertEqual((guild["elite_kills"], guild["awake"]), ({"bando": 3}, ["den_lord"]))
 
   def test_old_solo_elite_quest_is_dropped(self):
     guild = G.new_guild()

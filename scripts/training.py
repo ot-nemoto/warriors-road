@@ -81,6 +81,7 @@ TARGETS = (
   ("giant_centipede", 15, 2),
   ("ushi_oni", 15, 2),
   ("den_lord", 20, 3),
+  ("akiba_sanjakubo", 20, 3),  # 東海の主（#345）
 )
 
 

@@ -17,6 +17,11 @@ RAW_MONSTERS = {m["id"]: m for m in RAW["monsters"]}
 WORLD = W.build(copy.deepcopy(RAW))
 
 
+def den_lord(raw: dict) -> dict:
+  """読み込む前のデータの、酒呑童子（主）。"""
+  return next(m for m in raw["monsters"] if m["id"] == "den_lord")
+
+
 def errors_after(change) -> list[str]:
   raw = copy.deepcopy(RAW)
   change(raw)
@@ -385,7 +390,7 @@ class ValidateTest(unittest.TestCase):
 
   def test_elite_needs_a_town_hunt_quest(self):
     self.assertError(lambda r: r["monsters"][1].update(elite=True), ["giant_rat", "大物"])  # 狙える依頼がない
-    self.assertError(lambda r: r["monsters"][-1].update(elite=True), ["den_lord", "elite"])  # 主には付けない
+    self.assertError(lambda r: den_lord(r).update(elite=True), ["den_lord", "elite"])  # 主には付けない
 
   def test_monster_reward_is_checked(self):
     self.assertError(lambda r: r["monsters"][0].update(exp=9), ["wild_dog", "exp", "計算"])  # 経験値は書かない
@@ -405,16 +410,16 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"].pop("critical"), ["critical"])
 
   def test_boss_needs_a_dungeon(self):
-    self.assertError(lambda r: r["monsters"][-1].update(boss="edo"), ["den_lord", "boss"])
-    self.assertError(lambda r: r["monsters"][-1].update(boss=["fuji"]), ["den_lord", "boss"])  # 落ちない
+    self.assertError(lambda r: den_lord(r).update(boss="edo"), ["den_lord", "boss"])
+    self.assertError(lambda r: den_lord(r).update(boss=["fuji"]), ["den_lord", "boss"])  # 落ちない
 
   def test_boss_has_no_area(self):
-    self.assertError(lambda r: r["monsters"][-1].update(area="bando"), ["den_lord", "area"])  # 主は道に出ない
+    self.assertError(lambda r: den_lord(r).update(area="bando"), ["den_lord", "area"])  # 主は道に出ない
 
   def test_hunt_quest_cannot_target_the_boss(self):
     def boss_quest(r):
       q = r["town_quests"]["nagano"][0]
-      q["monster"] = r["monsters"][-1]["id"]
+      q["monster"] = den_lord(r)["id"]
 
     self.assertError(boss_quest, ["nagano_3", "主は狙えない"])
 
