@@ -8,11 +8,20 @@
   {"id": "saigoku", "name": "西国", "en": "Saigoku", "stone": "常盤玉", "stone_effect": "命の力を蓄え、体を支える"},
   {"id": "kyushu", "name": "九州", "en": "Kyushu", "stone": "熾焔鋼", "stone_effect": "熱く燃え、炎の力を宿す"}
  ],
+ "seas": [
+  {"id": "pacific", "name": "大海", "en": "Great Sea"},
+  {"id": "sea_of_japan", "name": "北海", "en": "Northern Sea"},
+  {"id": "inland_sea", "name": "内海", "en": "Inner Sea"}
+ ],
  "open": [
   "edo",
   "odawara",
   "kofu",
-  "nagano"
+  "nagano",
+  "sumpu",
+  "hamamatsu",
+  "kiyosu",
+  "ujiyamada"
  ],
  "starts": [
   "edo",
@@ -50,7 +59,7 @@
    "area": "ou",
    "region": "出羽",
    "emoji": "⚓",
-   "text": "最上川の河口の港町。米や紅花を積んだ船が日本海へ出ていく。冬の荒海では、船を呼ぶ声が聞こえるという",
+   "text": "最上川の河口の港町。米や紅花を積んだ船が北海へ出ていく。冬の荒海では、船を呼ぶ声が聞こえるという",
    "shop": ["iron_sword","iron_axe","wooden_helm","iron_helm","wooden_shield","iron_shield","soaring_leaf_charm","silkvine_charm","lifeblood_charm"],
    "pos": [1311,313],
    "quests_per_day": 4
@@ -107,10 +116,11 @@
    "region": "相模",
    "emoji": "🏯",
    "text": "相模の城下町。町ごと堀と土塁で囲む総構えは、箱根の峠を越えてくる物の怪への備えでもある",
-   "legendary_forge": true,
    "shop": ["iron_sword","iron_axe","wooden_helm","iron_helm","wooden_shield","iron_shield","soaring_leaf_charm","silkvine_charm","lifeblood_charm"],
    "pos": [1107,714],
-   "quests_per_day": 4
+   "quests_per_day": 4,
+   "legendary_forge": true,
+   "label": "down"
   },
   {
    "id": "kofu",
@@ -152,8 +162,23 @@
    "text": "駿河の城下町。京の文化が伝わった東国の都で、富士の峰を仰ぐ。東海道を行く旅人で、いつもにぎわう",
    "shop": ["iron_sword","iron_axe","wooden_helm","iron_helm","wooden_shield","iron_shield","soaring_leaf_charm","silkvine_charm","lifeblood_charm"],
    "pos": [1024,723],
+   "quests_per_day": 4
+  },
+  {
+   "id": "hamamatsu",
+   "type": "town",
+   "name": "浜松",
+   "en": "Hamamatsu",
+   "alias": "城下町",
+   "area": "tokai",
+   "region": "遠江",
+   "emoji": "🏯",
+   "text": "遠江の城下町。浜名湖と遠州灘にはさまれ、冬は乾いたからっ風が吹きつける。東の天竜川の渡しでは、川の物の怪に舟を引かれるという。北の秋葉山には、火をまとう天狗が棲むという",
+   "shop": ["iron_sword","iron_axe","wooden_helm","iron_helm","wooden_shield","iron_shield","soaring_leaf_charm","silkvine_charm","lifeblood_charm"],
+   "pos": [954,734],
    "quests_per_day": 4,
-   "label": "left"
+   "legendary_forge": true,
+   "label": "down"
   },
   {
    "id": "kiyosu",
@@ -234,7 +259,7 @@
    "area": "hokuriku",
    "region": "越前",
    "emoji": "⚓",
-   "text": "越前の港町。日本海の船の荷が集まり、峠を越えて京へ運ばれる。気比の松原には、狐火が灯るという",
+   "text": "越前の港町。北海の船の荷が集まり、峠を越えて京へ運ばれる。気比の松原には、狐火が灯るという",
    "shop": ["iron_sword","iron_axe","wooden_helm","iron_helm","wooden_shield","iron_shield","soaring_leaf_charm","silkvine_charm","lifeblood_charm"],
    "pos": [836,576],
    "quests_per_day": 5,
@@ -278,7 +303,7 @@
    "area": "kinai",
    "region": "摂津",
    "emoji": "🛕",
-   "text": "摂津の寺内町。石山本願寺を囲む大きな町で、淀川と瀬戸内海の舟運の要。今井町を経て、南の熊野へ向かう参詣の道も通る",
+   "text": "摂津の寺内町。石山本願寺を囲む大きな町で、淀川と内海の舟運の要。今井町を経て、南の熊野へ向かう参詣の道も通る",
    "shop": ["iron_sword","iron_axe","wooden_helm","iron_helm","wooden_shield","iron_shield","soaring_leaf_charm","silkvine_charm","lifeblood_charm"],
    "pos": [750,671],
    "quests_per_day": 5,
@@ -409,7 +434,17 @@
    "area": "bando",
    "region": "駿河・甲斐",
    "pos": [1071,689],
-   "label": "left"
+   "label": "right"
+  },
+  {
+   "id": "akiba",
+   "type": "dungeon",
+   "name": "秋葉山",
+   "en": "Mount Akiba",
+   "area": "tokai",
+   "region": "遠江",
+   "pos": [976,700],
+   "label": "up"
   },
   {
    "id": "kumano",
@@ -467,11 +502,19 @@
   },
   {
    "from": "kiyosu",
-   "to": "sumpu",
-   "distance": 4,
+   "to": "hamamatsu",
+   "distance": 3,
    "kind": "land",
-   "terrain": [["plain",64],["forest",33]],
-   "path": [[891,649],[897,671],[955,725],[971,729],[1019,729],[1025,723]]
+   "terrain": [["plain",57],["forest",41]],
+   "path": [[891,649],[897,671],[949,721],[949,729],[955,735]]
+  },
+  {
+   "from": "hamamatsu",
+   "to": "sumpu",
+   "distance": 2,
+   "kind": "land",
+   "terrain": [["plain",82],["forest",16]],
+   "path": [[955,735],[961,741],[967,741],[979,729],[1009,729],[1025,723]]
   },
   {
    "from": "sumpu",
@@ -690,6 +733,14 @@
    "path": [[1071,689],[1059,677],[1059,661],[1069,651]]
   },
   {
+   "from": "akiba",
+   "to": "hamamatsu",
+   "distance": 2,
+   "kind": "trail",
+   "terrain": [["plain",57],["forest",38]],
+   "path": [[977,701],[971,705],[967,727],[955,735]]
+  },
+  {
    "from": "kumano",
    "to": "imaicho",
    "distance": 5,
@@ -726,6 +777,7 @@
    "to": "shozui",
    "distance": 2,
    "kind": "sea",
+   "sea": "inland_sea",
    "terrain": [["sea",100]],
    "path": [[750,671],[741,671],[725,671],[683,711],[675,715],[661,715],[659,713],[655,713],[649,707],[634,707]]
   },
@@ -734,6 +786,7 @@
    "to": "funai",
    "distance": 2,
    "kind": "sea",
+   "sea": "inland_sea",
    "terrain": [["sea",100]],
    "path": [[456,612],[455,617],[455,631],[433,653],[425,653],[421,655],[373,703],[351,703],[335,719],[335,723]]
   },
@@ -742,6 +795,7 @@
    "to": "sakata",
    "distance": 8,
    "kind": "sea",
+   "sea": "sea_of_japan",
    "terrain": [["sea",100]],
    "path": [[836,576],[835,571],[835,563],[833,561],[833,549],[835,547],[835,523],[937,421],[945,417],[955,415],[975,395],[989,393],[991,391],[995,391],[999,387],[1005,387],[1007,385],[1081,385],[1135,331],[1139,331],[1141,329],[1273,329],[1293,309],[1307,309],[1309,311],[1311,313]]
   },
@@ -750,8 +804,9 @@
    "to": "edo",
    "distance": 6,
    "kind": "sea",
+   "sea": "pacific",
    "terrain": [["sea",100]],
-   "path": [[851,729],[853,727],[855,725],[869,725],[881,737],[955,739],[959,743],[973,747],[981,755],[987,755],[993,759],[1027,759],[1061,793],[1077,793],[1081,791],[1107,765],[1129,765],[1151,743],[1159,727],[1171,715],[1171,701],[1183,689],[1178,683]]
+   "path": [[851,729],[853,727],[855,725],[869,725],[881,737],[911,737],[913,739],[919,739],[935,755],[945,761],[1029,761],[1061,793],[1079,793],[1107,765],[1129,765],[1151,743],[1159,727],[1171,715],[1171,701],[1183,689],[1178,683]]
   }
  ]
 }

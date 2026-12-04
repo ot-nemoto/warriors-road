@@ -17,6 +17,11 @@ RAW_MONSTERS = {m["id"]: m for m in RAW["monsters"]}
 WORLD = W.build(copy.deepcopy(RAW))
 
 
+def den_lord(raw: dict) -> dict:
+  """読み込む前のデータの、酒呑童子（主）。"""
+  return next(m for m in raw["monsters"] if m["id"] == "den_lord")
+
+
 def errors_after(change) -> list[str]:
   raw = copy.deepcopy(RAW)
   change(raw)
@@ -65,18 +70,98 @@ class DataTest(unittest.TestCase):
       self.assertTrue(info["monsters"], key)
       ends = {world["places"][p]["area"] for p in key}
       for mid, weight in info["monsters"]:
-        self.assertIn(world["monsters"][mid]["area"], ends)  # 両端の町の地方の物の怪（#265）
+        if info["sea"]:  # 航路は、その海域の物の怪（#347）
+          self.assertEqual(world["monsters"][mid]["sea"], info["sea"])
+        else:  # 両端の町の地方の物の怪（#265）
+          self.assertIn(world["monsters"][mid]["area"], ends)
         self.assertIn(world["monsters"][mid]["terrain"], info["terrain"])  # 道の地形に住む物の怪（#267）
         self.assertGreater(weight, 0)
 
   def test_each_area_has_two_monsters_per_level(self):
+    """道の物の怪は、陸の地方も海域も Lv ごとに 2 体ずつ（陸の地方は #354 でそろえた）。
+    陸の地方は海に住む物の怪を持たない（海は海域。#347）。"""
     world = W.load_world()
     road = [m for m in world["monsters"].values() if W.on_road(m)]
     for area in world["areas"]:
-      levels = sorted(m["level"] for m in road if m["area"] == area)
-      self.assertEqual(levels, sorted(list(range(1, 16)) * 2), area)
+      here = [m for m in road if m.get("area") == area]
+      self.assertFalse([m["id"] for m in here if m["terrain"] == "sea"], area)
+      self.assertEqual(sorted(m["level"] for m in here), sorted(list(range(1, 16)) * 2), area)
+    for sea in world["seas"]:
+      here = [m for m in road if m.get("sea") == sea]
+      self.assertEqual(sorted(m["level"] for m in here), sorted(list(range(1, 16)) * 2), sea)
     names = [m["name"] for m in world["monsters"].values()]
-    self.assertEqual(len(names), len(set(names)))  # 地方どうしで名前が重ならない
+    self.assertEqual(len(names), len(set(names)))  # 地方・海域どうしで名前が重ならない
+
+  def test_road_monster_traits_vary_by_area(self):
+    """道の物の怪の性質は、地方・海域ごとに振る（#355。坂東の型を写すのはやめた）。
+    - 同じ地方（海域）の同じ Lv の 2 体は、性質が重ならない（どちらも性質なし、もない）
+    - 同じ Lv で、性質の組み合わせが同じ地方・海域は 2 つまで
+    - 地方・海域ごとに、どの性質も Lv1〜7 と Lv8〜15 の両方にいる
+      金縛り・精気吸い（#368）は、地方・海域のうち 5 か所ずつにだけいる。いる所では Lv1〜7 と Lv8〜15 の両方にいる
+      （性質が 11 あると、どこにも全部を置けば性質なしが 3 割を切るため）
+      化かし・呼び寄せ・祟り（#370）は、地方・海域ごとにどれか 1 つだけが、1 体以上いる（3〜4 か所ずつ。Lv 帯は問わない。
+      まんべんなく出すより、性質の種類をそろえておくため）
+    - 性質なしは、道の物の怪全体の 25〜40%（#368 で、3 割から下げた。性質が 11 あると 3 割を保てないため）"""
+    world = W.load_world()
+    road = [m for m in world["monsters"].values() if W.on_road(m)]
+    groups: dict[tuple, list] = {}
+    for m in road:
+      groups.setdefault((m.get("area") or m.get("sea"), m["level"]), []).append(m.get("trait"))
+    combos: dict[tuple, int] = {}
+    for (place, level), traits in groups.items():
+      self.assertEqual(len(set(traits)), 2, (place, level, traits))
+      key = (level, frozenset(traits))
+      combos[key] = combos.get(key, 0) + 1
+    self.assertEqual([k for k, n in combos.items() if n > 2], [])
+    local = {"bind": 5, "drain": 5}  # 一部の地方・海域にだけいる性質と、いる所の数
+    after = ("trick", "summon", "curse")  # 戦いのあとに効く性質（#370）
+    places = [*world["areas"], *world["seas"]]
+    for place in places:
+      found = [m.get("trait") for m in road if (m.get("area") or m.get("sea")) == place and m.get("trait") in after]
+      self.assertEqual(len(set(found)), 1, (place, found))  # どれか 1 つだけ（1 体以上）
+    for trait in after:
+      found = [p for p in places if any(trait in groups[(p, lv)] for lv in range(1, 16))]
+      self.assertIn(len(found), (3, 4), trait)
+    for trait in [t for t in world["traits"] if t not in after]:
+      found = [p for p in places if any(trait in groups[(p, lv)] for lv in range(1, 16))]
+      self.assertEqual(len(found), local.get(trait, len(places)), trait)
+      for place in found:
+        for low, high in ((1, 7), (8, 15)):
+          self.assertTrue(any(trait in groups[(place, lv)] for lv in range(low, high + 1)), (place, trait, low, high))
+    none = sum(1 for m in road if m.get("trait") is None)
+    self.assertTrue(0.25 <= none / len(road) <= 0.4, none)
+
+  def test_trait_logic_matches_the_code(self):
+    """性質のしくみ（logic）に書いた数が、コードの数（world.trait_effect、盗みの gold_rate）と合う（#362）。
+    手引きに出る説明と、実際の戦いが食い違わないように。"""
+    world = W.load_world()
+    traits = world["traits"]
+    base = {"hp": 100, "atk": 100, "def": 10}
+    cases = {  # 性質: (logic に書いた数, trait_effect の HP・攻撃・守り・攻撃の回数)
+      "fierce": (("1.3", "÷ 2"), (100, 130, 5, 1)),
+      "armored": (("0.9", "× 2 + 1"), (100, 90, 21, 1)),
+      "swarm": (("1.5", "0.6", "2 回"), (150, 60, 10, 2)),
+    }
+    for trait, (words, effect) in cases.items():
+      e = W.trait_effect(dict(base, trait=trait))
+      self.assertEqual((e["hp"], e["atk"], e["guard"], e["hits"]), effect, trait)
+      for w in words:
+        self.assertIn(w, traits[trait]["logic"], trait)
+    for name in ("value", "steal", "gold_rate"):  # 盗みの数は書き写さず、データの名前で書く（手引きで値になる。#364）
+      self.assertIn(name, traits["thief"]["logic"])
+    self.assertEqual(W.trait_effect(dict(base, atk=1, trait="armored"))["atk"], 1)  # 1 以上
+    self.assertEqual(W.trait_effect(dict(base, atk=1, trait="swarm"))["atk"], 1)
+
+  def test_road_monster_names_match_their_traits(self):
+    """名前が性質を表す道の物の怪は、その性質（#355）。「〜の群れ」は群れ、名前に「毒」があれば毒。"""
+    world = W.load_world()
+    for m in world["monsters"].values():
+      if not W.on_road(m):
+        continue
+      if m["name"].endswith("の群れ"):
+        self.assertEqual(m.get("trait"), "swarm", m["id"])
+      if "毒" in m["name"]:
+        self.assertEqual(m.get("trait"), "poison", m["id"])
 
   def test_every_road_has_a_foe_for_every_level_even_before_opening(self):
     raw = copy.deepcopy(RAW)
@@ -90,25 +175,27 @@ class DataTest(unittest.TestCase):
 
   def test_every_terrain_has_a_foe_for_every_level(self):
     """道の地形ごとに、Lv1〜15 のどのもののふにも Lv −3〜+1 の物の怪が住む（#269）。陸路は両端の地方それぞれで、
-    航路の海は両端の地方を合わせて。Lv1〜2 の物の怪は地方に 4 体なので、地形が 5 つの北陸の雪原の Lv1 だけは除く。"""
+    航路はその海域で（#347）。"""
     raw = copy.deepcopy(RAW)
     raw["map"].pop("open", None)  # 開放していない道も
     world = W.build(raw)
     low, high = world["season"]["encounter_levels"]
     road_foes = [m for m in world["monsters"].values() if W.on_road(m)]
-    allowed = {("hokuriku", "snow", 1)}
     for r in raw["map"]["roads"]:
       if r.get("kind", "land") == "trail":
         continue
       areas = {world["places"][r["from"]]["area"], world["places"][r["to"]]["area"]}
       for t, _ in r["terrain"]:
         for level in range(1, 16):
-          here = {m["area"] for m in road_foes if m["terrain"] == t and level + low <= m["level"] <= level + high}
+          here = {
+            m.get("area") or m.get("sea")
+            for m in road_foes
+            if m["terrain"] == t and level + low <= m["level"] <= level + high
+          }
           if r.get("kind") == "sea":
-            self.assertTrue(here & areas, (r["from"], r["to"], t, level))
+            self.assertIn(r["sea"], here, (r["from"], r["to"], t, level))
           else:
-            for area in areas - here:
-              self.assertIn((area, t, level), allowed, (r["from"], r["to"]))
+            self.assertFalse(areas - here, (r["from"], r["to"], t, level))  # 北陸の雪原の Lv1 も #354 で埋めた
 
   def test_road_weights_follow_the_terrain_shares(self):
     world = W.load_world()
@@ -128,13 +215,22 @@ class DataTest(unittest.TestCase):
     self.assertAlmostEqual(sum(w for _, w in info["monsters"]), 1.0)  # 湿地の分は、住む物の怪のいる地形で分け直す
     self.assertEqual({RAW_MONSTERS[m]["terrain"] for m, _ in info["monsters"]}, {"plain"})
 
-  def test_area_without_monsters_on_the_road_is_left_out(self):
+  def test_sea_route_has_only_its_sea_monsters(self):
+    """航路に出るのは、その海域の物の怪だけ（両端の町の地方からは選ばない。#347）。開いていない航路も。"""
     raw = copy.deepcopy(RAW)
     raw["map"].pop("open", None)
+    for r in raw["map"]["roads"]:
+      r.pop("closed", None)
     world = W.build(raw)
-    info = world["road_info"][("ujiyamada", "edo")]  # 航路。坂東に海の物の怪はいないので、東海の物の怪だけ
-    self.assertEqual({world["monsters"][m]["area"] for m, _ in info["monsters"]}, {"tokai"})
-    self.assertAlmostEqual(sum(w for _, w in info["monsters"]), 1.0)
+    seas = {}
+    for r in raw["map"]["roads"]:
+      if r.get("kind") == "sea":
+        info = world["road_info"][(r["from"], r["to"])]
+        self.assertEqual({world["monsters"][m]["sea"] for m, _ in info["monsters"]}, {r["sea"]})
+        self.assertEqual(len(info["monsters"]), 30)  # その海域の物の怪すべて
+        self.assertAlmostEqual(sum(w for _, w in info["monsters"]), 1.0)
+        seas.setdefault(r["sea"], []).append((r["from"], r["to"]))
+    self.assertEqual(set(seas), set(world["seas"]))  # どの海域にも航路がある
 
   def test_broken_road_terrain_does_not_stop_the_quest_check(self):
     def change(r):
@@ -213,6 +309,37 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["map"]["roads"][0]["terrain"].append(["lava_sea", 5]), ["terrain"])
     self.assertError(lambda r: r["monsters"][0].update(terrain="moon"), ["wild_dog", "terrain"])
     self.assertError(lambda r: r["monsters"][0].update(trait="laser"), ["wild_dog", "trait"])
+
+  def test_seas_are_checked(self):
+    """海域（#347）: 航路は海域を持ち、海の物の怪は地方ではなく海域に入れる。海域は原石を持たない。"""
+
+    def road(r, kind):
+      return next(x for x in r["map"]["roads"] if x.get("kind", "land") == kind)
+
+    def monster(r, key):
+      return next(m for m in r["monsters"] if key in m)
+
+    self.assertError(lambda r: road(r, "sea").update(sea="moon"), ["sea", "海域"])
+    self.assertError(lambda r: road(r, "sea").pop("sea"), ["sea", "海域"])
+    self.assertError(lambda r: road(r, "land").update(sea="pacific"), ["航路にだけ"])
+    self.assertError(lambda r: monster(r, "sea").update(sea="moon"), ["sea", "seas"])
+    self.assertError(lambda r: monster(r, "sea").update(terrain="forest"), ["terrain は sea"])
+    self.assertError(lambda r: monster(r, "sea").update(area="tokai"), ["area と sea"])
+    self.assertError(lambda r: monster(r, "area").update(terrain="sea"), ["海域（sea）に入れて"])
+    self.assertError(lambda r: r["map"]["seas"][0].update(stone="塩"), ["原石は陸の地方だけ"])
+    self.assertError(lambda r: road(r, "sea").update(terrain=[["forest", 100]]), ["terrain は sea だけ"])
+    first = next(i for i, m in enumerate(RAW["monsters"]) if "sea" in m)
+    self.assertEqual(  # 形の誤りは、ほかの検査より先に知らせる（ほかの誤りが TypeError で隠れない）
+      errors_after(lambda r: monster(r, "sea").update(sea=["pacific"])),
+      [f"monsters.json の monsters[{first}]: sea は文字列にしてください"],
+    )
+    self.assertError(lambda r: road(r, "sea").update(sea=["pacific"]), ["sea は文字列"])
+    self.assertError(lambda r: r["map"]["seas"][0].update(id="tokai"), ["地方の ID と違う"])
+
+    def no_pacific(r):
+      r["monsters"] = [m for m in r["monsters"] if m.get("sea") != "pacific"]
+
+    self.assertError(no_pacific, ["pacific", "道の物の怪がいません"])
 
   def test_road_needs_a_monster_of_its_areas(self):
     def change(r):
@@ -318,7 +445,7 @@ class ValidateTest(unittest.TestCase):
 
   def test_elite_needs_a_town_hunt_quest(self):
     self.assertError(lambda r: r["monsters"][1].update(elite=True), ["giant_rat", "大物"])  # 狙える依頼がない
-    self.assertError(lambda r: r["monsters"][-1].update(elite=True), ["den_lord", "elite"])  # 主には付けない
+    self.assertError(lambda r: den_lord(r).update(elite=True), ["den_lord", "elite"])  # 主には付けない
 
   def test_monster_reward_is_checked(self):
     self.assertError(lambda r: r["monsters"][0].update(exp=9), ["wild_dog", "exp", "計算"])  # 経験値は書かない
@@ -326,6 +453,19 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"]["monster_reward"]["weights"].update(luck=1), ["monster_reward"])
     self.assertError(lambda r: r["traits"]["poison"].update(score={"atk": "2"}), ["poison", "score"])
     self.assertError(lambda r: r["traits"]["thief"].update(gold_rate=-1), ["thief", "gold_rate"])
+    # 性質のしくみ（#362）: logic は必須、value は正の数、手負い・再生・幻は value が要る、再生・幻の value は 1 未満
+    self.assertError(lambda r: r["traits"]["fierce"].pop("logic"), ["fierce", "logic"])
+    self.assertError(lambda r: r["traits"]["regen"].pop("value"), ["regen", "value"])
+    self.assertError(lambda r: r["traits"]["wounded"].update(value=0), ["wounded", "value"])
+    self.assertError(lambda r: r["traits"]["phantom"].update(value=1), ["phantom", "value"])
+    self.assertError(lambda r: r["traits"]["wounded"].update(value=0.8), ["wounded", "value"])  # 弱くなってしまう
+    # 盗みの値（#364）
+    self.assertError(lambda r: r["traits"]["thief"].update(value=1.5), ["thief", "value"])
+    self.assertError(lambda r: r["traits"]["thief"].pop("value"), ["thief", "value"])
+    self.assertError(lambda r: r["traits"]["thief"].update(steal=[20, 5]), ["thief", "steal"])
+    self.assertError(lambda r: r["traits"]["thief"].update(steal=[5]), ["thief", "steal"])
+    self.assertError(lambda r: r["traits"]["thief"].update(steal=[0, 20]), ["thief", "steal"])  # 0 文は盗まない
+    self.assertError(lambda r: r["traits"]["thief"].pop("gold_rate"), ["thief", "gold_rate"])  # logic に名前がある
 
     def both(r):  # score と gold_rate の両方が誤りなら、両方を 1 度に知らせる
       r["traits"]["thief"].update(score={"atk": "2"}, gold_rate=-1)
@@ -338,16 +478,16 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"].pop("critical"), ["critical"])
 
   def test_boss_needs_a_dungeon(self):
-    self.assertError(lambda r: r["monsters"][-1].update(boss="edo"), ["den_lord", "boss"])
-    self.assertError(lambda r: r["monsters"][-1].update(boss=["fuji"]), ["den_lord", "boss"])  # 落ちない
+    self.assertError(lambda r: den_lord(r).update(boss="edo"), ["den_lord", "boss"])
+    self.assertError(lambda r: den_lord(r).update(boss=["fuji"]), ["den_lord", "boss"])  # 落ちない
 
   def test_boss_has_no_area(self):
-    self.assertError(lambda r: r["monsters"][-1].update(area="bando"), ["den_lord", "area"])  # 主は道に出ない
+    self.assertError(lambda r: den_lord(r).update(area="bando"), ["den_lord", "area"])  # 主は道に出ない
 
   def test_hunt_quest_cannot_target_the_boss(self):
     def boss_quest(r):
       q = r["town_quests"]["nagano"][0]
-      q["monster"] = r["monsters"][-1]["id"]
+      q["monster"] = den_lord(r)["id"]
 
     self.assertError(boss_quest, ["nagano_3", "主は狙えない"])
 
@@ -370,7 +510,7 @@ class ValidateTest(unittest.TestCase):
     for p in world["places"].values():  # どの町・霊場にも地方と英語名がある
       self.assertIn(p["area"], world["areas"])
       self.assertTrue(p["en"])
-    self.assertEqual({world["places"][t]["area"] for t in world["towns"]}, {"bando"})
+    self.assertEqual({world["places"][t]["area"] for t in world["towns"]}, {"bando", "tokai"})
 
   def test_every_town_has_a_guild_size(self):
     self.assertError(lambda r: r["map"]["places"][0].pop("quests_per_day"), ["quests_per_day", "口入れ屋の規模"])
@@ -387,8 +527,23 @@ class ValidateTest(unittest.TestCase):
       self.assertTrue(a in opened and b in opened, (a, b))
     for r in world["trails"]:
       self.assertTrue({r["from"], r["to"]} & opened, r)
-    self.assertFalse(any(i["kind"] == "sea" for i in world["road_info"].values()))  # 江戸からの航路は出さない
+    # 江戸〜宇治山田の航路は開いている（#336 で閉じ、#347 で開けた）
+    self.assertEqual(world["road_info"][("edo", "ujiyamada")]["kind"], "sea")
     self.assertEqual(len(world["places"]), len(RAW["map"]["places"]))  # 町・霊場は地図に出す
+
+  def test_closed_road_stays_closed_even_if_both_towns_are_open(self):
+    raw = copy.deepcopy(RAW)
+    road = next(r for r in raw["map"]["roads"] if {r["from"], r["to"]} == {"ujiyamada", "edo"})
+    self.assertNotIn("closed", road)  # 今は開いている（#347）
+    road["closed"] = True
+    self.assertNotIn(("edo", "ujiyamada"), W.build(raw)["roads"])
+    road.pop("closed")
+    self.assertEqual(W.build(raw)["roads"][("edo", "ujiyamada")], road["distance"])  # 外すと開く
+
+    def bad(r):
+      next(x for x in r["map"]["roads"] if {x["from"], x["to"]} == {"ujiyamada", "edo"})["closed"] = "yes"
+
+    self.assertError(bad, ["closed"])
 
   def test_without_open_every_town_is_open(self):
     raw = copy.deepcopy(RAW)
@@ -442,7 +597,7 @@ class ValidateTest(unittest.TestCase):
       with self.subTest(town=town):
         raw = copy.deepcopy(RAW)
         for item in raw["items"]:
-          if item["rarity"] == "epic":
+          if item["rarity"] == "epic" and town in item["towns"]:
             item["towns"].remove(town)
         self.assertTrue(any(town in e and "epic" in e for e in W.validate(raw)))
         raw["season"]["rare_drops"] = False
@@ -563,6 +718,13 @@ class ValidateTest(unittest.TestCase):
       lambda r: r["season"]["item_points"]["weights"].update({"def": 0}), ["item_points"]
     )  # 0 は使えない
 
+  def test_tokai_legendary_forge_has_one_item_per_slot(self):
+    self.assertTrue(WORLD["places"]["hamamatsu"]["legendary_forge"])
+    items = [item for item in WORLD["items"].values() if item.get("forge_town") == "hamamatsu"]
+    self.assertEqual({item["slot"] for item in items}, set(W.SLOTS))
+    self.assertEqual(len(items), 4)
+    self.assertTrue(all(item["rarity"] == "legendary" and item.get("spd", 0) > 0 for item in items))  # 素早さを活かす
+
   def test_bando_legendary_forge_has_one_item_per_slot(self):
     self.assertEqual(
       {aid: area["stone"] for aid, area in WORLD["areas"].items()},
@@ -629,7 +791,6 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"].update(carry={"weapon": 3}), ["carry"])
     self.assertError(lambda r: r["season"].update(treasure_gold=[30, 10]), ["treasure_gold"])
     self.assertError(lambda r: r["skills"][0].update(slot="boots"), ["skills", "slot"])
-    self.assertError(lambda r: r["skills"][0].update(kind="magic"), ["skills", "kind"])
     self.assertError(lambda r: r["skills"][0].update(counter={"trait": "laser"}), ["skills", "counter"])
     self.assertError(lambda r: r["skill_prices"].update(common=1), ["skill_prices"])
     self.assertError(lambda r: r["skills"][1].pop("value"), ["skills", "value"])  # しくみに value を使うのに値がない

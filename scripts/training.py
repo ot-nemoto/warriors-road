@@ -71,7 +71,18 @@ def fight(
 TRIALS = 10_008
 POTIONS = 3
 TRAIT = "lucky"
-TARGETS = (("sea_monk", 15, 2), ("great_eagle", 15, 2), ("rock_golem", 15, 2), ("yeti", 15, 2), ("den_lord", 20, 3))
+TARGETS = (
+  ("sea_monk", 15, 2),
+  ("great_eagle", 15, 2),
+  ("rock_golem", 15, 2),
+  ("yeti", 15, 2),
+  ("nue", 15, 2),  # 東海の大物（#344）
+  ("tenryu_serpent", 15, 2),
+  ("giant_centipede", 15, 2),
+  ("ushi_oni", 15, 2),
+  ("den_lord", 20, 3),
+  ("akiba_sanjakubo", 20, 3),  # 東海の主（#345）
+)
 
 
 def measure_opponent(target: tuple[str, int, int], *, world: dict, trials: int, personalities: list[str]) -> dict:

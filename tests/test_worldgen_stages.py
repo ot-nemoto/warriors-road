@@ -315,6 +315,33 @@ class SeaStagesTest(unittest.TestCase):
       for x, y in pts[1:-1]:
         self.assertFalse(10 * STEP <= x < 40 * STEP and 28 * STEP <= y < 33 * STEP, (x, y))
 
+  def test_sea_path_keeps_clear_of_towns_on_the_way(self):
+    with toy_world(), mock.patch.dict(sea.pos, {"沖の町": (60, 70)}):  # 港 A と港 B のまっすぐな道の上
+      pts, _ = sea.sea_path("港 A", "港 B")
+      self.assertGreaterEqual(sea.clearance(pts, [(60, 70)]), sea.CLEAR)  # 町の印を避けて通る
+      self.assertEqual(sea.check(pts), 0)
+
+  def test_sea_path_uses_the_port_cells_even_near_another_town(self):
+    with toy_world(), mock.patch.dict(sea.pos, {"隣の町": (70, 100)}):  # 港 B の出入りのマスから 9px
+      pts, _ = sea.sea_path("港 A", "港 B")
+    self.assertEqual(pts[-1], PORTS["港 B"])
+
+  def test_sea_path_stops_when_towns_close_the_only_strait(self):
+    kind = toy_kind()
+    for j in range(30, 33):  # 海を横切る陸。西の端の 3 列だけ海峡として開ける
+      for i in range(3, 41):
+        kind[j][i] = "plain"
+    with toy_world(kind), mock.patch.dict(sea.pos, {"海峡の町": (3, 62)}), self.assertRaises(SystemExit) as cm:
+      sea.sea_path("港 A", "港 B")
+    self.assertIn("港 A-港 B", str(cm.exception))
+
+  def test_clearance_is_the_distance_to_the_nearest_segment(self):
+    pts = [(0, 0), (100, 0), (100, 100)]
+    self.assertAlmostEqual(sea.clearance(pts, [(50, 30)]), 30.0)  # 線分の途中へ垂直に
+    self.assertAlmostEqual(sea.clearance(pts, [(-30, -40)]), 50.0)  # 線分の端へ
+    self.assertAlmostEqual(sea.clearance(pts, [(50, 30), (120, 50)]), 20.0)  # 一番近い町
+    self.assertAlmostEqual(sea.clearance([(5, 5), (5, 5)], [(8, 9)]), 5.0)  # 長さ 0 の区間
+
   def test_check_counts_steps_on_land(self):
     with toy_world():
       self.assertEqual(sea.check([(0, 0), (10, 10), (20, 10), (30, 10)]), 0)  # 海の中
@@ -332,6 +359,15 @@ class SeaStagesTest(unittest.TestCase):
     with toy_world(), mock.patch.object(sea, "check", return_value=3), self.assertRaises(AssertionError) as cm:
       sea.main()
     self.assertIn("陸の上", str(cm.exception))
+
+  def test_main_refuses_a_route_close_to_a_town(self):
+    with (
+      toy_world(),
+      mock.patch.object(sea, "clearance", return_value=sea.CLEAR - 1),
+      self.assertRaises(AssertionError) as cm,
+    ):
+      sea.main()
+    self.assertIn("途中の町", str(cm.exception))
 
 
 class VectorizeMainTest(unittest.TestCase):
@@ -389,13 +425,29 @@ class BuildWorldMainTest(unittest.TestCase):
       encoding="utf-8",
     )
     paths.SEA.write_text(
-      json.dumps([{"from": "大坂", "to": "勝瑞", "cost": 120, "actions": 2, "path": path}]), encoding="utf-8"
+      json.dumps(
+        [
+          {"from": "大坂", "to": "勝瑞", "cost": 120, "actions": 2, "path": path},
+          {"from": "宇治山田", "to": "江戸", "cost": 300, "actions": 6, "path": path},
+        ]
+      ),
+      encoding="utf-8",
     )
     paths.BASE_SVG.write_text("<svg/>", encoding="utf-8")
 
-  def run_main(self):
+  # 試しの航路 2 本の海域（#347）。CLOSED は今は空なので、閉じる道の書き出しを見るために 1 本閉じる
+  SEAS = [
+    ("inland_sea", "内海", "Inner Sea", [("大坂", "勝瑞")]),
+    ("pacific", "大海", "Great Sea", [("宇治山田", "江戸")]),
+  ]
+
+  def run_main(self, seas=None, closed=(("宇治山田", "江戸"),)):
     with toy_world() as tmp:
-      with mock.patch.object(build_world, "kind", [["plain"] * 800 for _ in range(500)]):
+      with (
+        mock.patch.object(build_world, "kind", [["plain"] * 800 for _ in range(500)]),
+        mock.patch.object(build_world, "SEAS", self.SEAS if seas is None else seas),
+        mock.patch.object(build_world, "CLOSED", list(closed)),
+      ):
         self.setup_files(tmp)
         text = quiet(build_world.main)
       mp = json.loads((paths.REPO / "world" / "map.json").read_text(encoding="utf-8"))
@@ -406,21 +458,42 @@ class BuildWorldMainTest(unittest.TestCase):
   def test_writes_map_json_and_copies_the_base_map(self):
     text, mp, raw, svg = self.run_main()
     self.assertEqual(svg, "<svg/>")
-    self.assertIn("町・霊場 32、道 3", text)
+    self.assertIn("町・霊場 34、道 4", text)
     self.assertEqual([p["id"] for p in mp["places"]], [p["id"] for p in build_world.build_places()])
     self.assertEqual(mp["layout"], {"size": [1600, 1000], "background": "map-base.svg"})
     self.assertEqual(mp["open"], [build_world.pid(n) for n in build_world.OPEN])
 
   def test_roads_come_from_the_json_files(self):
     _, mp, _, _ = self.run_main()
-    land_road, trail, sea_road = mp["roads"]
+    land_road, trail, sea_road, closed_road = mp["roads"]
     self.assertEqual(
       (land_road["from"], land_road["to"], land_road["kind"], land_road["distance"]), ("edo", "odawara", "land", 2)
     )
     self.assertEqual((trail["from"], trail["to"], trail["kind"], trail["distance"]), ("fuji", "kofu", "trail", 1))
     self.assertEqual((sea_road["kind"], sea_road["terrain"]), ("sea", [["sea", 100]]))
+    self.assertEqual((sea_road["sea"], closed_road["sea"]), ("inland_sea", "pacific"))  # 航路の海域（#347）
+    self.assertNotIn("sea", land_road)
+    self.assertEqual([s["id"] for s in mp["seas"]], ["inland_sea", "pacific"])
     self.assertEqual(land_road["terrain"], [["plain", 100]])  # 全部が草原の地形
     self.assertEqual(land_road["path"], [[100, 100], [200, 120], [400, 300]])
+    self.assertNotIn("closed", sea_road)
+    self.assertEqual(
+      (closed_road["from"], closed_road["to"], closed_road["closed"]), ("ujiyamada", "edo", True)
+    )  # CLOSED
+
+  def test_closed_pair_without_a_road_stops(self):
+    with self.assertRaises(SystemExit) as cm:
+      self.run_main(closed=[("宇治山田", "江戸"), ("江戸", "長野")])
+    self.assertIn("nagano", str(cm.exception))
+
+  def test_every_sea_route_belongs_to_a_sea(self):
+    """航路はどれかの海域に入れ、海域に書いた航路は実際にある（書き間違いで止める。#347）。"""
+    with self.assertRaises(SystemExit) as cm:
+      self.run_main(seas=self.SEAS[:1])  # 宇治山田〜江戸の海域がない
+    self.assertIn("宇治山田", str(cm.exception))
+    with self.assertRaises(SystemExit) as cm:
+      self.run_main(seas=[*self.SEAS, ("sea_of_japan", "北海", "Northern Sea", [("敦賀", "酒田")])])
+    self.assertIn("tsuruga", str(cm.exception))
 
   def test_json_is_compact_where_it_should_be(self):
     _, _, raw, _ = self.run_main()

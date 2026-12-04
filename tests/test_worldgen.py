@@ -165,6 +165,17 @@ class CommittedMapTest(unittest.TestCase):
       self.assertEqual(r["kind"] == "trail", bool({r["from"], r["to"]} & dungeons), r)  # 霊場への道だけ trail
     self.assertEqual(len(MAP["roads"]), len({frozenset((r["from"], r["to"])) for r in MAP["roads"]}))  # 重複なし
 
+  def test_sea_roads_keep_clear_of_other_places(self):
+    """航路の線は、両端以外の町・霊場の印から sea.CLEAR 以上離れる（途中の町に寄ったように見えない）。"""
+    for r in MAP["roads"]:
+      if r["kind"] != "sea":
+        continue
+      for p in MAP["places"]:
+        if p["id"] in (r["from"], r["to"]):
+          continue
+        with self.subTest(road=(r["from"], r["to"]), place=p["id"]):
+          self.assertGreaterEqual(sea.clearance(r["path"], [p["pos"]]), sea.CLEAR)
+
 
 class TownTextTest(unittest.TestCase):
   """町の説明（lore.TEXT）は、サイトの町のページと docs/WORLD.md の町の一覧に出る。"""

@@ -313,7 +313,7 @@ def boss_town(world: dict, monster: dict) -> str | None:
 def elite_ok(world: dict, quest: dict) -> bool:
   """大物・主の討伐が、今の決まりで作られた依頼か（受けられるレベルが物の怪のレベルで、倒す数が町の依頼と同じで、
   人数・★・必要な行動力・達成報酬が今の決まり）。決まりを変える前に貼られた・受けられた依頼は捨てる
-  （#297 で ★・行動力・報酬を変えた雪女の依頼など）。大物・主でなければ True。"""
+  （#297 で ★・行動力・報酬を変えた雪女の依頼、#344 で物の怪を替えた東海の大物の依頼など）。大物・主でなければ True。"""
   target = world["monsters"].get(quest.get("monster"), {})
   if not target.get("elite") and not target.get("boss"):
     return True
@@ -325,7 +325,11 @@ def elite_ok(world: dict, quest: dict) -> bool:
       (q for q in world["town_quests"].get(quest.get("town"), []) if q["id"] == quest.get("template")), None
     )
     count, rank = (template["count"], template["rank"]) if template else (None, None)
-    ok = template is not None and (quest.get("report"), quest.get("place")) in world["roads"]
+    ok = (
+      template is not None
+      and template["monster"] == quest.get("monster")  # 町の依頼の物の怪が替わった（#344）
+      and (quest.get("report"), quest.get("place")) in world["roads"]
+    )
   if not ok:
     return False
   cost = sum(n for _, n in hunt_steps(world, quest["report"], quest["place"]))
@@ -627,7 +631,7 @@ def refresh_guild(world: dict, guild: dict, d: date, season: int, towns: list[st
   if guild.get("season") is not None and season < guild["season"]:
     return
   if guild.get("season") != season:
-    guild.update(season=season, towns={}, refreshed={}, elite_kills=0, awake=[])
+    guild.update(season=season, towns={}, refreshed={}, elite_kills={}, awake=[])
   boards, refreshed = guild.setdefault("towns", {}), guild.setdefault("refreshed", {})
   for town in [t for t in boards if t not in world["towns"]]:
     del boards[town]
@@ -769,6 +773,17 @@ def make_town_quest(world: dict, q: dict, town: str, d: date) -> dict:
     quest = {"type": "deliver", "place": q["to"], "report": q["to"], "monster": None, "count": 1}
   quest.update(template=q["id"], name=q["name"], rank=q["rank"], text=q.get("text", ""))
   return finish_quest(world, quest, town)
+
+
+def elite_kills(guild: dict) -> dict[str, int]:
+  """地方ごとの、大物を討った数（地方の ID → 数。高札の elite_kills。#345）。
+  #345 より前の高札は地方を分けずに数えていた。数のままなら坂東の数にする（本番では、東海を開放する前で坂東の大物しか
+  いなかった。開発のゲームでは #344 からの東海の大物も混じりうるが、2026-12-03 の R2 の高札には、どちらもまだ数がなかった）。"""
+  kills = guild.get("elite_kills")
+  if not isinstance(kills, dict):
+    kills = {"bando": kills} if isinstance(kills, int) and kills > 0 else {}
+    guild["elite_kills"] = kills
+  return kills
 
 
 def make_boss_quest(world: dict, mid: str, d: date) -> dict | None:
@@ -933,8 +948,8 @@ def encounters(world: dict, monsters: list, level: int, window: list | None = No
   near = min(gap(mid) for mid, _ in monsters)
   kept = [(mid, w) for mid, w in monsters if gap(mid) == near]
 
-  def home(mid: str) -> tuple:  # 物の怪の住む地方と地形
-    return lv[mid].get("area"), lv[mid]["terrain"]
+  def home(mid: str) -> tuple:  # 物の怪の住む地方（海の物の怪は海域。#347）と地形
+    return lv[mid].get("area") or lv[mid].get("sea"), lv[mid]["terrain"]
 
   total: dict[tuple, float] = {}  # 地方・地形ごとの重み（道のまま）と、残った物の怪の重み
   left: dict[tuple, float] = {}
@@ -1035,6 +1050,12 @@ class Day:
     same_day = used.get("date") == today.isoformat()
     self.endured = bool(same_day and used.get("endured"))
     self.decoyed = bool(same_day and used.get("decoyed"))
+    self.cursed = bool(same_day and used.get("cursed"))  # 今日、祟られたか（その日の残りの戦いで攻撃が下がる。#370）
+    self.on_road: str | None = (
+      None  # 道の出来事の戦いか（"road"＝道を進む途中で化かしも起きる・"other"＝散策など。呼び寄せ）
+    )
+    self.lost_way = False  # 化かしで道に迷ったか（その行動では道が進まない）
+    self.summoned = False  # 呼び寄せで仲間を呼ばれたか（勝ったあと、もう 1 体と戦う）
     self.hunting = False  # 討伐の連戦の途中か（スキルの息継ぎ）
     self.smithed = False  # 今日、鍛冶屋でスキルを付けたか（1 日 1 回）
     self.forged = bool(same_day and used.get("forged"))  # 今日、★★★★武具を生成したか（1 日 1 回）
@@ -1171,6 +1192,8 @@ class Day:
       atk = monster["atk"]
     if trait == "swarm" and sk("swarm_guard"):
       hits = max(1, hits - 1)
+    if self.cursed:  # 祟り: その日の残りの戦いは、攻撃が下がる（#370）
+      s = dict(s, atk=max(1, W.half_up(s["atk"] * self.world["traits"]["curse"]["value"])))
     spd = s["spd"]
     mspd = monster.get("spd", spd)
     return {
@@ -1191,6 +1214,14 @@ class Day:
       "divisor": sk("focus"),
       "mult": sk("crit_art"),
       "taken_mult": sk("crit_guard"),
+      "calm_beast": trait == "wounded" and bool(sk("calm_beast")),  # 鎮め: 手負いの攻撃が増えない（#362）
+      "sever": trait == "regen" and bool(sk("sever")),  # 断ち切り: 再生させない
+      "see_through": trait == "phantom" and bool(sk("see_through")),  # 見破り: 幻でも外れない
+      "ward_bind": trait == "bind" and bool(sk("ward_bind")),  # 護符: 金縛りで休まない（#368）
+      "seal_drain": trait == "drain" and bool(sk("seal_drain")),  # 精気封じ: 精気吸いで戻らない
+      "bound": False,  # 金縛りで、次の自分の番を休むか
+      "was_bound": False,  # 金縛りにかかったか（日誌に 1 回だけ残す）
+      "missed": False,  # 幻で攻撃が外れたか（日誌に 1 回だけ残す）
       "taken": 0,
       "max_hp": self.stats["max_hp"],
       "killing_crit": False,
@@ -1198,9 +1229,10 @@ class Day:
     }
 
   def win(self, monster: dict, c: dict) -> None:
-    """物の怪を倒したあと（経験値・お金・スキル・毒・盗み）。c は ready の支度。
+    """物の怪を倒したあと（経験値・お金・スキル・毒・盗み・化かし・呼び寄せ・祟り）。c は ready の支度。
     何人かで戦ったときは、経験値は全員が満額、お金は物の怪のお金を人数で割った額（切り捨て。合計が物の怪のお金を超えない。#72）。"""
     hero, trait, sk = self.hero, monster.get("trait"), self.skill
+    value = self.world["traits"].get(trait, {}).get("value")  # 化かし・呼び寄せの確率（#370）
     items, usual_wpn = self.world["items"], equipment(self.world, self.state)["weapon"]
     rate, weapon, accessory = c["rate"], c["weapon"], c["accessory"]
     exp = monster["exp"]
@@ -1239,8 +1271,25 @@ class Day:
         hero["hp"] -= lost
         self.log(f"毒で HP が {lost} 減った")
         self.use_potion()
-    elif trait == "thief" and not sk("anti_theft") and hero["gold"] > 0 and self.rng.random() < 0.4:  # 盗み
-      stolen = min(hero["gold"], self.rng.randint(5, 20))
+    elif (
+      trait == "trick" and self.on_road == "road" and not sk("pathfinder") and self.rng.random() < value
+    ):  # 化かし（#370）
+      self.lost_way = True
+      self.log("化かされて、道に迷った")
+    elif trait == "summon" and self.on_road and not sk("silence") and self.rng.random() < value:  # 呼び寄せ
+      self.summoned = True
+      self.log("倒れぎわに、仲間を呼んだ")
+    elif trait == "curse" and not sk("purify") and not self.cursed:  # 祟り: その日の残りの戦いで攻撃が下がる
+      self.cursed = True
+      self.remember("cursed")
+      self.log("祟られて、力が出なくなった")
+    elif (  # 盗み: 盗む確率と銭の範囲は traits.thief（#364）
+      trait == "thief"
+      and not sk("anti_theft")
+      and hero["gold"] > 0
+      and self.rng.random() < self.world["traits"]["thief"]["value"]
+    ):
+      stolen = min(hero["gold"], self.rng.randint(*self.world["traits"]["thief"]["steal"]))
       hero["gold"] -= stolen
       self.log(f"逃げ際に {stolen}文盗まれた")
     self.gain_exp(exp)
@@ -1738,13 +1787,14 @@ class Day:
     shift = dangers[danger]["shift"] if 0 <= danger < len(dangers) else 0
     return max(0, shift - (self.skill("caution") or 0)) if shift else 0  # 用心: 上がる Lv を小さくする
 
-  def road_event(self, a: str, b: str, stroll: bool = False) -> bool:
+  def road_event(self, a: str, b: str, stroll: bool = False, can_lose_way: bool = True) -> bool:
     """道を 1 行動進んだときの出来事。力尽きたら False。
-    stroll（散策）なら散策の表（stroll_events・stroll_treasure）。強い物の怪（strong_battle）は、もののふの Lv + stroll_strong_levels の物の怪。"""
+    stroll（散策）なら散策の表（stroll_events・stroll_treasure）。強い物の怪（strong_battle）は、もののふの Lv + stroll_strong_levels の物の怪。
+    can_lose_way が False なら、化かしで道に迷わない（何人かで受ける依頼の行き帰り。仲間を待たせないように。#370）。"""
     info = self.world["road_info"].get((a, b)) or self.trail_info(a, b)
     kinds, weights = zip(*self.event_weights(stroll).items())
     kind = self.rng.choices(kinds, weights)[0]
-    if kind in ("battle", "strong_battle"):  # 道の戦いは 1 体だけ（何体かと戦うのは討伐の依頼だけ）
+    if kind in ("battle", "strong_battle"):  # 道の戦いは 1 体だけ（呼び寄せでもう 1 体と続けて戦うことはある。#370）
       level = self.hero["level"] + self.danger_shift()
       window = self.cfg["stroll_strong_levels"] if kind == "strong_battle" else None
       mids, mw = zip(*encounters(self.world, info["monsters"], level, window))
@@ -1756,8 +1806,18 @@ class Day:
       if gap and monster["level"] <= self.hero["level"] - gap:  # 露払い: 弱い物の怪は戦わずに追い払う
         self.log(f"{self.monster_name(monster)}を追い払った")
         return True
-      if not self.battle(monster):
-        return False
+      # 化かしで迷うのは、道を進む途中だけ。呼び寄せは、散策の強い物の怪（Lv が高い）では起きない
+      self.on_road = None if kind == "strong_battle" else ("road" if not stroll and can_lose_way else "other")
+      try:
+        if not self.battle(monster):
+          return False
+        if self.summoned:  # 呼び寄せ: 同じ物の怪がもう 1 体。HP は減ったまま続けて戦う（呼ばれた 1 体は呼ばない。#370）
+          self.log(f"{self.monster_name(monster)}がもう 1 体現れた")
+          self.on_road = None
+          if not self.battle(monster):
+            return False
+      finally:
+        self.on_road, self.summoned = None, False
     elif kind == "treasure":
       chances = self.cfg["stroll_treasure" if stroll else "road_treasure"]
       found = self.rng.choices(list(chances), list(chances.values()))[0]
@@ -1803,6 +1863,9 @@ class Day:
     state["road"] = road
     if not self.road_event(origin, road["to"]):
       return False
+    if self.lost_way:  # 化かし: 道に迷って、この行動では進まない（#370）
+      self.lost_way = False
+      road["left"] += 1
     if road["left"] > 0:  # まだ道の途中
       return True
     state.update(place=road["to"], road=None)
@@ -1854,8 +1917,11 @@ class Day:
       self.log(f"討伐の目標を果たした（{quest['count']}体）")
       phase[1] = 1  # 何体いても 1 行動（前の形式の段取りも、ここで終わる）
     else:
-      if not self.road_event(quest["report"], quest["place"]):
+      if not self.road_event(quest["report"], quest["place"], can_lose_way=quest.get("party", 1) <= 1):
         return False
+      if self.lost_way:  # 化かし: 道に迷って、この行動では進まない（#370）
+        self.lost_way = False
+        return True
       quest["away"] += 1 if phase[0] == "go" else -1
     phase[1] -= 1
     if phase[1] <= 0:
@@ -1899,16 +1965,22 @@ class Day:
     entry["status"] = "done" if won else "failed"
     if won:
       self.party_loot(order, quest["town"], "boss" if target.get("boss") else "elite")
-      if target.get("boss"):  # 主を倒したら、大物を数え直す
+      kills = elite_kills(self.guild)
+      if target.get("boss"):  # 主を倒したら、その地方の大物を数え直す
         self.guild["awake"] = [m for m in self.guild.get("awake") or [] if m != quest["monster"]]
-        self.guild["elite_kills"] = 0
-      elif target.get("elite"):  # 大物を数える。決まった数を討つと、主が目覚める
-        self.guild["elite_kills"] = self.guild.get("elite_kills", 0) + 1
-        need = self.cfg["party"]["boss_after_elites"]
-        if self.guild["elite_kills"] >= need:
-          self.guild["elite_kills"] = 0
+        kills.pop(self.world["places"][target["boss"]].get("area"), None)
+      elif target.get("elite"):  # 大物を地方ごとに数える。決まった数を討つと、その地方の霊場の主が目覚める（#345）
+        area = self.world["places"][quest["town"]].get("area")
+        kills[area] = kills.get(area, 0) + 1
+        if kills[area] >= self.cfg["party"]["boss_after_elites"]:
+          del kills[area]
           for mid, m in self.world["monsters"].items():
-            if m.get("boss") and boss_town(self.world, m) and mid not in self.guild.setdefault("awake", []):
+            if (
+              m.get("boss")
+              and self.world["places"][m["boss"]].get("area") == area
+              and boss_town(self.world, m)
+              and mid not in self.guild.setdefault("awake", [])
+            ):
               self.guild["awake"].append(mid)
               for d in order:
                 d.log(f"大物が討たれ続け、{self.world['places'][m['boss']]['name']}の{m['name']}が目覚めた")
@@ -2050,10 +2122,20 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
   full = hp
   alive = list(sides)
   solo = len(sides) == 1
+  trait = monster.get("trait")
+  value = (
+    sides[0]["day"].world["traits"].get(trait, {}).get("value")
+  )  # 手負い・再生・幻・金縛り・精気吸いの倍率・割合・確率（#362・#368）
 
   def strike(c: dict) -> int:
     d = c["day"]
     d.crit = False
+    if trait == "phantom" and not c["see_through"] and d.rng.random() < value:  # 幻: 外れる（乱数は幻のときだけ引く）
+      c["killing_crit"] = False
+      if not c["missed"]:
+        c["missed"] = True
+        d.log("攻撃がすり抜けた")
+      return 0
     extra = {k: v for k, v in (("divisor", c["divisor"]), ("multiplier", c["mult"])) if v}  # スキルがなければ渡さない
     dmg = round(d.damage(c["s"]["atk"], c["guard"], c["s"]["dex"], **extra) * c["rate"])
     if d.skill("finisher") and hp <= full * 0.2:
@@ -2065,6 +2147,9 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
 
   def hero_turn(c: dict) -> bool:  # 物の怪を倒したら True
     nonlocal hp
+    if c["bound"]:  # 金縛り: この番は休む
+      c["bound"] = False
+      return False
     for _ in range(c["hero_hits"]):
       hp -= strike(c)
       if hp <= 0:
@@ -2078,10 +2163,15 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
     d, hero = c["day"], c["day"].hero
     for _ in range(c["hits"]):
       extra = {"multiplier": c["taken_mult"]} if c["taken_mult"] else {}
-      dmg = d.damage(c["atk"], c["s"]["def"], monster.get("dex", 6), **extra)
+      atk = c["atk"]
+      if trait == "wounded" and hp <= full * 0.5 and not c["calm_beast"]:  # 手負い: 半分を切ると攻撃が強くなる
+        atk = W.half_up(atk * value)
+      dmg = d.damage(atk, c["s"]["def"], monster.get("dex", 6), **extra)
       dmg = d.guard_skills(dmg, monster, c["spd"], c["mspd"])
       hero["hp"] -= dmg
       c["taken"] += dmg
+      if dmg > 0 and trait == "drain" and not c["seal_drain"]:  # 精気吸い: 与えたダメージの一部だけ戻る（#368）
+        hp = min(full, hp + max(1, W.half_up(dmg * value)))
       if hero["hp"] <= 0 and d.skill("endure") and not d.endured:  # 踏ん張り: 1 日 1 回、HP 1 で耐える
         d.endured = True
         d.remember("endured")
@@ -2099,8 +2189,17 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
         alive.remove(c)
         d.log(f"{d.monster_name(monster)}に敗れた" if solo else f"{d.monster_name(monster)}に倒された")
         return False if not alive else None
+      if (
+        dmg > 0 and trait == "bind" and not c["ward_bind"] and d.rng.random() < value
+      ):  # 金縛り: 倒れずに受けたら、次の番を休むことがある（乱数は金縛りのときだけ引く）
+        if not c["was_bound"]:
+          c["was_bound"] = True
+          d.log("金縛りで体が動かなくなった")
+        c["bound"] = True
       d.use_potion()
-      if dmg > 0 and d.skill("counter") and d.rng.random() < d.skill("counter"):  # 返し技
+      if (
+        dmg > 0 and not c["bound"] and d.skill("counter") and d.rng.random() < d.skill("counter")
+      ):  # 返し技（金縛りの間は出ない）
         hp -= strike(c)
         if hp <= 0:
           c["killer"] = True
@@ -2118,6 +2217,8 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
     result = monster_turn()
     if result is not None:
       return result
+    if trait == "regen" and hp < full and not any(c["sever"] for c in alive):  # 再生: 物の怪の番のあとに戻る
+      hp = min(full, hp + max(1, W.half_up(full * value)))
     for c in after:
       if c in alive and hero_turn(c):
         return True

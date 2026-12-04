@@ -7,7 +7,7 @@
   heroes.html         旅をしているもののふの一覧（居場所・能力・装備・今日の出来事）
   towns.html          町の情報（全部の町を地方ごとのタブで切り替える。説明・口入れ屋の規模・特産品・店・レア・道。開放していない町は「-」）
   items.html          開放した地域で手に入る武具（装備の種類ごとのタブ。珍しさで絞り込める）
-  monsters.html       開放した道に出る物の怪と主（地方ごとのタブ。街道の地形の割合・Lv・生息地・性質・属性・強さ。生息地で絞り込める）
+  monsters.html       開放した道に出る物の怪と主（地方・海域ごとのタブ。街道の地形の割合・航路・Lv・生息地・性質・属性・強さ。生息地で絞り込める）
   training.html       調練（戦闘シミュレーションの結果）
   guide.html          手引き（能力・もののふの特性・物の怪の性質・属性と相性・戦いの決まりの説明）
   guild.html          町ごとの口入れ屋の高札（地方ごとのタブ。珍しさで絞り込める。受けられた依頼は 引受済）
@@ -139,7 +139,7 @@ td.icon .tag,.items-table td .tag{margin-left:0}
 .pill:hover{border-color:#e8833a}
 .guide-nav{margin:4px 0 12px}
 svg.tri{display:block;max-width:100%;height:auto;color:var(--ink);margin:6px 0}
-.tag{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid #e8833a;border-radius:4px;color:#c2621c;font-size:11px}
+.tag{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid #e8833a;border-radius:4px;color:#c2621c;font-size:11px;white-space:nowrap}
 .chip{font:inherit;font-size:14px;font-weight:bold;color:var(--ink);background:var(--card);border:1.5px solid #f0a868;
 border-radius:999px;padding:4px 14px;cursor:pointer;box-shadow:0 0 0 2px rgba(240,168,104,.15)}
 .chip:hover{border-color:#e8833a}
@@ -157,6 +157,10 @@ touch-action:pan-y;cursor:grab}
 .zoom button{width:34px;height:34px;border:1px solid #a08b70;border-radius:6px;background:#fffaf0;color:#3f2f22;
 font-size:18px;cursor:pointer}
 .zoom button.wide{width:auto;padding:0 10px;font-size:13px}
+.zoom button[aria-pressed="true"]{background:#6b4a1f;border-color:#6b4a1f;color:#fffaf0}
+#map.no-cost .road-cost,#map.no-name .place-name{display:none}
+@media (max-width:480px){.zoom{right:4px;top:4px;gap:3px}.zoom button{width:28px;height:28px;font-size:15px}
+.zoom button.wide{padding:0 6px;font-size:12px}}
 """
 
 # 地図の拡大・移動（ホイール・ドラッグ・ボタン）。viewBox を変えるだけ。
@@ -178,7 +182,10 @@ v[0]-=(e.clientX-drag[0])*v[2]/r.width;v[1]-=(e.clientY-drag[1])*v[3]/r.height;d
 const end=()=>{drag=null;box.classList.remove('drag');};
 box.addEventListener('pointerup',end);box.addEventListener('pointercancel',end);
 document.getElementById('zin').onclick=()=>zoom(0.7);document.getElementById('zout').onclick=()=>zoom(1/0.7);
-document.getElementById('zhome').onclick=()=>{v=home.slice();set();};})();
+document.getElementById('zhome').onclick=()=>{v=home.slice();set();};
+// 行動回数の札と、町・霊場の名前の出し分け（#338。押されている＝出ている。状態は覚えない）
+for(const[id,cls]of[['tcost','no-cost'],['tname','no-name']]){const b=document.getElementById(id);
+b.onclick=()=>{const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',String(on));box.classList.toggle(cls,!on);};}})();
 """
 
 
@@ -245,9 +252,13 @@ def build_map(world: dict, today: date) -> str:
     svg = svg[svg.index("<svg") :]
     body.append(
       '<div id="map">' + svg + '<div class="zoom"><button id="zin" title="拡大">＋</button>'
-      '<button id="zout" title="縮小">－</button><button id="zhome" class="wide">全体</button></div></div>'
+      '<button id="zout" title="縮小">－</button><button id="zhome" class="wide">全体</button>'
+      '<button id="tcost" class="wide" aria-pressed="true" title="道の上の行動回数を出す・消す">行動回数</button>'
+      '<button id="tname" class="wide" aria-pressed="true" title="町と霊場の名前を出す・消す">名前</button></div></div>'
       '<p class="note">ホイールやボタンで拡大、ドラッグで移動できます。町や霊場の印にマウスを乗せると説明が出ます。'
-      f"道の上の数字は移動にかかる行動回数です（もののふは 1 日に {world['season']['actions_per_day']} 回行動します）。</p>"
+      f"道の上の数字は移動にかかる行動回数です（もののふは 1 日に {world['season']['actions_per_day']} 回行動します）。"
+      "霊場への山道は点線です。"
+      "「行動回数」「名前」のボタンで、道の上の数字と、町・霊場の名前を出したり消したりできます。</p>"
     )
   else:
     body.append('<p class="note">絵図はまだありません。</p>')
@@ -467,15 +478,24 @@ def build_guild(world: dict, entries: list[tuple[dict, dict]], today: date, guil
 
   groups = area_groups(world, world["towns"])
   party = world["season"].get("party") or {}
-  bosses = [m for mid, m in world["monsters"].items() if m.get("boss") and game.boss_town(world, m)]
-  awake = [world["monsters"][mid]["name"] for mid in guild.get("awake") or [] if mid in world["monsters"]]
+  bosses = [(mid, m) for mid, m in world["monsters"].items() if m.get("boss") and game.boss_town(world, m)]
+  kills = game.elite_kills(dict(guild))  # 地方ごとの、大物を討った数（#345）
   boss_note = ""
   if bosses and party:
+    lines = []
+    for mid, m in bosses:
+      place = world["places"][m["boss"]]
+      area = world["areas"].get(place.get("area"), {}).get("name", "")
+      name = f"{place['name']}の{m['name']}"
+      if mid in (guild.get("awake") or []):
+        lines.append(f"{name}: 目覚めている（{world['places'][game.boss_town(world, m)]['name']}に主の依頼が出る）")
+      else:
+        n = kills.get(place.get("area"), 0)
+        lines.append(f"{name}: {area}の大物を討った数 {n}/{party.get('boss_after_elites')} 体")
     boss_note = (
-      f'<p class="note">霊場の主: {"・".join(awake)}が目覚めている（霊場への山道がつながる町に、主の依頼が出る）。</p>'
-      if awake
-      else f'<p class="note">大物を討った数: {guild.get("elite_kills", 0)}/{party.get("boss_after_elites")} 体'
-      "（全員合わせて。そろうと霊場の主が目覚める）。</p>"
+      '<p class="note">霊場の主（その地方の大物が討たれ続けると目覚める）:<br>'
+      + "<br>".join(escape(line) for line in lines)
+      + "</p>"
     )
   body = [
     f"<h2>町の口入れ屋の高札（{today.isoformat()}）</h2>",
@@ -770,7 +790,12 @@ def build_monsters(world: dict) -> str:
       if place_order[a] > place_order[b] or not ({a, b} & set(members)):
         continue  # 同じ道は 1 度だけ。この地方（のまとまり）の町につながる道だけ
       # 地方をまたぐ道の物の怪は、その物の怪の地方のタブにだけ出す（地方のない・知らないまとまりは、道の物の怪を全部）
-      seen |= {mid for mid, _ in info["monsters"] if aid not in world["areas"] or monsters[mid].get("area") == aid}
+      seen |= {
+        mid
+        for mid, _ in info["monsters"]
+        if "sea" not in monsters[mid]  # 海域の物の怪は、海域のタブにだけ出す（#347）
+        and (aid not in world["areas"] or monsters[mid].get("area") == aid)
+      }
     if not set(members) & set(world["towns"]):  # 開放した町のない地方（#267）
       later = [mid for mid, m in monsters.items() if aid in world["areas"] and m.get("area") == aid and W.on_road(m)]
       later.sort(key=lambda m: (monsters[m]["level"], order.get(monsters[m]["terrain"], 99), m))
@@ -799,9 +824,10 @@ def build_monsters(world: dict) -> str:
       monster_table(rows)
       + '<p class="note">HP・攻・防は、性質の効果がかかる前の値です（たとえば「硬い」は戦いで守りが固くなります）。'
       "道で出会うのは、道の両端の町がある地方の物の怪のうち、道の地形（街道の円グラフ）に住み、もののふの Lv に近い物の怪です"
+      "（航路では、その海域の物の怪。海域のタブ）"
       '（<a href="guide.html">手引き</a>）。'
       "大物は道では出会わず、町の討伐の依頼で狙って戦います。"
-      "主は霊場の奥にいて、大物が討たれ続けると目覚めます（口入れ屋の高札）。"
+      "主は霊場の奥にいて、同じ地方の大物が討たれ続けると目覚めます（口入れ屋の高札）。"
       "大物・主は 1 人では勝てず、何人かで受ける依頼で戦います。</p></div>"
     )
 
@@ -835,24 +861,49 @@ def build_monsters(world: dict) -> str:
       + "</table></div>"
     )
 
+  def road_item(a: str, b: str) -> str:  # 道 1 本: 地形の割合の円グラフと、名前（行動回数）と、地形ごとの割合
+    shares = terrain_shares(monsters, world["road_info"][(a, b)]["monsters"])
+    legend = "".join(f"<li>{terrain_label(t)} {share_text(share)}</li>" for t, share in shares)
+    return (
+      f'<div class="road">{pie_svg(shares)}<div><div class="name">{escape(places[a]["name"])}〜'
+      f"{escape(places[b]['name'])}（{world['roads'][(a, b)]}）</div><ul>{legend}</ul></div></div>"
+    )
+
   def road_card(members: list[str]) -> str:  # この地方の町につながる、開放した街道と、その地形の割合
-    items = []
-    for (a, b), info in world["road_info"].items():
-      if place_order[a] > place_order[b] or not ({a, b} & set(members)):
-        continue
-      shares = terrain_shares(monsters, info["monsters"])
-      legend = "".join(f"<li>{terrain_label(t)} {share_text(share)}</li>" for t, share in shares)
-      items.append(
-        f'<div class="road">{pie_svg(shares)}<div><div class="name">{escape(places[a]["name"])}〜'
-        f"{escape(places[b]['name'])}（{world['roads'][(a, b)]}）</div><ul>{legend}</ul></div></div>"
-      )
+    items = [
+      road_item(a, b)
+      for (a, b), info in world["road_info"].items()
+      if place_order[a] < place_order[b] and {a, b} & set(members) and not info.get("sea")  # 航路は海域のタブ（#356）
+    ]
     if not items:
       return ""
+    return '<div class="card"><h3>街道</h3><div class="roads">' + "".join(items) + "</div></div>"
+
+  def sea_panel(sid: str) -> str:
+    """海域の物の怪（#347）。航路に出るのは、その海域の物の怪だけ。開いた航路がなければ、開くと出る物の怪を出す。"""
+    routes = [
+      (a, b)
+      for (a, b), info in world["road_info"].items()
+      if info.get("sea") == sid and place_order[a] < place_order[b]
+    ]
+    members = [m for m, x in monsters.items() if x.get("sea") == sid and W.on_road(x)]
+    members.sort(key=lambda m: (monsters[m]["level"], m))
+    shown.update(habitat(monsters[m]) for m in members)
+    if routes:  # 地方のタブの「街道」と同じ形の「航路」のカード（#356）
+      card = (
+        '<div class="card"><h3>航路</h3><div class="roads">'
+        + "".join(road_item(a, b) for a, b in routes)
+        + "</div></div>"
+      )
+    else:
+      card = (
+        '<div class="card"><p class="note">まだ開放されていません（この海域の航路は通れません）。'
+        "下の物の怪は、航路を開放すると出ます。</p></div>"
+      )
     return (
-      '<div class="card"><h3>街道</h3><div class="roads">'
-      + "".join(items)
-      + '</div><p class="note">かっこの中は移動にかかる行動回数。円グラフは、道で戦いになったときに、どの地形の物の怪が出るかの割合'
-      "（その地形に住む、道の両端の町がある地方の物の怪のうち、もののふの Lv に近い物の怪が出る）。</p></div>"
+      card
+      + monster_table([monster_row(mid) for mid in members])
+      + '<p class="note">HP・攻・防は、性質の効果がかかる前の値です。</p></div>'
     )
 
   groups = area_groups(world, towns)
@@ -866,11 +917,15 @@ def build_monsters(world: dict) -> str:
         road_card(members) + table(aid, members),
       )
     )
+  for sid, sea in world.get("seas", {}).items():  # 海域のタブは、地方のあとに（#347）
+    panels.append(tab_panel(sid, name_html(sea["name"], sea.get("en")), sea_panel(sid)))
   chips = [(h, habitat_label(h)) for h in (*W.TERRAINS, *HABITATS) if h in shown]  # 表に出した生息地だけ
   body = [
     "<h2>物の怪の情報</h2>",
     chip_filter("生息地", chips, "条件に合う物の怪はいません。"),
-    tab_bar([(aid, a["name"]) for aid, a, _ in groups]),
+    tab_bar(
+      [(aid, a["name"]) for aid, a, _ in groups] + [(sid, s["name"]) for sid, s in world.get("seas", {}).items()]
+    ),
     guide,
     *panels,
   ]
@@ -981,9 +1036,19 @@ def skill_logic(sk: dict) -> str:
   return text.replace("value", num)
 
 
+def trait_logic(t: dict) -> str:
+  """物の怪の性質のしくみの説明（スキルと同じく value を値にし、盗みの steal・gold_rate も値にする。#364）。"""
+  text = skill_logic(t)
+  if isinstance(t.get("steal"), list):
+    text = text.replace("steal", "〜".join(str(v) for v in t["steal"]))
+  if t.get("gold_rate") is not None:
+    text = text.replace("gold_rate", f"{t['gold_rate']:g}")
+  return text
+
+
 def skill_cards(world: dict, table) -> list[tuple[str, str]]:
   """手引きの「装備のスキル」と「持てる数と蔵」の節。"""
-  skills, kinds = world.get("skills") or {}, world.get("skill_kinds") or {}
+  skills = world.get("skills") or {}
   cards = []
   carry = world["season"].get("carry")
   if carry:
@@ -1010,11 +1075,11 @@ def skill_cards(world: dict, table) -> list[tuple[str, str]]:
   )
   for slot in W.SLOTS:
     rows = [
-      (escape(kinds.get(sk["kind"], sk["kind"])), skill_tag(sk["name"]), escape(sk["text"]), escape(skill_logic(sk)))
+      (skill_tag(sk["name"]), escape(sk["text"]), escape(skill_logic(sk)))
       for sk in skills.values()
       if sk["slot"] == slot
     ]
-    body += f'<h4 class="sub">{escape(W.SLOT_NAMES[slot])}</h4>' + table(("系統", "スキル", "効果", "しくみ"), rows)
+    body += f'<h4 class="sub">{escape(W.SLOT_NAMES[slot])}</h4>' + table(("スキル", "効果", "しくみ"), rows)
   cards.append(("装備のスキル", body))
   return cards
 
@@ -1139,7 +1204,10 @@ def build_guide(world: dict) -> str:
     )
     for t in cfg["hero_traits"].values()
   ]
-  monster_traits = [(tag(t["name"]), escape(t.get("text", ""))) for t in world["traits"].values()]
+  monster_traits = [  # 性質のしくみ（logic の値を埋める。#362）。スキルの表と同じ並び
+    (tag(t["name"]), escape(t.get("text", "")), escape(trait_logic(t) if t.get("logic") else ""))
+    for t in world["traits"].values()
+  ]
   elements, rates = world["elements"], cfg["element_rates"]
   element_rows = [(tag(f"{e['name']}属性"), escape(e.get("ore", "-"))) for e in elements.values()]  # 属性と鉱石
   potion = cfg["potion"]
@@ -1188,7 +1256,14 @@ def build_guide(world: dict) -> str:
       "道の両端の町がある地方の物の怪のうち、Lv がもののふの Lv "
       + "〜".join(f"{d:+d}" for d in cfg["encounter_levels"])
       + " の物の怪から出る（地方をまたぐ道は、どちらの地方も半分ずつ）。Lv の合う物の怪のいない地形は出ず、その分ほかの地形が出る。"
-      "範囲に合う物の怪がどの地形にもいなければ、いちばん近い Lv の物の怪",
+      "範囲に合う物の怪がどの地形にもいなければ、いちばん近い Lv の物の怪"
+      + (
+        "。航路では、両端の地方ではなく、その航路の海域（"
+        + "・".join(escape(x["name"]) for x in world["seas"].values())
+        + "）の物の怪から出る"
+        if world.get("seas")
+        else ""
+      ),
     ),
     (
       "大物",
@@ -1197,8 +1272,8 @@ def build_guide(world: dict) -> str:
     ),
     (
       "主",
-      "道では出会わない。霊場の奥にいて、大物が討たれ続けると目覚め、霊場への山道がつながる町に、何人かで受ける依頼が出る。"
-      "倒すと、また大物を数え直す",
+      "道では出会わない。霊場の奥にいて、霊場と同じ地方の大物が討たれ続けると目覚め、霊場への山道がつながる町に、"
+      "何人かで受ける依頼が出る。倒すと、その地方の大物を数え直す",
     ),
     (
       "何人かで受ける依頼",
@@ -1271,7 +1346,7 @@ def build_guide(world: dict) -> str:
     *skill_cards(world, table),
     (
       "物の怪の性質",
-      table(("性質", "効果"), monster_traits)
+      table(("性質", "効果", "しくみ"), monster_traits)
       + '<p class="note">物の怪のページの HP・攻・防は、性質の効果がかかる前の値</p>',
     ),
   ]
@@ -1463,7 +1538,13 @@ def build_guide(world: dict) -> str:
       + "<p>地方ごとの名工の鍛冶屋で、その地方の原石を 10 個と 10,000 文使うと、4 部位の★★★★武具から均等に 1 つ生成する。"
       + "1 日 1 回まで。行動回数は使わず、町での買い物時に行う。旅籠 1 泊分と丸薬の買い足し分のお金は残す。</p>"
       + table(("町", "生成される武具", "確率"), forge_rows)
-      + "<p>現在は坂東の小田原で、玄岳鋼から生成できる。</p>",
+      + "<p>現在は"
+      + "・".join(
+        f"{escape(world['areas'][p['area']]['name'])}の{escape(p['name'])}（{escape(game.stone_name(world, p['area']))}）"
+        for p in world["places"].values()
+        if p.get("legendary_forge")
+      )
+      + "で生成できる。</p>",
     )
   )
   cards.append(season_card(world))

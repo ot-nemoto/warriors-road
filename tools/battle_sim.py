@@ -11,6 +11,7 @@
   python tools/battle_sim.py --strength               # 特性ごとに、五分（勝率 50%）で戦える主の強さ（HP と攻撃の倍率）
   python tools/battle_sim.py --monster wild_dog --level 1 --potions 0 --hp-loss  # 勝ったときに減る HP（道の物の怪の調整）
   python tools/battle_sim.py --monster road --fit-hp-loss 0.2   # 道の物の怪の HP・攻撃・防御を、減る HP 20% に合わせて探す
+  python tools/battle_sim.py --monster all --fit-hp-loss 0.2    # 開放していない地方・海域の物の怪も含めて、道の物の怪すべて
   python tools/battle_sim.py --monster rock_golem -n 5000
   python tools/battle_sim.py --level 20 --party 3 --personality all --trait lucky   # 3 人で主と戦う（性格は順に）
   python tools/battle_sim.py --level 20 --party 3 --personality all --trait lucky --strength --goal 0.2  # 勝率 20% の強さ
@@ -93,6 +94,12 @@ def shaped(monster: dict, factor: float) -> dict:
 
 FIT_LOW, FIT_HIGH = 0.2, 6.0  # fit_hp_loss が探す倍率の範囲
 FIT_MIN_WIN = 0.99  # fit_hp_loss で選ぶ物の怪は、この勝率以上で勝てる強さ
+FIT_TOLERANCE = 0.02  # 今の値で減る HP が目標 ± これに入っていれば、--fit-hp-loss は書き換えを勧めない（#355）
+
+
+def meets_goal(rate: float, lost: float | None, goal: float) -> bool:
+  """勝率が FIT_MIN_WIN 以上で、勝ったときに減る HP が goal ± FIT_TOLERANCE に入っているか。"""
+  return rate >= FIT_MIN_WIN and lost is not None and abs(lost - goal) <= FIT_TOLERANCE + 1e-9  # 0.2 − 0.18 の丸め誤差
 
 
 def fit_hp_loss(world: dict, monster: dict, level: int, goal: float) -> tuple[dict, bool]:
@@ -133,7 +140,7 @@ def main() -> int:
   ap.add_argument(
     "--monster",
     default="den_lord",
-    help="戦う物の怪の ID（既定: 酒呑童子）。--fit-hp-loss では road＝開放した道の物の怪すべて",
+    help="戦う物の怪の ID（既定: 酒呑童子）。--fit-hp-loss では road＝開放した道の物の怪すべて、all＝開放していない地方・海域も含めた道の物の怪すべて",
   )
   ap.add_argument("--level", type=int, help="もののふのレベル（既定: 15。--fit-hp-loss では物の怪のレベル）")
   ap.add_argument("--trait", help="特性の ID（既定: 全部の特性）")
@@ -236,24 +243,38 @@ def main() -> int:
 
 
 def fit_main(world: dict, a: argparse.Namespace) -> int:
-  """--fit-hp-loss: 物の怪ごとに、目標に合う HP・攻撃・防御と、そのときの経験値・お金を出す（データは書き換えない）。"""
+  """--fit-hp-loss: 物の怪ごとに、目標に合う HP・攻撃・防御と、そのときの経験値・お金を出す（データは書き換えない）。
+  今の値で目標 ± FIT_TOLERANCE に入っている物の怪は、今の値をそのまま出す（「← 今は」を出さない）。"""
   if not 0 < a.fit_hp_loss < 1:
     raise SystemExit("--fit-hp-loss は 0 より大きく 1 より小さい値にしてください（0.2 なら 20%）")
   if a.monster == "road":
     ids = sorted({m for i in world["road_info"].values() for m, _ in i["monsters"]})
     ids.sort(key=lambda m: (world["monsters"][m]["level"], m))
+  elif a.monster == "all":  # 開放していない地方・海域の物の怪も（#355）
+    ids = sorted(
+      (mid for mid, m in world["monsters"].items() if W.on_road(m)), key=lambda m: (world["monsters"][m]["level"], m)
+    )
   elif a.monster in world["monsters"]:
     if not W.on_road(world["monsters"][a.monster]):  # 大物・主は 20:7:2 の比ではない
       raise SystemExit(f"{world['monsters'][a.monster]['name']} は大物か主です（--fit-hp-loss は道の物の怪だけ）")
     ids = [a.monster]
   else:
-    raise SystemExit(f"物の怪 {a.monster!r} がいません（道の物の怪すべては road）")
-  print(f"勝ったときに減る HP {a.fit_hp_loss:.0%} に合わせる（強運・装備なし・丸薬なし、{a.n} 回で確かめる）")
+    raise SystemExit(f"物の怪 {a.monster!r} がいません（開放した道の物の怪すべては road、道の物の怪すべては all）")
+  print(
+    f"勝ったときに減る HP {a.fit_hp_loss:.0%} に合わせる（強運・装備なし・丸薬なし、{a.n} 回で確かめる。"
+    f"今の値で ±{FIT_TOLERANCE:.0%} に入っていれば、そのまま）"
+  )
   for mid in ids:
     m = world["monsters"][mid]
     level = m["level"] if a.level is None else a.level
-    fit, capped = fit_hp_loss(world, m, level, a.fit_hp_loss)
-    rate, lost = fight(world, fit, "lucky", level, [], 0, a.n)
+    now_rate, now_lost = fight(world, m, "lucky", level, [], 0, a.n)
+    if meets_goal(
+      now_rate, now_lost, a.fit_hp_loss
+    ):  # 今の値で基準に入っていれば、そのまま（手で合わせた値を戻さない。#355）
+      fit, capped, rate, lost = m, False, now_rate, now_lost
+    else:
+      fit, capped = fit_hp_loss(world, m, level, a.fit_hp_loss)
+      rate, lost = fight(world, fit, "lucky", level, [], 0, a.n)
     exp, gold = W.monster_reward(fit, world["traits"], world["season"]["monster_reward"])
     same = all(fit[k] == m[k] for k in ROAD_SHAPE)
     shown = "—" if lost is None else f"{lost:.0%}"

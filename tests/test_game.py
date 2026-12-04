@@ -203,7 +203,10 @@ class QuestTest(unittest.TestCase):
 
   def test_elites_are_not_on_roads_and_need_their_level(self):
     elites = [mid for mid, m in WORLD["monsters"].items() if m.get("elite")]
-    self.assertEqual(set(elites), {"sea_monk", "yeti", "rock_golem", "great_eagle"})
+    self.assertEqual(
+      set(elites),
+      {"sea_monk", "yeti", "rock_golem", "great_eagle", "nue", "tenryu_serpent", "giant_centipede", "ushi_oni"},
+    )
     on_roads = {m for i in WORLD["road_info"].values() for m, _ in i["monsters"]}
     self.assertFalse(on_roads & set(elites))  # 道では出会わない
     for town, quests in WORLD["town_quests"].items():  # どの大物の依頼も、物の怪のレベルから受けられる
@@ -723,19 +726,280 @@ class RoadTest(unittest.TestCase):
     state["quest"] = None
     self.assertEqual(day.danger_shift(), 0)
 
-  def test_sea_route_has_monsters_of_both_areas(self):
-    world = everything_open()  # 今は航路を開放していない
-    (a, b), _ = next((k, i) for k, i in world["road_info"].items() if i["kind"] == "sea")
+  def test_sea_route_has_monsters_of_its_sea(self):
+    world = everything_open()
+    (a, b), info = next((k, i) for k, i in world["road_info"].items() if i["kind"] == "sea")
     state = G.new_state(world)
     state.update(season=1, place=a)
     day = G.Day(world, state, START, random.Random("sea"))
     for _ in range(30):
       day.road_event(a, b)
-    areas = {world["places"][a]["area"], world["places"][b]["area"]}  # 航路も、両端の町の地方の物の怪（#265）
-    names = {m["name"] for m in world["monsters"].values() if m.get("area") in areas}
+    names = {
+      m["name"] for m in world["monsters"].values() if m.get("sea") == info["sea"]
+    }  # 航路は、その海域の物の怪（#347）
     fought = [e for e in day.events if "を倒した" in e]
     self.assertTrue(fought)
     self.assertTrue(all(any(n in e for n in names) for e in fought), fought)
+
+
+class NewTraitTest(unittest.TestCase):
+  """手負い・再生・幻（#362）、金縛り・精気吸い（#368）と、それを破るスキル。会心が出ないよう、もののふと物の怪の器用さを 0 にする。
+  もののふの攻撃は、物の怪の守り（0）に向けた damage の呼び出し、物の怪の攻撃は、もののふの守りに向けた呼び出しで見分ける。"""
+
+  def run_fight(self, trait, gears=((),), hp=60, atk=4, seed="n"):
+    """gears（もののふごとの装備）で、trait の物の怪と戦う。もののふごとに、与えたダメージと、受けた攻撃の攻撃力の並びを返す。
+    order には、全員の与えたダメージを攻撃した順に入れる（どのもののふの log からも同じ並びが見える）。"""
+    days, logs, order = [], [], []
+    for k, pairs in enumerate(gears):
+      state = G.new_state(WORLD, f"h{k}")
+      state["hero"].update(base_dex=0, max_hp=999, hp=999, potions=0)
+      state["inventory"] = gear(*pairs)
+      day = day_of(state, seed=f"{seed}{k}")
+      day.gain_exp = lambda exp: None  # レベルが上がると HP が戻るので、育てない
+      log = {"dealt": [], "taken_atk": [], "order": order}
+      real = day.damage
+
+      def spy(attack, guard, dex=0, log=log, real=real, **kw):
+        dmg = real(attack, guard, dex, **kw)
+        if guard == 0:  # もののふの攻撃（物の怪の守りは 0）
+          log["dealt"].append(dmg)
+          log["order"].append(dmg)
+        else:  # 物の怪の攻撃
+          log["taken_atk"].append(attack)
+        return dmg
+
+      day.damage = spy
+      days.append(day)
+      logs.append(log)
+    monster = dict(WORLD["monsters"]["wild_dog"], hp=hp, atk=atk, dex=0, spd=1) | {"def": 0, "trait": trait}
+    won = G.party_battle(days, monster)
+    return won, logs, days
+
+  def test_wounded_hits_harder_below_half(self):
+    won, (log,), _ = self.run_fight("wounded", hp=200)
+    self.assertTrue(won)
+    self.assertEqual(log["taken_atk"][0], 4)  # はじめはそのまま
+    self.assertEqual(log["taken_atk"][-1], 6)  # 半分を切ったら 4 × 1.5
+    _, (calm,), _ = self.run_fight("wounded", gears=((("steel_shield", "calm_beast"),),), hp=200)
+    self.assertEqual(set(calm["taken_atk"]), {4})  # 鎮め: 増えない
+
+  def test_wounded_in_a_party_only_the_calm_one_is_spared(self):
+    _, (plain, calm), _ = self.run_fight("wounded", gears=((), (("steel_shield", "calm_beast"),)), hp=400)
+    self.assertIn(6, plain["taken_atk"])  # 誰の攻撃で半分を切っても、全員への攻撃が強くなる
+    self.assertEqual(set(calm["taken_atk"]) - {4}, set())  # 鎮めを着けたもののふへは増えない
+
+  def test_regen_heals_unless_severed(self):
+    def before_last(logs):  # とどめの一撃の前までに与えたダメージの合計
+      dealt = [x for log in logs for x in log["dealt"]]
+      return sum(dealt) - dealt[-1] if len(logs) == 1 else sum(dealt) - max(dealt)
+
+    won, logs, _ = self.run_fight("regen")
+    self.assertTrue(won)
+    self.assertGreaterEqual(before_last(logs), 60 + 3)  # 物の怪の番ごとに 60 × 5% ＝ 3 戻る
+    _, logs, _ = self.run_fight("regen", gears=((("iron_sword", "sever"),),))
+    self.assertLess(before_last(logs), 60)  # 断ち切り: 戻らない
+    _, logs, _ = self.run_fight(None)
+    self.assertLess(before_last(logs), 60)  # 性質なしも戻らない
+    # 何人かで戦うときは、1 人が断ち切りを持っていれば戻らない
+    _, logs, _ = self.run_fight("regen", gears=((), (("iron_sword", "sever"),)), hp=200)
+    self.assertLess(sum(x for log in logs for x in log["dealt"]), 200 + 20)
+
+  def test_phantom_makes_attacks_miss_unless_seen_through(self):
+    def hit_rate(gears):  # もののふは物の怪（速さ 1）の 2 倍以上速いので、物の怪の番 1 回につき 2 回攻撃する
+      _, (log,), days = self.run_fight("phantom", gears=gears, hp=3000, atk=1)
+      return len(log["dealt"]) / (2 * len(log["taken_atk"])), days[0].events
+
+    rate, events = hit_rate(((),))
+    self.assertTrue(0.68 <= rate <= 0.82, rate)  # 25% 外れる（当たるのは 75% ほど）
+    self.assertEqual(sum("すり抜けた" in e for e in events), 1)  # 日誌には 1 戦で 1 回だけ
+    rate, events = hit_rate(((("steel_helm", "see_through"),),))
+    self.assertGreater(rate, 0.98)  # 見破り: 外れない
+    self.assertFalse(any("すり抜けた" in e for e in events))
+
+  def test_phantom_in_a_party_only_the_one_who_sees_through_always_hits(self):
+    _, (plain, seer), days = self.run_fight("phantom", gears=((), (("steel_helm", "see_through"),)), hp=3000, atk=1)
+    self.assertTrue(any("すり抜けた" in e for e in days[0].events))
+    self.assertFalse(any("すり抜けた" in e for e in days[1].events))  # 見破りは、着けたもののふの攻撃だけに効く
+    self.assertGreater(len(seer["dealt"]), len(plain["dealt"]))
+
+  def test_bind_makes_heroes_skip_turns_unless_warded(self):
+    def turns(gears):  # 物の怪の番 1 回あたりの、もののふの番の数（もののふは 2 倍以上速いので、番ごとに 2 回攻撃する）
+      _, (log,), days = self.run_fight("bind", gears=gears, hp=3000, atk=1)
+      return len(log["dealt"]) / 2 / len(log["taken_atk"]), days[0].events
+
+    rate, events = turns(((),))
+    self.assertTrue(0.72 <= rate <= 0.88, rate)  # 攻撃を受けるたびに 20% で、次の番を休む
+    self.assertEqual(sum("体が動かなく" in e for e in events), 1)  # 日誌には 1 戦で 1 回だけ
+    rate, events = turns(((("lifeblood_charm", "ward_bind"),),))
+    self.assertGreater(rate, 0.98)  # 護符: 休まない
+    self.assertFalse(any("体が動かなく" in e for e in events))
+
+  def test_no_counter_while_bound(self):
+    # 金縛りと返し技を必ず起こす。物の怪に当てられるたびに動けなくなるので、返し技も出ない
+    with mock.patch.dict(WORLD["traits"]["bind"], value=0.999), mock.patch.dict(WORLD["skills"]["counter"], value=1.0):
+      _, (log,), _ = self.run_fight("bind", gears=((("steel_shield", "counter"),),), hp=3000, atk=1)
+    self.assertEqual(len(log["dealt"]), 2)  # はじめの番の 2 回だけ
+    with mock.patch.dict(WORLD["skills"]["counter"], value=1.0):
+      _, (log,), _ = self.run_fight(None, gears=((("steel_shield", "counter"),),), hp=3000, atk=1)
+    self.assertGreater(len(log["dealt"]), 2 * len(log["taken_atk"]))  # 金縛りがなければ、受けるたびに返す
+
+  def test_bind_in_a_party_only_the_warded_one_keeps_moving(self):
+    _, _, days = self.run_fight("bind", gears=((), (("lifeblood_charm", "ward_bind"),)), hp=3000, atk=1)
+    self.assertTrue(any("体が動かなく" in e for e in days[0].events))
+    self.assertFalse(any("体が動かなく" in e for e in days[1].events))  # 護符は、着けたもののふだけに効く
+
+  def test_drain_heals_by_half_the_damage_unless_sealed(self):
+    def fight(gears):
+      won, (log,), days = self.run_fight("drain", gears=gears, hp=300, atk=12)
+      self.assertTrue(won)
+      return log["dealt"], 999 - days[0].hero["hp"], len(log["taken_atk"])  # 与えた・受けたダメージ、受けた回数
+
+    dealt, taken, hits = fight(((),))
+    heal = taken * 0.5  # 1 回ごとに四捨五入するので、合計は 0.5 × 回数 までずれる
+    self.assertGreater(taken, 0)
+    self.assertLess(sum(dealt[:-1]), 300 + heal + hits / 2)  # とどめの前は、戻った分だけまだ残っている
+    self.assertGreaterEqual(sum(dealt), 300 + heal - hits / 2)  # 戻った分も削って倒した
+    dealt, taken, _ = fight(((("steel_shield", "seal_drain"),),))
+    self.assertGreater(taken, 0)
+    self.assertLess(sum(dealt[:-1]), 300)  # 精気封じ: 戻らない
+    self.assertGreaterEqual(sum(dealt), 300)
+
+  def test_drain_in_a_party_heals_only_from_the_unsealed_one(self):
+    _, (plain, sealed), days = self.run_fight("drain", gears=((), (("steel_shield", "seal_drain"),)), hp=600, atk=12)
+    taken = [999 - d.hero["hp"] for d in days]
+    self.assertTrue(all(taken), taken)
+    dealt = plain["order"]  # 2 人の与えたダメージを、攻撃した順に
+    heal, hits = taken[0] * 0.5, len(plain["taken_atk"])  # 戻るのは、精気封じのないもののふが受けた分だけ
+    self.assertLess(sum(dealt[:-1]), 300 * 2 + heal + hits / 2)  # とどめの前は、戻った分だけまだ残っている
+    self.assertGreaterEqual(sum(dealt), 300 * 2 + heal - hits / 2)
+
+
+class AfterBattleTraitTest(unittest.TestCase):
+  """戦いのあとに効く性質: 化かし・呼び寄せ・祟り（#370）と、それを破るスキル。
+  確率は 0.999 にして必ず起こし、物の怪は弱くして必ず勝つ。"""
+
+  def setUp(self):
+    self.patches = [
+      mock.patch.dict(WORLD["traits"]["trick"], value=0.999),
+      mock.patch.dict(WORLD["traits"]["summon"], value=0.999),
+    ]
+    for p in self.patches:
+      p.start()
+
+  def tearDown(self):
+    for p in self.patches:
+      p.stop()
+
+  def hero(self, inventory=(), seed="a", today=START):
+    state = G.new_state(WORLD, "h")
+    state["hero"]["level"] = 15
+    G.set_base_stats(WORLD, state)
+    state["hero"].update(hp=G.stats(WORLD, state)["max_hp"], potions=3)
+    state["inventory"] = gear(*inventory)
+    return day_of(state, d=today, seed=seed)
+
+  def foe(self, trait):
+    return dict(WORLD["monsters"]["wild_dog"], hp=5, atk=1, trait=trait)
+
+  def road_fight(self, day, trait, stroll=False, go=False, kind="battle", run=None, **kw):
+    """道の出来事で、trait の弱い物の怪と必ず戦う（kind は出来事の種類）。go なら、となりの町への道に出て 1 行動進む
+    （返り値は道）。run を渡すと、道の出来事の代わりに run() を呼ぶ（依頼の段取りなど）。"""
+    monster = dict(self.foe(trait), id="test_foe")
+    with (
+      mock.patch.dict(WORLD["monsters"], test_foe=monster),
+      mock.patch.object(G, "encounters", return_value=[("test_foe", 1)]),
+      mock.patch.object(day, "event_weights", return_value={kind: 1}),
+    ):
+      if run:
+        self.assertTrue(run())
+        return None
+      if go:
+        town = day.state["place"]
+        to = next(b for (a, b), n in WORLD["roads"].items() if a == town and n >= 2)
+        self.assertTrue(day.go(to))
+        return day.state["road"], WORLD["roads"][(town, to)]
+      town = day.state["place"]
+      self.assertTrue(day.road_event(town, WORLD["neighbors"][town][0], stroll=stroll, **kw))
+    return None
+
+  def test_trick_makes_the_hero_lose_the_way_on_the_road(self):
+    day = self.hero()
+    road, length = self.road_fight(day, "trick", go=True)
+    self.assertEqual(road["left"], length)  # 1 行動進んだのに、道の残りが減っていない
+    self.assertTrue(any("道に迷った" in e for e in day.events))
+    day = self.hero(inventory=(("iron_helm", "pathfinder"),))
+    road, length = self.road_fight(day, "trick", go=True)
+    self.assertEqual(road["left"], length - 1)  # 道しるべ: 迷わない
+    self.assertFalse(any("道に迷った" in e for e in day.events))
+
+  def test_trick_does_nothing_on_a_stroll_or_a_hunt(self):
+    day = self.hero()
+    self.road_fight(day, "trick", stroll=True)
+    self.assertFalse(day.lost_way)
+    self.assertTrue(day.battle(self.foe("trick")))  # 討伐の連戦（道の出来事でない戦い）
+    self.assertFalse(day.lost_way)
+
+  def test_trick_on_the_way_to_a_hunt_holds_the_quest_back(self):
+    day = self.hero()
+    quest = dict(common_hunt(day.state["place"], 1, 0), steps=[["go", 2], ["hunt", 1], ["back", 2]], away=0, progress=0)
+    self.road_fight(day, "trick", run=lambda: day.hunt_step(quest))
+    self.assertEqual((quest["away"], quest["steps"][0]), (0, ["go", 2]))  # 迷って、狩り場に近づいていない
+    self.assertFalse(day.lost_way)
+    day = self.hero()
+    quest = dict(common_hunt(day.state["place"], 1, 0), steps=[["back", 2]], away=2, progress=1, party=2)
+    self.road_fight(day, "trick", run=lambda: day.hunt_step(quest))  # 何人かで受ける依頼の帰りでは迷わない
+    self.assertEqual((quest["away"], quest["steps"][0]), (1, ["back", 1]))
+    day = self.hero()
+    self.road_fight(day, "trick", can_lose_way=False)  # 何人かで受ける依頼の行き帰りでは迷わない
+    self.assertFalse(day.lost_way)
+    self.assertFalse(any("道に迷った" in e for e in day.events))
+
+  def test_summon_brings_one_more_foe(self):
+    day = self.hero()
+    kills = day.state["season_stats"]["kills"]
+    self.road_fight(day, "summon")
+    self.assertEqual(day.state["season_stats"]["kills"] - kills, 2)  # 呼ばれた 1 体は呼ばない
+    self.assertEqual(sum("もう 1 体現れた" in e for e in day.events), 1)
+    self.assertEqual(sum("仲間を呼んだ" in e for e in day.events), 1)
+    day = self.hero(inventory=(("iron_sword", "silence"),))
+    kills = day.state["season_stats"]["kills"]
+    self.road_fight(day, "summon", stroll=True)
+    self.assertEqual(day.state["season_stats"]["kills"] - kills, 1)  # 口封じ: 呼ばない
+    day = self.hero()
+    kills = day.state["season_stats"]["kills"]
+    self.road_fight(day, "summon", stroll=True, kind="strong_battle")  # 散策の強い物の怪は呼ばない
+    self.assertEqual(day.state["season_stats"]["kills"] - kills, 1)
+    day = self.hero()
+    kills = day.state["season_stats"]["kills"]
+    self.assertTrue(day.battle(self.foe("summon")))  # 討伐の連戦では呼ばない
+    self.assertEqual(day.state["season_stats"]["kills"] - kills, 1)
+
+  def test_curse_lowers_attack_for_the_rest_of_the_day(self):
+    target = self.foe(None)
+    effect = W.trait_effect(target)
+
+    def attack(day):
+      try:
+        return day.ready(target, effect)["s"]["atk"]
+      finally:
+        day.gear = None
+
+    day = self.hero()
+    before = attack(day)
+    self.assertTrue(day.battle(self.foe("curse")))
+    self.assertTrue(any("祟られて" in e for e in day.events))
+    self.assertEqual(attack(day), W.half_up(before * 0.9))
+    self.assertTrue(day.battle(self.foe("curse")))  # 重ならない
+    self.assertEqual(attack(day), W.half_up(before * 0.9))
+    same_day = day_of(day.state, d=START)  # 同じ日の仲間の番でも祟られたまま
+    self.assertEqual(attack(same_day), W.half_up(before * 0.9))
+    next_day = day_of(day.state, d=START + timedelta(days=1))
+    self.assertEqual(attack(next_day), before)  # 次の日に消える
+    day = self.hero(inventory=(("lifeblood_charm", "purify"),))
+    before = attack(day)
+    self.assertTrue(day.battle(self.foe("curse")))
+    self.assertEqual(attack(day), before)  # お祓い: 下がらない
+    self.assertFalse(day.cursed)
 
 
 class PartyBattleTest(unittest.TestCase):
@@ -839,12 +1103,12 @@ class PartyQuestTest(unittest.TestCase):
     state["hero"].update(hp=G.stats(self.world, state)["max_hp"], potions=3)
     return state
 
-  def elite_entry(self, guild, mid="yeti"):
-    q = next(q for q in self.world["town_quests"]["nagano"] if q.get("monster") == mid)
-    e = G.make_town_quest(self.world, q, "nagano", START)
+  def elite_entry(self, guild, mid="yeti", town="nagano"):
+    q = next(q for q in self.world["town_quests"][town] if q.get("monster") == mid)
+    e = G.make_town_quest(self.world, q, town, START)
     e.update(id="e1", posted=START.isoformat(), status="open", holder=None, returned=False)
     e.update(members=[], arrived=[], gather_until=None)
-    guild.setdefault("towns", {}).setdefault("nagano", []).append(e)
+    guild.setdefault("towns", {}).setdefault(town, []).append(e)
     return e
 
   def at_the_hunt(self, state, entry):
@@ -877,6 +1141,20 @@ class PartyQuestTest(unittest.TestCase):
         ["cross_spear", "iron_face_guard", "road_guard_charm", "yamabushi_robe"],
       )
 
+  def test_each_tokai_town_has_its_own_elite(self):
+    """東海の 4 町にも大物の依頼を 1 件ずつ置く（#336）。大物は東海だけのもの（#344）。★★★ 武具は東海の 4 種。"""
+    want = {"sumpu": "nue", "hamamatsu": "tenryu_serpent", "kiyosu": "giant_centipede", "ujiyamada": "ushi_oni"}
+    for town, mid in want.items():
+      (q,) = self.world["town_quests"][town]
+      self.assertEqual(q["monster"], mid, town)
+      self.assertIn((town, q["to"]), self.world["roads"])  # 隣の開放した町への道で戦う
+      e = G.make_town_quest(self.world, q, town, START)
+      self.assertEqual((e["rank"], e["cost"], e["party"]), (4, 3, 2), town)
+      self.assertEqual(
+        W.party_gear(self.world["items"], town),
+        ["funadama_charm", "haramaki_armor", "namikiri_kodachi", "tomi_helm"],
+      )
+
   def test_elite_quests_made_before_297_are_dropped(self):
     """★・行動力・報酬の決まりを変える前（#297）に貼られた・受けられた大物の依頼は捨てる。黙って消さず日誌に残す。"""
     q = next(q for q in self.world["town_quests"]["nagano"] if q["monster"] == "yeti")
@@ -903,6 +1181,25 @@ class PartyQuestTest(unittest.TestCase):
       loaded = G.load_state(self.world, path, "a")
     self.assertIsNone(loaded["quest"])
     self.assertEqual(loaded["inbox"], ["受けていた「吹雪の雪女」は、決まりが変わったので取り下げられた"])
+
+  def test_tokai_elite_quests_made_before_344_are_dropped(self):
+    """東海の大物を替える前（#344）に貼られた・受けられた依頼（坂東の大物を狙う）は捨て、日誌に残す。"""
+    (q,) = self.world["town_quests"]["sumpu"]
+    e = G.make_town_quest(self.world, q, "sumpu", START)
+    self.assertTrue(G.quest_ok(self.world, e))
+    old = e | {
+      "monster": "yeti",
+      "name": "富士の高嶺の雪女",
+    }  # 雪女も鵺も Lv13 なので、レベルの決まりでは見分けられない
+    self.assertFalse(G.quest_ok(self.world, old, steps=False))  # 高札に貼られていたもの
+    state = self.hero("a")
+    state["quest"] = old
+    with tempfile.TemporaryDirectory() as tmp:
+      path = Path(tmp) / "a.json"
+      G.save_state(state, path)
+      loaded = G.load_state(self.world, path, "a")
+    self.assertIsNone(loaded["quest"])
+    self.assertEqual(loaded["inbox"], ["受けていた「富士の高嶺の雪女」は、決まりが変わったので取り下げられた"])
 
   def test_boss_quest_reward_is_fixed(self):
     boss = G.make_boss_quest(self.world, "den_lord", START)
@@ -982,7 +1279,7 @@ class PartyQuestTest(unittest.TestCase):
     day_b = G.Day(self.world, b, START, random.Random(2), guild, others)
     self.assertTrue(day_b.act())  # b が着いて、2 人で戦う
     self.assertEqual(entry["status"], "done")
-    self.assertEqual(guild["elite_kills"], 1)
+    self.assertEqual(guild["elite_kills"], {"bando": 1})  # 長野の大物なので、坂東の数（#345）
     for st in (a, b):
       self.assertEqual(st["quest"]["steps"], [["back", 2]])  # 倒したので帰る
       self.assertEqual(st["quest"]["progress"], 1)
@@ -1056,18 +1353,25 @@ class PartyQuestTest(unittest.TestCase):
     self.assertEqual(a["season_stats"]["quests_failed"], 0)  # 失敗にはしない
     self.assertFalse(any("依頼失敗" in e for e in day.events))
 
-  def test_boss_wakes_after_enough_elites(self):
-    guild = G.new_guild()
-    G.refresh_guild(self.world, guild, START, 1)
-    guild.update(elite_kills=self.world["season"]["party"]["boss_after_elites"] - 1)
-    self.world["monsters"]["yeti"].update(hp=50, atk=10)
-    entry = self.elite_entry(guild)
+  def win_elite(self, guild, mid="yeti", town="nagano"):
+    """a と b の 2 人で、town の大物 mid を討つ（必ず勝てるように弱くする）。"""
+    self.world["monsters"][mid].update(hp=50, atk=10)
+    entry = self.elite_entry(guild, mid, town)
     entry.update(members=["a", "b"], status="held", arrived=["a"], gather_until=START.isoformat())
-    a, b = self.hero("a"), self.hero("b")
+    a, b = self.hero("a", place=town), self.hero("b", place=town)
     for st in (a, b):
       self.at_the_hunt(st, entry)
     G.Day(self.world, b, START, random.Random(2), guild, {"a": a, "b": b}).act()
-    self.assertEqual((guild["elite_kills"], guild["awake"]), (0, ["den_lord"]))
+    self.assertEqual(entry["status"], "done")
+
+  def test_boss_wakes_after_enough_elites(self):
+    guild = G.new_guild()
+    G.refresh_guild(self.world, guild, START, 1)
+    need = self.world["season"]["party"]["boss_after_elites"]
+    guild.update(elite_kills={"bando": need - 1, "tokai": need - 1})
+    self.win_elite(guild)
+    # 坂東の大物を討ったので、坂東の主（酒呑童子）だけが目覚め、坂東の数だけ数え直す（#345）
+    self.assertEqual((guild["elite_kills"], guild["awake"]), ({"tokai": need - 1}, ["den_lord"]))
     G.refresh_guild(self.world, guild, START + timedelta(days=1), 1)
     boss = [e for e in guild["towns"]["kofu"] if e["monster"] == "den_lord"]
     self.assertEqual(len(boss), 1)  # 霊場への山道がつながる甲府に、主の依頼が出る（高札の枠とは別）
@@ -1075,6 +1379,53 @@ class PartyQuestTest(unittest.TestCase):
     self.assertEqual(boss[0]["steps"], [["go", 2], ["hunt", 1], ["back", 2]])
     self.assertTrue(G.quest_ok(self.world, boss[0]))
     self.assertIn("富士山の酒呑童子を討つ", G.quest_text(self.world, boss[0]))
+
+  def test_tokai_elites_wake_the_tokai_boss(self):
+    """東海の大物を決まった数だけ討つと、秋葉山の秋葉三尺坊が目覚め、浜松に主の依頼が出る（#345）。"""
+    guild = G.new_guild()
+    G.refresh_guild(self.world, guild, START, 1)
+    need = self.world["season"]["party"]["boss_after_elites"]
+    guild.update(elite_kills={"bando": need - 1, "tokai": need - 1})
+    self.win_elite(guild, "tenryu_serpent", "hamamatsu")
+    self.assertEqual((guild["elite_kills"], guild["awake"]), ({"bando": need - 1}, ["akiba_sanjakubo"]))
+    G.refresh_guild(self.world, guild, START + timedelta(days=1), 1)
+    boss = [e for e in guild["towns"]["hamamatsu"] if e["monster"] == "akiba_sanjakubo"]
+    self.assertEqual(len(boss), 1)
+    self.assertEqual((boss[0]["place"], boss[0]["party"], boss[0]["min_level"]), ("akiba", 3, 18))
+    self.assertTrue(G.quest_ok(self.world, boss[0]))
+    self.assertIn("秋葉山の秋葉三尺坊を討つ", G.quest_text(self.world, boss[0]))
+    self.assertFalse([e for t in guild["towns"].values() for e in t if e["monster"] == "den_lord"])
+
+  def test_elite_kills_before_areas_count_for_bando(self):
+    """#345 より前の高札は、大物を討った数が地方を分けない数なので、坂東の数として引き継ぐ。"""
+    need = self.world["season"]["party"]["boss_after_elites"]
+    self.assertEqual(G.elite_kills({"elite_kills": 3}), {"bando": 3})
+    self.assertEqual(G.elite_kills({"elite_kills": 0}), {})
+    self.assertEqual(G.elite_kills({}), {})  # まだ 1 体も討っていない（今の本番・開発の高札）
+    guild = G.new_guild()
+    G.refresh_guild(self.world, guild, START, 1)
+    guild["elite_kills"] = need - 1  # 古い形
+    self.win_elite(guild, "tenryu_serpent", "hamamatsu")  # 東海の大物を討っても、坂東の主は目覚めない
+    self.assertEqual((guild["elite_kills"], guild.get("awake")), ({"bando": need - 1, "tokai": 1}, []))
+    self.win_elite(guild)
+    self.assertEqual((guild["elite_kills"], guild["awake"]), ({"tokai": 1}, ["den_lord"]))
+
+  def test_defeating_a_boss_resets_only_its_area(self):
+    """主を倒すと、その主の地方の大物だけを数え直す（ほかの地方の数と、目覚めている主は残る。#345）。"""
+    guild = G.new_guild()
+    G.refresh_guild(self.world, guild, START, 1)
+    guild.update(elite_kills={"bando": 3, "tokai": 4}, awake=["den_lord", "akiba_sanjakubo"])
+    self.world["monsters"]["akiba_sanjakubo"].update(hp=50, atk=10)
+    entry = G.make_boss_quest(self.world, "akiba_sanjakubo", START)
+    entry.update(posted=START.isoformat(), status="held", holder=None, returned=False)
+    entry.update(members=["a", "b", "c"], arrived=["a", "b"], gather_until=START.isoformat())
+    guild["towns"]["hamamatsu"].append(entry)
+    heroes = {h: self.hero(h, place="hamamatsu") for h in ("a", "b", "c")}
+    for st in heroes.values():
+      self.at_the_hunt(st, entry)
+    G.Day(self.world, heroes["c"], START, random.Random(2), guild, heroes).act()
+    self.assertEqual(entry["status"], "done")
+    self.assertEqual((guild["elite_kills"], guild["awake"]), ({"bando": 3}, ["den_lord"]))
 
   def test_old_solo_elite_quest_is_dropped(self):
     guild = G.new_guild()
@@ -1172,6 +1523,16 @@ class TraitTest(unittest.TestCase):
     self.assertFalse(won)  # HP 1 では、先に攻撃されて負ける
     won, _, _ = self.fight(None, hp=1, potions=0, seed="x")
     self.assertIsInstance(won, bool)
+
+  def test_thief_uses_the_data(self):
+    # 盗む確率と盗む銭の範囲は traits.thief（#364）。確率 1・範囲 [7, 7] なら、必ず 7 文盗まれる
+    world = copy.deepcopy(WORLD)
+    world["traits"]["thief"].update(value=1, steal=[7, 7])
+    state = G.new_state(world)
+    state["hero"].update(base_dex=0, gold=100)
+    day = G.Day(world, state, START, random.Random("t"))
+    self.assertTrue(day.battle(dict(world["monsters"]["wild_dog"], dex=0, trait="thief")))
+    self.assertTrue(any("7文盗まれた" in e for e in day.events), day.events)
 
   def test_thief_can_steal_gold(self):
     stolen = 0
@@ -2388,14 +2749,16 @@ def gear(*pairs):
 class SkillTest(unittest.TestCase):
   """装備のスキル（#233）・入れ替え（#234）・性格のルール（#235）。"""
 
-  def test_every_slot_has_ten_skills_of_every_kind(self):
+  def test_every_slot_has_skills(self):
     by_slot = {}
     for sk in WORLD["skills"].values():
-      by_slot.setdefault(sk["slot"], []).append(sk["kind"])
+      by_slot.setdefault(sk["slot"], []).append(sk["id"])
     self.assertEqual(sorted(by_slot), sorted(W.SLOTS))
-    for slot, kinds in by_slot.items():
-      self.assertEqual(len(kinds), 10, slot)
-      self.assertEqual(set(kinds), set(W.SKILL_KINDS), slot)  # どの部位にも、どの系統も 1 つ以上
+    sizes = dict.fromkeys(("weapon", "helmet", "shield", "accessory"), 12)  # 対策を #362・#368・#370 で足した
+    for slot, ids in by_slot.items():
+      self.assertEqual(len(ids), sizes[slot], slot)
+    self.assertFalse([sk["id"] for sk in WORLD["skills"].values() if "kind" in sk])  # 系統はなくした（#366）
+    self.assertFalse([k for k, t in WORLD["traits"].items() if "kind" in t])  # 物の怪の性質も同じ（#366）
 
   def test_smith_follows_the_personality(self):
     price = WORLD["skill_prices"]["rare"]
@@ -2445,6 +2808,23 @@ class SkillTest(unittest.TestCase):
     self.assertEqual(len(G.carried(state)), 1)
     self.assertEqual(state["stones"], {"bando": 10})
     self.assertEqual(state["hero"]["gold"], 10_000 + reserve)
+
+  def test_tokai_legendary_forge_in_hamamatsu_uses_tokai_stones(self):
+    """東海の名工の鍛冶屋は浜松。潮風銀 10 個で、東海の ★★★★ 武具を作る（坂東の原石は使わない。#336）。"""
+    state = G.new_state(WORLD, "tokai-forge")
+    state["place"] = state["home_town"] = "hamamatsu"
+    state["stones"] = {"bando": 10, "tokai": 10}
+    state["hero"]["gold"] = 100_000
+    day_of(state).forge_legendary("hamamatsu")
+    self.assertEqual(state["stones"], {"bando": 10})
+    (forged,) = G.carried(state)
+    self.assertEqual(WORLD["items"][forged["id"]]["forge_town"], "hamamatsu")
+    state = G.new_state(WORLD, "tokai-forge-2")
+    state["place"] = state["home_town"] = "odawara"
+    state["stones"] = {"tokai": 10}
+    state["hero"]["gold"] = 100_000
+    day_of(state).forge_legendary("odawara")  # 小田原では潮風銀は使えない
+    self.assertEqual(state["stones"], {"tokai": 10})
 
   def test_town_visit_triggers_legendary_forge_automatically(self):
     state = G.new_state(WORLD, "automatic-forge")

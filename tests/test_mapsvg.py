@@ -33,12 +33,73 @@ class RenderTest(unittest.TestCase):
       if p.get("alias"):
         self.assertIn(p["alias"], texts)
 
+  def test_place_names_are_grouped_apart_from_the_marks(self):
+    """名前（と呼び名）は g.place-name にまとめ、印とは分ける（サイトで名前だけ消せるように。#338）。"""
+    root = ET.fromstring(mapsvg.render(WORLD, []))
+    for pid, p in WORLD["places"].items():
+      place = next(g for g in root.iter(f"{NS}g") if g.get("id") == f"place-{pid}")
+      (names,) = [g for g in place if g.get("class") == "place-name"]
+      sub = [p["alias"]] if p.get("alias") else []  # 霊場は名前だけ（行き方は添えない。#342）
+      self.assertEqual([t.text for t in names.iter(f"{NS}text")], [p["name"]] + sub)
+      self.assertTrue(any(c.tag in (f"{NS}circle", f"{NS}path") for c in place))  # 印は名前の外
+
   def test_every_road_shows_its_cost(self):
     root = ET.fromstring(mapsvg.render(WORLD, []))
     costs = [g for g in root.iter(f"{NS}g") if g.get("class") == "road-cost"]
+    # 霊場への山道も、ほかの道と同じく線の上の札で出す（#342）
     expected = [d for (a, b), d in WORLD["roads"].items() if a < b] + [r["distance"] for r in WORLD["trails"]]
     shown = sorted(int(g.find(f"{NS}text").text) for g in costs)
     self.assertEqual(shown, sorted(expected))
+    self.assertFalse([t for t in root.iter(f"{NS}text") if "から" in (t.text or "")])  # 「甲府から 2」は出さない
+
+  def test_trail_is_a_straight_line_from_the_town(self):
+    """霊場への道は、地形をたどらず町から霊場へまっすぐ引く（街道と並んで隠れないように。#340）。"""
+    trails = sorted((r["pts"] for r in mapsvg.road_lines(WORLD) if r["kind"] == "trail"), key=str)
+    pos = {pid: WORLD["places"][pid]["pos"] for pid in ("kofu", "fuji", "hamamatsu", "akiba")}
+    expected = [[pos["kofu"], pos["fuji"]], [pos["hamamatsu"], pos["akiba"]]]  # 秋葉山は #345
+    self.assertEqual(trails, sorted(expected, key=str))
+
+  def test_dungeon_title_tells_the_way(self):
+    root = ET.fromstring(mapsvg.render(WORLD, []))
+    fuji = next(g for g in root.iter(f"{NS}g") if g.get("id") == "place-fuji")
+    self.assertEqual(fuji.find(f"{NS}title").text, "富士山（霊場）駿河・甲斐。甲府から山道 2")
+    akiba = next(g for g in root.iter(f"{NS}g") if g.get("id") == "place-akiba")
+    self.assertEqual(akiba.find(f"{NS}title").text, "秋葉山（霊場）遠江。浜松から山道 2")
+    aso = next(g for g in root.iter(f"{NS}g") if g.get("id") == "place-aso")
+    self.assertEqual(aso.find(f"{NS}title").text, "阿蘇山（霊場）肥後")  # 山道が通れない霊場は、行き方を出さない
+
+  def test_badges_keep_clear_of_marks_and_names(self):
+    """行動回数の札は、町・霊場の印や名前、ほかの札に重ならないところへ道に沿ってずらす（#340）。"""
+    root = ET.fromstring(mapsvg.render(WORLD, []))
+    badges = [g.find(f"{NS}circle") for g in root.iter(f"{NS}g") if g.get("class") == "road-cost"]
+    spots = [(float(c.get("cx")), float(c.get("cy"))) for c in badges]
+    marks = [
+      (float(c.get("cx")), float(c.get("cy")))
+      for g in root.iter(f"{NS}g")
+      if (g.get("id") or "").startswith("place-")
+      for c in g.findall(f"{NS}circle")
+    ]
+    marks += [  # 霊場の印（ひし形）は場所の座標で見る
+      (p["pos"][0] + mapsvg.PAD_X, p["pos"][1] + mapsvg.PAD_TOP)
+      for p in WORLD["places"].values()
+      if p["type"] == "dungeon" and "pos" in p
+    ]
+    r = mapsvg.BADGE_R
+    for x, y in spots:  # 印（13）＋札。甲府〜富士山の山道（約 39px）は短いので、ふちが 1px 触れるまでは許す（#342）
+      self.assertTrue(all(((x - mx) ** 2 + (y - my) ** 2) ** 0.5 >= 13 + r - 1 for mx, my in marks), (x, y))
+    for i, (x, y) in enumerate(spots):
+      for px, py in spots[:i]:
+        self.assertGreaterEqual(((x - px) ** 2 + (y - py) ** 2) ** 0.5, 2 * r)
+
+  def test_badge_spot_moves_along_the_road(self):
+    pts = [[0, 0], [100, 0]]
+
+    def at(x, y):
+      return x, y
+
+    self.assertEqual(mapsvg.badge_spot(pts, at, [], [], []), (50, 0))  # ふつうは真ん中
+    x, _ = mapsvg.badge_spot(pts, at, [(50, 0, 13)], [], [])  # 真ん中に印があれば、ずらす
+    self.assertGreaterEqual(abs(x - 50), 13 + mapsvg.BADGE_R + 2)  # 印（13）＋札＋すきま
 
   def test_road_kinds_are_drawn(self):
     root = ET.fromstring(mapsvg.render(WORLD, []))

@@ -8,7 +8,7 @@ import math
 import shutil
 
 import paths
-from lore import AREAS, DUNGEON_EN, TEXT
+from lore import AREAS, DUNGEON_EN, SEAS, TEXT
 from names import NAMES
 from places import DUNGEONS, LABEL, TOWNS
 
@@ -61,6 +61,7 @@ TOWN_INFO = {
   "甲府": ("kofu", "🏯", "甲斐"),
   "長野": ("nagano", "⛩️", "信濃"),
   "駿府": ("sumpu", "🏯", "駿河"),
+  "浜松": ("hamamatsu", "🏯", "遠江"),
   "清洲": ("kiyosu", "🏯", "尾張"),
   "宇治山田": ("ujiyamada", "⛩️", "伊勢"),
   "春日山": ("kasugayama", "🏯", "越後"),
@@ -89,6 +90,7 @@ QUESTS_PER_DAY = {
   "甲府": 3,
   "長野": 3,
   "駿府": 4,
+  "浜松": 4,
   "清洲": 4,
   "宇治山田": 4,
   "春日山": 4,
@@ -115,21 +117,25 @@ AREA_STONES = {
   "saigoku": ("常盤玉", "命の力を蓄え、体を支える"),
   "kyushu": ("熾焔鋼", "熱く燃え、炎の力を宿す"),
 }
-LEGENDARY_FORGES = {"小田原"}
+LEGENDARY_FORGES = {"小田原", "浜松"}  # 地方の名工の鍛冶屋（★★★★ 武具を作る。東海は #336）
 # 霊場の名前 → (ID, 地域)
 DUNGEON_INFO = {
   "八甲田山": ("hakkoda", "陸奥"),
   "平泉": ("hiraizumi", "陸奥"),
   "富士山": ("fuji", "駿河・甲斐"),
+  "秋葉山": ("akiba", "遠江"),
   "熊野": ("kumano", "紀伊"),
   "黄泉比良坂": ("yomotsu_hirasaka", "出雲"),
   "剣山": ("tsurugi", "阿波"),
   "阿蘇山": ("aso", "肥後"),
 }
 # 開放した町（もののふが行ける範囲）。ほかの町は地図に出すが、道（陸路・航路・霊場への道）は出さず、行けない。
-# 少しずつ開放していく（今は坂東だけ）
-OPEN = ["江戸", "小田原", "甲府", "長野"]
+# 少しずつ開放していく（今は坂東と東海。#336）
+OPEN = ["江戸", "小田原", "甲府", "長野", "駿府", "浜松", "清洲", "宇治山田"]
 STARTS = ["江戸", "小田原", "長野"]  # 始まりの町（甲府からは始めない）
+# 両端の町を開放していても、閉じておく道（(町, 町)。map.json の道に closed: true を書く）。
+# 宇治山田〜江戸の航路は #336 で閉じ、#347 で開けた
+CLOSED: list[tuple[str, str]] = []
 
 
 def pid(name):
@@ -222,25 +228,42 @@ def main():
     )
   with open(paths.SEA, encoding="utf-8") as f:
     sea_routes = json.load(f)
+  sea_of = {frozenset((pid(a), pid(b))): sid for sid, _, _, routes in SEAS for a, b in routes}
   for r in sea_routes:
+    ends = frozenset((pid(r["from"]), pid(r["to"])))
+    if ends not in sea_of:  # 航路は、どれかの海域に入れる（#347）
+      raise SystemExit(f"航路 {r['from']}〜{r['to']} の海域が SEAS にありません")
     roads.append(
       {
         "from": pid(r["from"]),
         "to": pid(r["to"]),
         "distance": r["actions"],
         "kind": "sea",
+        "sea": sea_of[ends],
         "terrain": [["sea", 100]],
         "path": [[round(x), round(y)] for x, y in r["path"]],
       }
     )
+  missing_routes = set(sea_of) - {frozenset((r["from"], r["to"])) for r in roads if r["kind"] == "sea"}
+  if missing_routes:  # 書き間違いで、海域の航路が抜けないように
+    raise SystemExit(f"SEAS に、航路のない組があります: {sorted(sorted(m) for m in missing_routes)}")
+  closed = {frozenset((pid(a), pid(b))) for a, b in CLOSED}
+  for r in roads:
+    if frozenset((r["from"], r["to"])) in closed:
+      r["closed"] = True
+  missing = closed - {frozenset((r["from"], r["to"])) for r in roads}
+  if missing:  # 書き間違いで、閉じたつもりの道が開かないように
+    raise SystemExit(f"CLOSED に、道のない組があります: {sorted(sorted(m) for m in missing)}")
 
   areas = [
     {"id": aid, "name": n, "en": en}
     | ({"stone": AREA_STONES[aid][0], "stone_effect": AREA_STONES[aid][1]} if aid in AREA_STONES else {})
     for aid, n, en, _ in AREAS
   ]
+  seas = [{"id": sid, "name": n, "en": en} for sid, n, en, _ in SEAS]
   mp = {
     "areas": areas,
+    "seas": seas,
     "open": [pid(n) for n in OPEN],
     "starts": [pid(n) for n in STARTS],
     "layout": {"size": [1600, 1000], "background": "map-base.svg"},
@@ -249,10 +272,11 @@ def main():
   }
   # 道の線（path）や小さな一覧は 1 行にまとめて読みやすくする
   inline = {}
-  for i, area in enumerate(areas):  # 地方は 1 つ 1 行
-    token = f"@@{len(inline)}@@"
-    inline[token] = json.dumps(area, ensure_ascii=False, separators=(", ", ": "))
-    areas[i] = token
+  for group in (areas, seas):  # 地方・海域は 1 つ 1 行
+    for i, area in enumerate(group):
+      token = f"@@{len(inline)}@@"
+      inline[token] = json.dumps(area, ensure_ascii=False, separators=(", ", ": "))
+      group[i] = token
   for obj in places + roads:
     for key in ("pos", "shop", "terrain", "path"):
       if key in obj:
