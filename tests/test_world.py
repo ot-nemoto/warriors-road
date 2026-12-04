@@ -116,6 +116,26 @@ class DataTest(unittest.TestCase):
     none = sum(1 for m in road if m.get("trait") is None)
     self.assertTrue(0.3 <= none / len(road) <= 0.4, none)
 
+  def test_trait_logic_matches_the_code(self):
+    """性質のしくみ（logic）に書いた数が、コードの数（world.trait_effect、盗みの gold_rate）と合う（#362）。
+    手引きに出る説明と、実際の戦いが食い違わないように。"""
+    world = W.load_world()
+    traits = world["traits"]
+    base = {"hp": 100, "atk": 100, "def": 10}
+    cases = {  # 性質: (logic に書いた数, trait_effect の HP・攻撃・守り・攻撃の回数)
+      "fierce": (("1.3", "÷ 2"), (100, 130, 5, 1)),
+      "armored": (("0.9", "× 2 + 1"), (100, 90, 21, 1)),
+      "swarm": (("1.5", "0.6", "2 回"), (150, 60, 10, 2)),
+    }
+    for trait, (words, effect) in cases.items():
+      e = W.trait_effect(dict(base, trait=trait))
+      self.assertEqual((e["hp"], e["atk"], e["guard"], e["hits"]), effect, trait)
+      for w in words:
+        self.assertIn(w, traits[trait]["logic"], trait)
+    self.assertIn(f"{traits['thief']['gold_rate']:g} 倍", traits["thief"]["logic"])
+    self.assertEqual(W.trait_effect(dict(base, atk=1, trait="armored"))["atk"], 1)  # 1 以上
+    self.assertEqual(W.trait_effect(dict(base, atk=1, trait="swarm"))["atk"], 1)
+
   def test_road_monster_names_match_their_traits(self):
     """名前が性質を表す道の物の怪は、その性質（#355）。「〜の群れ」は群れ、名前に「毒」があれば毒。"""
     world = W.load_world()
@@ -417,6 +437,12 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"]["monster_reward"]["weights"].update(luck=1), ["monster_reward"])
     self.assertError(lambda r: r["traits"]["poison"].update(score={"atk": "2"}), ["poison", "score"])
     self.assertError(lambda r: r["traits"]["thief"].update(gold_rate=-1), ["thief", "gold_rate"])
+    # 性質のしくみ（#362）: logic は必須、value は正の数、手負い・再生・幻は value が要る、再生・幻の value は 1 未満
+    self.assertError(lambda r: r["traits"]["fierce"].pop("logic"), ["fierce", "logic"])
+    self.assertError(lambda r: r["traits"]["regen"].pop("value"), ["regen", "value"])
+    self.assertError(lambda r: r["traits"]["wounded"].update(value=0), ["wounded", "value"])
+    self.assertError(lambda r: r["traits"]["phantom"].update(value=1), ["phantom", "value"])
+    self.assertError(lambda r: r["traits"]["wounded"].update(value=0.8), ["wounded", "value"])  # 弱くなってしまう
 
     def both(r):  # score と gold_rate の両方が誤りなら、両方を 1 度に知らせる
       r["traits"]["thief"].update(score={"atk": "2"}, gold_rate=-1)

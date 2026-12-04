@@ -603,7 +603,13 @@ class SiteTest(unittest.TestCase):
       levels,
     )
     self.assertIn("HP + 攻 × 4 + 防 × 4 + 速 × 2 + 器 × 2", html)
-    self.assertIn("先手は速 +10・毒は攻 +2として数える", html)
+    self.assertIn("先手は速 +10・毒は攻 +2・手負いは攻 +3・再生はHP +10・幻は防 +3として数える", html)
+    # 物の怪の性質のしくみ（logic の value を値にする。#362）
+    self.assertIn("<th>しくみ</th>", html)
+    self.assertIn("攻撃 × 1.5（四捨五入）", html)  # 手負い
+    self.assertIn("戦いのはじめの HP の 5% 回復する", html)  # 再生
+    self.assertIn("1 回ごとに 25% の確率で外れる", html)  # 幻
+    self.assertIn("攻撃 × 1.3（四捨五入）、防御 ÷ 2（切り捨て）", html)  # 凶暴（前からある性質にも書く）
     self.assertIn("強さ点 × 強さ点 ÷ 700", html)
     rate = WORLD["traits"]["thief"]["gold_rate"]
     self.assertIn(f"経験値 × 0.75（盗みの物の怪はさらに × {rate:g}）。最後に四捨五入", html)

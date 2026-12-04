@@ -1194,7 +1194,10 @@ def build_guide(world: dict) -> str:
     )
     for t in cfg["hero_traits"].values()
   ]
-  monster_traits = [(tag(t["name"]), escape(t.get("text", ""))) for t in world["traits"].values()]
+  monster_traits = [  # 性質のしくみは、スキルと同じ書き方（logic の value を値にする。#362）
+    (tag(t["name"]), escape(t.get("text", "")), escape(skill_logic(t) if t.get("logic") else ""))
+    for t in world["traits"].values()
+  ]
   elements, rates = world["elements"], cfg["element_rates"]
   element_rows = [(tag(f"{e['name']}属性"), escape(e.get("ore", "-"))) for e in elements.values()]  # 属性と鉱石
   potion = cfg["potion"]
@@ -1333,7 +1336,7 @@ def build_guide(world: dict) -> str:
     *skill_cards(world, table),
     (
       "物の怪の性質",
-      table(("性質", "効果"), monster_traits)
+      table(("性質", "効果", "しくみ"), monster_traits)
       + '<p class="note">物の怪のページの HP・攻・防は、性質の効果がかかる前の値</p>',
     ),
   ]

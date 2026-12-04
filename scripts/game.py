@@ -1206,6 +1206,10 @@ class Day:
       "divisor": sk("focus"),
       "mult": sk("crit_art"),
       "taken_mult": sk("crit_guard"),
+      "calm_beast": trait == "wounded" and bool(sk("calm_beast")),  # 鎮め: 手負いの攻撃が増えない（#362）
+      "sever": trait == "regen" and bool(sk("sever")),  # 断ち切り: 再生させない
+      "see_through": trait == "phantom" and bool(sk("see_through")),  # 見破り: 幻でも外れない
+      "missed": False,  # 幻で攻撃が外れたか（日誌に 1 回だけ残す）
       "taken": 0,
       "max_hp": self.stats["max_hp"],
       "killing_crit": False,
@@ -2071,10 +2075,18 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
   full = hp
   alive = list(sides)
   solo = len(sides) == 1
+  trait = monster.get("trait")
+  value = sides[0]["day"].world["traits"].get(trait, {}).get("value")  # 手負い・再生・幻の倍率・割合・確率（#362）
 
   def strike(c: dict) -> int:
     d = c["day"]
     d.crit = False
+    if trait == "phantom" and not c["see_through"] and d.rng.random() < value:  # 幻: 外れる（乱数は幻のときだけ引く）
+      c["killing_crit"] = False
+      if not c["missed"]:
+        c["missed"] = True
+        d.log("攻撃がすり抜けた")
+      return 0
     extra = {k: v for k, v in (("divisor", c["divisor"]), ("multiplier", c["mult"])) if v}  # スキルがなければ渡さない
     dmg = round(d.damage(c["s"]["atk"], c["guard"], c["s"]["dex"], **extra) * c["rate"])
     if d.skill("finisher") and hp <= full * 0.2:
@@ -2099,7 +2111,10 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
     d, hero = c["day"], c["day"].hero
     for _ in range(c["hits"]):
       extra = {"multiplier": c["taken_mult"]} if c["taken_mult"] else {}
-      dmg = d.damage(c["atk"], c["s"]["def"], monster.get("dex", 6), **extra)
+      atk = c["atk"]
+      if trait == "wounded" and hp <= full * 0.5 and not c["calm_beast"]:  # 手負い: 半分を切ると攻撃が強くなる
+        atk = W.half_up(atk * value)
+      dmg = d.damage(atk, c["s"]["def"], monster.get("dex", 6), **extra)
       dmg = d.guard_skills(dmg, monster, c["spd"], c["mspd"])
       hero["hp"] -= dmg
       c["taken"] += dmg
@@ -2139,6 +2154,8 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
     result = monster_turn()
     if result is not None:
       return result
+    if trait == "regen" and hp < full and not any(c["sever"] for c in alive):  # 再生: 物の怪の番のあとに戻る
+      hp = min(full, hp + max(1, W.half_up(full * value)))
     for c in after:
       if c in alive and hero_turn(c):
         return True
