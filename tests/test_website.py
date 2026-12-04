@@ -193,14 +193,14 @@ class SiteTest(unittest.TestCase):
     self.assertEqual(kills[: kills.index("</table>")].count("<tr>"), 10)  # 全員 0 体（同率 1 位）でも 10 人
 
   def test_guild_board_is_sorted_by_stars(self):
-    """町ごとの高札は ★ の多い順。同じ ★ なら貼られた順。高札のデータの順は変えない（#389）。"""
+    """町ごとの高札は ★ の多い順。同じ ★ なら高札に並んでいる順。高札のデータの順は変えない（#389）。"""
     entries, guild, today = party(4, 3)
     before = copy.deepcopy(guild)
     html = website.build_guild(WORLD, entries, today, guild)
     self.assertEqual(guild, before)
     for town, es in guild["towns"].items():
       card = html.split(f'<div class="card board" id="{town}">')[1].split("</table>")[0]
-      shown = [int(r) for r in re.findall(r'<tr data-f="(\d)"', card)]
+      shown = [int(r) for r in re.findall(r'<tr data-f="(\d+)"', card)]
       self.assertEqual(shown, [e["rank"] for e in sorted(es, key=lambda e: -e["rank"])], town)
       self.assertEqual(shown, sorted(shown, reverse=True), town)
 
