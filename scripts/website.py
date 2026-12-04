@@ -27,6 +27,7 @@ import copy
 import json
 import math
 import os
+import random
 import shutil
 import sys
 from datetime import UTC, date, datetime
@@ -63,11 +64,13 @@ CSS = """
 :root{--bg:#f6efdc;--card:#fffaf0;--ink:#3f2f22;--sub:#6b5a48;--line:#d9c9a8;--accent:#7a5530;--hero:#b91c1c;
 --minus:#c0262d;color-scheme:light;
 --t-plain:#a9c25d;--t-forest:#2f6b3a;--t-jungle:#3f8f4f;--t-desert:#d9b36c;--t-wetland:#4f9a8c;--t-snow:#8fc3e0;
---t-mountain:#8a7462;--t-volcano:#c4553a;--t-sea:#3f74b5}
+--t-mountain:#8a7462;--t-volcano:#c4553a;--t-sea:#3f74b5;
+--r1:#7a6450;--r2:#2f6fb5;--r3:#8b3fb5;--r4:#c2621c;--plus:#15803d}
 @media (prefers-color-scheme:dark){:root{--bg:#1f1a14;--card:#2a231b;--ink:#efe4cf;--sub:#bfae92;--line:#4a3d2c;
 --accent:#e0b878;--hero:#f87171;--minus:#f87171;color-scheme:dark;
 --t-plain:#b8d16a;--t-forest:#4f9a5c;--t-jungle:#5fb06e;--t-desert:#e3c483;--t-wetland:#62b5a6;--t-snow:#a8d4ee;
---t-mountain:#a68d79;--t-volcano:#e07258;--t-sea:#6a9ad6}}
+--t-mountain:#a68d79;--t-volcano:#e07258;--t-sea:#6a9ad6;
+--r1:#cdb99c;--r2:#7fb0f0;--r3:#c79af0;--r4:#f0a868;--plus:#6ee08a}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 'Hiragino Sans','Hiragino Kaku Gothic ProN',
 'Noto Sans JP','Yu Gothic',Meiryo,sans-serif}
@@ -97,8 +100,6 @@ a{color:var(--accent)}
 .por-l{width:176px;height:264px}
 .hcard{display:flex;gap:12px;align-items:flex-start}
 .hcard>.txt{min-width:0;flex:1}
-.hero-top{display:flex;gap:16px;align-items:flex-end;margin-top:16px}
-.hero-top h2{margin-top:0}
 #pz{padding:0;border:0;background:none;overflow:visible;max-width:none;max-height:none}
 #pz:not([open]){display:none}
 #pz::backdrop{background:rgba(0,0,0,.7)}
@@ -180,6 +181,70 @@ font-size:18px;cursor:pointer}
 #map.no-cost .road-cost,#map.no-name .place-name{display:none}
 @media (max-width:480px){.zoom{right:4px;top:4px;gap:3px}.zoom button{width:28px;height:28px;font-size:15px}
 .zoom button.wide{padding:0 6px;font-size:12px}}
+.hp-head{display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:end;margin:16px 0 18px}
+.hp-head.no-por{grid-template-columns:minmax(0,1fr)}
+.hp-head .por-l{border-radius:10px}
+.hp-sub{color:var(--sub);font-size:14px;letter-spacing:.06em}
+h2.hp-name{font-size:30px;line-height:1.2;margin:0 0 8px;border:0;padding:0;font-weight:800}
+.hp-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.hp-chip{display:inline-flex;align-items:center;padding:2px 10px;border-radius:999px;font-size:13px;
+  background:var(--card);border:1px solid var(--line);overflow-wrap:anywhere;min-width:0}
+.hp-head .hp-chip{white-space:nowrap}
+.hp-chip.lv{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:bold}
+.hp-loc{font-size:15px;margin:2px 0 10px}
+.hp-meter{display:grid;grid-template-columns:4.5em minmax(0,1fr) auto;gap:8px;align-items:center;font-size:13px;
+  margin:4px 0}
+.hp-meter .bar{height:10px;border-radius:999px;background:var(--line);overflow:hidden}
+.hp-meter .bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#3f9a4f,#7cc36b)}
+.hp-meter.low .bar i{background:linear-gradient(90deg,#c0262d,#e8833a)}
+.hp-meter.exp .bar i{background:linear-gradient(90deg,#b7791f,#f0c060)}
+.hp-meter b{font-variant-numeric:tabular-nums}
+.hp-facts{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:14px}
+.hp-facts b{font-size:17px;font-variant-numeric:tabular-nums}
+.hp-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px;margin:14px 0}
+.hp-stack{display:grid;gap:14px;align-content:start}
+.hp-sec{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:14px 0}
+.hp-cols .hp-sec,.hp-stack .hp-sec{margin:0}
+.hp-sec h3{font-size:13px;letter-spacing:.1em;color:var(--sub);margin:0 0 10px;font-weight:bold}
+.hp-sec h3 small{font-weight:normal;letter-spacing:0;margin-left:6px}
+.hp-sec ul{margin:0;padding-left:1.2em}
+.hp-sec p{margin:8px 0 0}
+.hp-stats,.hp-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.hp-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+.hp-stat,.hp-tile,.hp-slot{padding:8px 6px;border-radius:8px;background:var(--bg);min-width:0}
+.hp-stat,.hp-tile{text-align:center}
+.hp-stat .k,.hp-tile .k,.hp-slot .k{font-size:12px;color:var(--sub)}
+.hp-stat .v,.hp-tile .v{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.3}
+.hp-stat .d{font-size:11px;color:var(--sub)}
+.hp-stat .d.up{color:var(--plus)}
+.hp-stat .d.down{color:var(--minus)}
+.hp-about{font-size:13px;color:var(--sub)}
+.hp-gear{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.hp-slot{padding:8px 10px}
+.hp-slot .n{font-weight:bold;overflow-wrap:anywhere}
+.hp-slot .p{font-size:12px;color:var(--sub)}
+.hp-slot.empty .n{color:var(--sub);font-weight:normal}
+.hp-r1{color:var(--r1)}.hp-r2{color:var(--r2)}.hp-r3{color:var(--r3)}.hp-r4{color:var(--r4)}
+.hp-quest .q{font-weight:bold}
+.hp-quest blockquote{margin:6px 0;padding:6px 10px;border-left:3px solid var(--line);color:var(--sub);font-size:14px}
+.hp-items{display:flex;flex-wrap:wrap;gap:6px}
+.hp-tl{list-style:none;margin:0;padding:0}
+.hp-sec .hp-tl{padding:0}
+.hp-tl>li{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.hp-tl>li:first-child{border-top:0}
+.hp-tl>li.sep{display:block;padding:10px 0 4px;color:var(--accent);font-weight:bold;font-size:13px;letter-spacing:.06em}
+.hp-tl .d{font-variant-numeric:tabular-nums;color:var(--sub);font-size:13px}
+.hp-tl .d span{display:inline-block;margin-top:2px;padding:0 6px;border-radius:4px;background:var(--bg);font-size:11px}
+.hp-tl ul{font-size:14px}
+.hp-more summary{cursor:pointer;color:var(--accent);padding:8px 0;border-top:1px solid var(--line)}
+@media (max-width:600px){
+  .hp-head{grid-template-columns:1fr;justify-items:center;text-align:center}
+  .hp-head .hp-chips,.hp-head .hp-facts{justify-content:center}
+  .hp-head .hp-meter{text-align:left;width:100%}
+  .hp-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .hp-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hp-tl>li{grid-template-columns:1fr;gap:2px}
+}
 """
 
 # 地図の拡大・移動（ホイール・ドラッグ・ボタン）。viewBox を変えるだけ。
@@ -1664,12 +1729,252 @@ def build_training(world: dict, report: dict | None) -> str:
 
 
 # ---- もののふの詳細 ---------------------------------------------------------------------------
-def build_hero(world: dict, hero: dict, state: dict) -> str:
-  title = f"<h2>{escape(store.full_name(hero))}（{escape(hero['id'])}）</h2>"
+# もののふのページ（#378）。毎日の実行のログ（view.build_text）と同じ情報を、カードとバーで見せる
+JOURNAL_OPEN_DAYS = 7  # 冒険の記録のうち、開いて出す日数（それより前は「もっと見る」で開く）
+HERO_STAT_NAMES = {"atk": "攻撃", "def": "防御", "max_hp": "最大HP", "spd": "素早さ", "dex": "器用さ"}
+
+
+def hp_meter(label: str, value: int, top: int, cls: str = "") -> str:
+  pct = 0 if top <= 0 else max(0, min(100, round(value * 100 / top)))
+  return (
+    f'<div class="hp-meter {cls}"><span>{label}</span><div class="bar"><i style="width:{pct}%"></i></div>'
+    f"<b>{value}/{top}</b></div>"
+  )
+
+
+def rarity_class(world: dict, iid: str) -> str:
+  """武具の珍しさ（★ の数）ごとの色のクラス。"""
+  rarities = world["rarities"]
+  rarity = world["items"][iid]["rarity"]
+  return f"hp-r{min(rarities.index(rarity) + 1, 4)}" if rarity in rarities else ""
+
+
+def hero_head(world: dict, hero: dict, state: dict) -> str:
+  """見出し: 立ち絵・二つ名と名前・チップ・居場所・HP と経験値・お金など。"""
+  h, st = state["hero"], game.stats(world, state)
+  trait, pers = game.hero_trait(world, state), game.personality(world, state)
+  season = f"シーズン{state['season']} {state['season_day']}日目" if state["season"] else "旅立ち前"
+  if h["level"] >= world["season"]["max_level"]:
+    exp = '<div class="hp-meter exp"><span>経験値</span><span>上限</span><b></b></div>'
+  else:
+    exp = hp_meter("経験値", h["exp"], game.exp_need(world, h["level"]), "exp")
   por = portrait(hero, "l", depth=1)
-  head = f'<div class="hero-top">{por}{title}</div>' if por else title
+  return (
+    ('<div class="hp-head">' if por else '<div class="hp-head no-por">')
+    + por
+    + "<div>"
+    + (f'<div class="hp-sub">{escape(hero["title"])}</div>' if hero.get("title") else "")
+    + f'<h2 class="hp-name">{escape(hero["name"])}</h2>'
+    + '<div class="hp-chips">'
+    + f'<span class="hp-chip lv">Lv.{h["level"]}</span><span class="hp-chip">{season}</span>'
+    + f'<span class="hp-chip">通算 {state["day"]}日</span>'
+    + f'<span class="hp-chip">特性: {escape(trait.get("name", "-"))}</span>'
+    + f'<span class="hp-chip">性格: {escape(pers.get("name", "-"))}</span>'
+    + "</div>"
+    + f'<div class="hp-loc">{escape(view.location(world, state))}</div>'
+    + hp_meter("HP", h["hp"], st["max_hp"], "low" if h["hp"] * 3 < st["max_hp"] else "")
+    + exp
+    + '<div class="hp-facts">'
+    + f"<span>💰 <b>{h['gold']}</b> 文</span><span>💊 丸薬 <b>{h['potions']}</b></span>"
+    + f"<span>⏳ 溜めた行動力 <b>{h.get('stored', 0)}</b>/{game.stored_max(world)}</span>"
+    + "</div></div></div>"
+  )
+
+
+def hero_today(state: dict) -> str:
+  """今日の出来事（全部。まだ旅立っていない・何も起きなかった日は、ログと同じ一言）。"""
+  last = state["last"]
+  if last and last["events"]:
+    body = "<ul>" + "".join(f"<li>{escape(e)}</li>" for e in last["events"]) + "</ul>"
+  else:
+    text = (
+      "新たなもののふが旅立とうとしている…"
+      if last is None
+      else random.Random(f"teaser-{state['last_date']}").choice(view.TEASERS)
+    )
+    body = f'<p class="note">{escape(text)}</p>'
+  return f'<section class="hp-sec"><h3>今日の出来事</h3>{body}</section>'
+
+
+def hero_quest(world: dict, state: dict) -> str:
+  quest = state["quest"]
+  if not quest or quest["type"] == "patrol":
+    return '<section class="hp-sec hp-quest"><h3>受けている依頼</h3><p class="note">いまは受けていない</p></section>'
+  words = (
+    f"<blockquote>「{escape(quest['text'])}」<br>— {escape(world['places'][quest['town']]['name'])}の口入れ屋</blockquote>"
+    if quest.get("text")
+    else ""
+  )
+  left = sum(n for _, n in quest["steps"]) if quest["type"] == "hunt" else None
+  reward = quest["reward"]
+  return (
+    '<section class="hp-sec hp-quest"><h3>受けている依頼</h3>'
+    f'<div class="q">{escape(game.quest_text(world, quest))}</div>{words}'
+    + hp_meter("進み具合", quest["progress"], quest["count"], "exp")
+    + '<div class="hp-chips">'
+    + f'<span class="hp-chip">必要な行動力 {quest.get("cost", "-")}'
+    + (f"（残り {left}）" if left is not None else "")
+    + "</span>"
+    + f'<span class="hp-chip">報酬 {reward["exp"]}EXP {reward["gold"]}文</span>'
+    + "</div></section>"
+  )
+
+
+def hero_stats(world: dict, state: dict) -> str:
+  """能力（装備込みの値と、基本の値）と、特性・性格の説明。"""
+  h, st = state["hero"], game.stats(world, state)
+  base = {"atk": h["base_atk"], "def": h["base_def"], "max_hp": h["max_hp"], "spd": h["base_spd"], "dex": h["base_dex"]}
+  tiles = []
+  for key, name in HERO_STAT_NAMES.items():
+    diff = st[key] - base[key]
+    if diff:
+      note = f'<div class="d {"up" if diff > 0 else "down"}">基本 {base[key]} {diff:+d}</div>'
+    else:
+      note = f'<div class="d">基本 {base[key]}</div>'
+    tiles.append(f'<div class="hp-stat"><div class="k">{name}</div><div class="v">{st[key]}</div>{note}</div>')
+  trait, pers = game.hero_trait(world, state), game.personality(world, state)
+  about = (
+    f'<p class="hp-about">特性「{escape(trait.get("name", "-"))}」: {escape(trait.get("text", ""))}<br>'
+    f"性格「{escape(pers.get('name', '-'))}」: {escape(pers.get('text', ''))}</p>"
+  )
+  return '<section class="hp-sec"><h3>能力</h3><div class="hp-stats">' + "".join(tiles) + f"</div>{about}</section>"
+
+
+def hero_gear(world: dict, state: dict) -> str:
+  slots = []
+  for slot, x in game.worn(world, state).items():
+    if x:
+      iid = x["id"]
+      name = view.item_label(world, iid) + game.equipment_skill_note(world, x)
+      slots.append(
+        f'<div class="hp-slot"><div class="k">{W.SLOT_NAMES[slot]}</div>'
+        f'<div class="n {rarity_class(world, iid)}">{escape(name)}</div>'
+        f'<div class="p">{escape(view.item_power(world["items"][iid], world))}</div></div>'
+      )
+    else:
+      slots.append(
+        f'<div class="hp-slot empty"><div class="k">{W.SLOT_NAMES[slot]}</div><div class="n">なし</div></div>'
+      )
+  return '<section class="hp-sec"><h3>装備</h3><div class="hp-gear">' + "".join(slots) + "</div></section>"
+
+
+def hero_results(world: dict, state: dict) -> str:
+  ss = state["season_stats"]
+  tiles = (
+    ("依頼達成", ss["quests_done"]),
+    ("依頼失敗", ss["quests_failed"]),
+    ("倒した敵", ss["kills"]),
+    ("力尽きた", ss["deaths"]),
+  )
+  rares = "、".join(view.item_label(world, i) for i in ss["rares"] if i in world["items"]) or "まだない"
+  return (
+    '<section class="hp-sec"><h3>今シーズンの成績</h3><div class="hp-tiles">'
+    + "".join(f'<div class="hp-tile"><div class="v">{v}</div><div class="k">{k}</div></div>' for k, v in tiles)
+    + f'</div><p class="note">手に入れた珍しい武具: {escape(rares)}</p></section>'
+  )
+
+
+def hero_items(world: dict, state: dict) -> str:
+  """持ち物・蔵・原石（武具は珍しい順、同じ珍しさなら強い順）。"""
+  rank = {r: i for i, r in enumerate(world["rarities"])}
+
+  def chips(xs: list[dict]) -> str:
+    xs = sorted(
+      xs,
+      key=lambda x: (
+        -rank[world["items"][x["id"]]["rarity"]],
+        -game.item_score(world, world["items"][x["id"]]),
+        x["id"],
+      ),
+    )
+    return (
+      "".join(
+        f'<span class="hp-chip {rarity_class(world, x["id"])}">'
+        f"{escape(view.item_label(world, x['id']) + game.equipment_skill_note(world, x))}</span>"
+        for x in xs
+      )
+      or '<span class="note">なし</span>'
+    )
+
+  out = [
+    f'<section class="hp-sec"><h3>持ち物<small class="note">シーズンをまたいで持ち越す</small></h3>'
+    f'<div class="hp-items">{chips(game.carried(state))}</div></section>',
+    f'<section class="hp-sec"><h3>蔵<small class="note">どの町の口入れ屋でも出し入れできる</small></h3>'
+    f'<div class="hp-items">{chips(game.stored(state))}</div></section>',
+  ]
+  stones = [(area, n) for area, n in sorted((state.get("stones") or {}).items()) if n]
+  if stones:
+    out.append(
+      '<section class="hp-sec"><h3>原石</h3><div class="hp-items">'
+      + "".join(f'<span class="hp-chip">{escape(game.stone_name(world, a))}: {n}個</span>' for a, n in stones)
+      + "</div></section>"
+    )
+  return '<div class="hp-stack">' + "".join(out) + "</div>"
+
+
+def journal_season(state: dict, day: str) -> int | None:
+  """日誌の日が、どのシーズンの日か（終えたシーズンの終えた日と比べる。それより後なら今のシーズン）。"""
+  for record in sorted(state["seasons"], key=lambda r: r.get("ended_on") or ""):
+    if record.get("ended_on") and day <= record["ended_on"]:
+      return record["season"]
+  return state["season"]
+
+
+def hero_journal(state: dict) -> str:
+  """冒険の記録（新しい順）。直近 JOURNAL_OPEN_DAYS 日を開き、それより前は「もっと見る」で開く。
+  シーズンが変わったところに区切りを入れる。"""
+  journal = state["journal"]
+  if not journal:
+    return '<section class="hp-sec"><h3>冒険の記録</h3><p class="note">まだない</p></section>'
+  shown, folded = [], []
+  prev = journal_season(state, journal[0]["date"])
+  for i, j in enumerate(journal):
+    rows = shown if i < JOURNAL_OPEN_DAYS else folded
+    season = journal_season(state, j["date"])
+    if season != prev:
+      rows.append(
+        f'<li class="sep">ここからシーズン{season}</li>' if season else '<li class="sep">ここから旅立ち前</li>'
+      )
+      prev = season
+    events = "".join(f"<li>{escape(e)}</li>" for e in j["text"].split(" / "))
+    rows.append(f'<li><div class="d">{j["date"]}<br><span>{j["actions"]}回 行動</span></div><ul>{events}</ul></li>')
+  more = (
+    f'<details class="hp-more"><summary>もっと見る（{len(journal) - JOURNAL_OPEN_DAYS} 日分）</summary>'
+    f'<ul class="hp-tl">{"".join(folded)}</ul></details>'
+    if folded
+    else ""
+  )
+  return (
+    '<section class="hp-sec"><h3>冒険の記録<small class="note">直近 30 日。日付は進めた日</small></h3>'
+    f'<ul class="hp-tl">{"".join(shown)}</ul>{more}</section>'
+  )
+
+
+def hero_seasons(world: dict, state: dict) -> str:
+  if not state["seasons"]:
+    return ""
+  rows = "".join(
+    f"<tr><td>シーズン{r['season']}</td><td class='num'>Lv.{r['level']}</td><td class='num'>{r['days']}日</td>"
+    f"<td class='num'>{r['quests_done']}</td><td class='num'>{r['kills']}</td><td class='num'>{r['deaths']}</td>"
+    f"<td>{escape('、'.join(view.item_label(world, i) for i in r['rares'] if i in world['items']) or 'なし')}</td></tr>"
+    for r in state["seasons"]
+  )
+  return (
+    '<section class="hp-sec"><h3>歴代のシーズン</h3><div class="scroll"><table>'
+    "<tr><th>シーズン</th><th class='num'>Lv</th><th class='num'>日数</th><th class='num'>依頼達成</th><th class='num'>倒した敵</th><th class='num'>力尽きた</th><th>珍しい武具</th></tr>"
+    f"{rows}</table></div></section>"
+  )
+
+
+def build_hero(world: dict, hero: dict, state: dict) -> str:
   body = (
-    f'{head}<pre>{escape(view.build_text(world, state))}</pre><p><a href="../heroes.html">もののふの一覧へ戻る</a></p>'
+    hero_head(world, hero, state)
+    + f'<div class="hp-cols">{hero_today(state)}{hero_quest(world, state)}</div>'
+    + f'<div class="hp-cols">{hero_stats(world, state)}{hero_gear(world, state)}</div>'
+    + f'<div class="hp-cols">{hero_results(world, state)}{hero_items(world, state)}</div>'
+    + hero_journal(state)
+    + hero_seasons(world, state)
+    + '<p><a href="../heroes.html">もののふの一覧へ戻る</a></p>'
   )
   html, script = with_zoom(body)
   return page(store.full_name(hero), html, "", depth=1, script=script)
