@@ -254,6 +254,7 @@ h2.hp-name{font-size:30px;line-height:1.2;margin:0 0 8px;border:0;padding:0;font
   border:1px solid var(--line);border-radius:6px;padding:2px 8px;display:none}
 .hn-side.prev .tip{left:0}.hn-side.next .tip{right:0}
 .hn-side:hover .tip,.hn-side:focus-visible .tip{display:block}
+@media (max-width:1212px){body:has(.hn-side) main.wrap{padding-inline:58px}}
 @media (max-width:600px){
   .hp-head{grid-template-columns:1fr;justify-items:center;text-align:center}
   .hp-head .hp-chips,.hp-head .hp-facts{justify-content:center}
@@ -261,6 +262,7 @@ h2.hp-name{font-size:30px;line-height:1.2;margin:0 0 8px;border:0;padding:0;font
   .hp-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
   .hp-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
   .hn-side{width:34px;height:34px;font-size:20px;opacity:.75}.hn-side.prev{left:2px}.hn-side.next{right:2px}
+  body:has(.hn-side) main.wrap{padding-inline:38px}
   .hp-tl>li{grid-template-columns:1fr;gap:2px}
 }
 """
@@ -2040,8 +2042,12 @@ def hero_nav(prev: dict | None, nxt: dict | None) -> str:
       f'<span aria-hidden="true">{arrow}</span><span class="tip" aria-hidden="true">{label}</span></a>'
     )
 
+  # 見出しの nav の CSS が当たらないように、nav 要素ではなく role で示す
   return (
-    '<nav aria-label="前後のもののふ">' + button("prev", prev, "‹", "前") + button("next", nxt, "›", "次") + "</nav>"
+    '<div class="hn" role="navigation" aria-label="前後のもののふ">'
+    + button("prev", prev, "‹", "前")
+    + button("next", nxt, "›", "次")
+    + "</div>"
   )
 
 
