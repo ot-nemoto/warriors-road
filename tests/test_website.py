@@ -931,7 +931,7 @@ class SiteTest(unittest.TestCase):
     star = website.STAR_SVG
     self.assertEqual(
       website.star_icons("★★ 砂狐の討伐"),
-      f'<span class="hp-stars q" role="img" aria-label="★★">{star * 2}</span> 砂狐の討伐',
+      f'<span class="hp-stars hp-qs" role="img" aria-label="★★">{star * 2}</span> 砂狐の討伐',
     )
     self.assertEqual(
       website.star_icons("宝箱で★★★業物を見つけた"),
@@ -941,7 +941,15 @@ class SiteTest(unittest.TestCase):
       website.star_icons("★なし"), f'<span class="hp-stars hp-r1" role="img" aria-label="★">{star}</span>なし'
     )
     self.assertEqual(website.star_icons("星はない"), "星はない")
-    self.assertNotIn("★<", website.build_hero(WORLD, *party(1, 3)[0][0]).split("<main")[1])  # 本文に文字の ★ を残さない
+    # 本文に文字の ★ を残さない（アイコンの aria-label と、特性・性格の説明文の中の言葉は除く）
+    entries, _, _ = party(1, 3)
+    hero, state = entries[0]
+    state["inventory"] = [{"id": "steel_sword", "skill": None}]
+    main = website.build_hero(WORLD, hero, state).split("<main")[1]
+    self.assertIn('aria-label="★★"', main)
+    main = re.sub(r'aria-label="★+"', "", main)
+    main = re.sub(r'<p class="hp-about">.*?</p>', "", main)
+    self.assertNotIn("★", main)
 
   def test_hero_pips(self):
     """丸薬は keep 個、溜めた行動力は上限までを枠にして、持っている数だけ色付きで並べる（#380）。"""

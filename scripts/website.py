@@ -232,7 +232,7 @@ h2.hp-name{font-size:30px;line-height:1.2;margin:0 0 8px;border:0;padding:0;font
 .hp-r1{color:var(--r1)}.hp-r2{color:var(--r2)}.hp-r3{color:var(--r3)}.hp-r4{color:var(--r4)}
 .hp-stars{display:inline-flex;vertical-align:-.12em;margin-right:2px;white-space:nowrap}
 .hp-stars svg{width:1em;height:1em;fill:currentColor}
-.hp-stars.q{color:var(--gold)}
+.hp-stars.hp-qs{color:var(--gold)}
 .hp-quest .q{font-weight:bold}
 .hp-quest blockquote{margin:6px 0;padding:6px 10px;border-left:3px solid var(--line);color:var(--sub);font-size:14px}
 .hp-items{display:flex;flex-wrap:wrap;gap:6px}
@@ -1753,7 +1753,7 @@ def star_icons(text: str) -> str:
 
   def icon(m: re.Match) -> str:
     n = len(m.group(0).rstrip())
-    cls = "q" if m.group(1) else f"hp-r{min(n, 4)}"
+    cls = "hp-qs" if m.group(1) else f"hp-r{min(n, 4)}"
     return f'<span class="hp-stars {cls}" role="img" aria-label="{"★" * n}">{STAR_SVG * n}</span>' + m.group(1)
 
   return STAR_RUN.sub(icon, text)
