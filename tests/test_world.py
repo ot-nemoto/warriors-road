@@ -444,10 +444,7 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["traits"]["wounded"].update(value=0), ["wounded", "value"])
     self.assertError(lambda r: r["traits"]["phantom"].update(value=1), ["phantom", "value"])
     self.assertError(lambda r: r["traits"]["wounded"].update(value=0.8), ["wounded", "value"])  # 弱くなってしまう
-    # 系統と盗みの値（#364）
-    self.assertError(lambda r: r.pop("trait_kinds"), ["trait_kinds"])
-    self.assertError(lambda r: r["trait_kinds"].pop("turn"), ["trait_kinds"])
-    self.assertError(lambda r: r["traits"]["poison"].update(kind="attack"), ["poison", "kind"])
+    # 盗みの値（#364）
     self.assertError(lambda r: r["traits"]["thief"].update(value=1.5), ["thief", "value"])
     self.assertError(lambda r: r["traits"]["thief"].pop("value"), ["thief", "value"])
     self.assertError(lambda r: r["traits"]["thief"].update(steal=[20, 5]), ["thief", "steal"])
@@ -779,7 +776,6 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"].update(carry={"weapon": 3}), ["carry"])
     self.assertError(lambda r: r["season"].update(treasure_gold=[30, 10]), ["treasure_gold"])
     self.assertError(lambda r: r["skills"][0].update(slot="boots"), ["skills", "slot"])
-    self.assertError(lambda r: r["skills"][0].update(kind="magic"), ["skills", "kind"])
     self.assertError(lambda r: r["skills"][0].update(counter={"trait": "laser"}), ["skills", "counter"])
     self.assertError(lambda r: r["skill_prices"].update(common=1), ["skill_prices"])
     self.assertError(lambda r: r["skills"][1].pop("value"), ["skills", "value"])  # しくみに value を使うのに値がない

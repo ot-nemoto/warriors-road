@@ -1048,7 +1048,7 @@ def trait_logic(t: dict) -> str:
 
 def skill_cards(world: dict, table) -> list[tuple[str, str]]:
   """手引きの「装備のスキル」と「持てる数と蔵」の節。"""
-  skills, kinds = world.get("skills") or {}, world.get("skill_kinds") or {}
+  skills = world.get("skills") or {}
   cards = []
   carry = world["season"].get("carry")
   if carry:
@@ -1075,11 +1075,11 @@ def skill_cards(world: dict, table) -> list[tuple[str, str]]:
   )
   for slot in W.SLOTS:
     rows = [
-      (escape(kinds.get(sk["kind"], sk["kind"])), skill_tag(sk["name"]), escape(sk["text"]), escape(skill_logic(sk)))
+      (skill_tag(sk["name"]), escape(sk["text"]), escape(skill_logic(sk)))
       for sk in skills.values()
       if sk["slot"] == slot
     ]
-    body += f'<h4 class="sub">{escape(W.SLOT_NAMES[slot])}</h4>' + table(("系統", "スキル", "効果", "しくみ"), rows)
+    body += f'<h4 class="sub">{escape(W.SLOT_NAMES[slot])}</h4>' + table(("スキル", "効果", "しくみ"), rows)
   cards.append(("装備のスキル", body))
   return cards
 
@@ -1204,18 +1204,9 @@ def build_guide(world: dict) -> str:
     )
     for t in cfg["hero_traits"].values()
   ]
-  trait_kinds = world.get("trait_kinds") or {}
-  monster_traits = [  # 性質の系統（#364）としくみ（logic の値を埋める。#362）。スキルの表と同じ並び
-    (
-      escape(trait_kinds.get(t.get("kind"), t.get("kind") or "")),
-      tag(t["name"]),
-      escape(t.get("text", "")),
-      escape(trait_logic(t) if t.get("logic") else ""),
-    )
-    for t in sorted(  # 系統の順（能力・手番・戦いの中・戦いのあと）に並べる。同じ系統の中はデータの順
-      world["traits"].values(),
-      key=lambda t: list(trait_kinds).index(t["kind"]) if t.get("kind") in trait_kinds else len(trait_kinds),
-    )
+  monster_traits = [  # 性質のしくみ（logic の値を埋める。#362）。スキルの表と同じ並び
+    (tag(t["name"]), escape(t.get("text", "")), escape(trait_logic(t) if t.get("logic") else ""))
+    for t in world["traits"].values()
   ]
   elements, rates = world["elements"], cfg["element_rates"]
   element_rows = [(tag(f"{e['name']}属性"), escape(e.get("ore", "-"))) for e in elements.values()]  # 属性と鉱石
@@ -1355,7 +1346,7 @@ def build_guide(world: dict) -> str:
     *skill_cards(world, table),
     (
       "物の怪の性質",
-      table(("系統", "性質", "効果", "しくみ"), monster_traits)
+      table(("性質", "効果", "しくみ"), monster_traits)
       + '<p class="note">物の怪のページの HP・攻・防は、性質の効果がかかる前の値</p>',
     ),
   ]
