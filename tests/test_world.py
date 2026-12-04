@@ -761,6 +761,7 @@ class ValidateTest(unittest.TestCase):
     """start は null でよい（試しのシーズン 0）。書くなら YYYY-MM-DD（#383）。"""
     self.assertFalse([e for e in errors_after(lambda r: r["season"].update(start=None)) if "start" in e])
     self.assertError(lambda r: r["season"].update(start="12/1"), ["start", "null"])
+    self.assertError(lambda r: r["season"].pop("start"), ["start がありません"])
 
   def test_season_keys_are_checked(self):
     def typo(r):

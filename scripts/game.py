@@ -635,7 +635,10 @@ def last_open_day(world: dict, entry: dict) -> date:
 
 def renumber_season(world: dict, data: dict, last: str | None) -> None:
   """シーズンの始まり（season.json の start）を後ろにずらしたとき、状態や高札の season が、最後に進めた日 last の
-  シーズンより大きければ、その番号に数え直す（進みはそのまま。シーズン 1 を試しのシーズン 0 にしたとき。#383）。"""
+  シーズンより大きければ、その番号に数え直す（進みはそのまま。シーズン 1 を試しのシーズン 0 にしたとき。#383）。
+  数え直すのは今の season だけで、終えたシーズンの記録（seasons）は直さない。シーズン 1 を終える前（記録がシーズン 0
+  までしかない）に start を後ろにずらす場合だけを考えている。start を前（過去の日）にずらしたときも、数え直さない
+  （次に進めた日に、ふつうの切り替えでシーズンが変わる）ので、start は次に進める日より後の日にする。"""
   if data.get("season") is not None and last:
     data["season"] = min(data["season"], season_of(world, date.fromisoformat(last)))
 
