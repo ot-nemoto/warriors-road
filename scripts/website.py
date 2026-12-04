@@ -100,6 +100,7 @@ a{color:var(--accent)}
 .hero-top{display:flex;gap:16px;align-items:flex-end;margin-top:16px}
 .hero-top h2{margin-top:0}
 #pz{padding:0;border:0;background:none;overflow:visible;max-width:none;max-height:none}
+#pz:not([open]){display:none}
 #pz::backdrop{background:rgba(0,0,0,.7)}
 #pz figure{margin:0;position:relative}
 .pz-por{width:min(352px,90vw,calc((90vh - 40px)*2/3));aspect-ratio:2/3;background:center/cover;border-radius:8px;
@@ -292,7 +293,7 @@ PORTRAIT_ZOOM_JS = """
 const box=d.querySelector('.pz-por'),img=box.querySelector('img'),cap=d.querySelector('figcaption');
 document.addEventListener('click',e=>{const a=e.target.closest('a.por');
 if(!a||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();
-img.src=a.getAttribute('href');box.style.backgroundImage=a.dataset.bg?'url('+a.dataset.bg+')':'';
+img.removeAttribute('src');img.src=a.getAttribute('href');box.style.backgroundImage=a.dataset.bg?'url('+a.dataset.bg+')':'';
 cap.textContent=a.dataset.name||'';d.showModal();});
 d.addEventListener('click',e=>{if(e.target===d)d.close();});
 d.querySelector('.pz-close').addEventListener('click',()=>d.close());})();
