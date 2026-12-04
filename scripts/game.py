@@ -1051,7 +1051,9 @@ class Day:
     self.endured = bool(same_day and used.get("endured"))
     self.decoyed = bool(same_day and used.get("decoyed"))
     self.cursed = bool(same_day and used.get("cursed"))  # 今日、祟られたか（その日の残りの戦いで攻撃が下がる。#370）
-    self.on_road: str | None = None  # 道の出来事の戦いか（"road"＝道を進む途中・"stroll"＝散策。化かし・呼び寄せ）
+    self.on_road: str | None = (
+      None  # 道の出来事の戦いか（"road"＝道を進む途中で化かしも起きる・"other"＝散策など。呼び寄せ）
+    )
     self.lost_way = False  # 化かしで道に迷ったか（その行動では道が進まない）
     self.summoned = False  # 呼び寄せで仲間を呼ばれたか（勝ったあと、もう 1 体と戦う）
     self.hunting = False  # 討伐の連戦の途中か（スキルの息継ぎ）
@@ -1227,7 +1229,7 @@ class Day:
     }
 
   def win(self, monster: dict, c: dict) -> None:
-    """物の怪を倒したあと（経験値・お金・スキル・毒・盗み）。c は ready の支度。
+    """物の怪を倒したあと（経験値・お金・スキル・毒・盗み・化かし・呼び寄せ・祟り）。c は ready の支度。
     何人かで戦ったときは、経験値は全員が満額、お金は物の怪のお金を人数で割った額（切り捨て。合計が物の怪のお金を超えない。#72）。"""
     hero, trait, sk = self.hero, monster.get("trait"), self.skill
     value = self.world["traits"].get(trait, {}).get("value")  # 化かし・呼び寄せの確率（#370）
@@ -1785,13 +1787,14 @@ class Day:
     shift = dangers[danger]["shift"] if 0 <= danger < len(dangers) else 0
     return max(0, shift - (self.skill("caution") or 0)) if shift else 0  # 用心: 上がる Lv を小さくする
 
-  def road_event(self, a: str, b: str, stroll: bool = False) -> bool:
+  def road_event(self, a: str, b: str, stroll: bool = False, can_lose_way: bool = True) -> bool:
     """道を 1 行動進んだときの出来事。力尽きたら False。
-    stroll（散策）なら散策の表（stroll_events・stroll_treasure）。強い物の怪（strong_battle）は、もののふの Lv + stroll_strong_levels の物の怪。"""
+    stroll（散策）なら散策の表（stroll_events・stroll_treasure）。強い物の怪（strong_battle）は、もののふの Lv + stroll_strong_levels の物の怪。
+    can_lose_way が False なら、化かしで道に迷わない（何人かで受ける依頼の行き帰り。仲間を待たせないように。#370）。"""
     info = self.world["road_info"].get((a, b)) or self.trail_info(a, b)
     kinds, weights = zip(*self.event_weights(stroll).items())
     kind = self.rng.choices(kinds, weights)[0]
-    if kind in ("battle", "strong_battle"):  # 道の戦いは 1 体だけ（何体かと戦うのは討伐の依頼だけ）
+    if kind in ("battle", "strong_battle"):  # 道の戦いは 1 体だけ（呼び寄せでもう 1 体と続けて戦うことはある。#370）
       level = self.hero["level"] + self.danger_shift()
       window = self.cfg["stroll_strong_levels"] if kind == "strong_battle" else None
       mids, mw = zip(*encounters(self.world, info["monsters"], level, window))
@@ -1803,7 +1806,8 @@ class Day:
       if gap and monster["level"] <= self.hero["level"] - gap:  # 露払い: 弱い物の怪は戦わずに追い払う
         self.log(f"{self.monster_name(monster)}を追い払った")
         return True
-      self.on_road = "stroll" if stroll else "road"
+      # 化かしで迷うのは、道を進む途中だけ。呼び寄せは、散策の強い物の怪（Lv が高い）では起きない
+      self.on_road = None if kind == "strong_battle" else ("road" if not stroll and can_lose_way else "other")
       try:
         if not self.battle(monster):
           return False
@@ -1913,7 +1917,7 @@ class Day:
       self.log(f"討伐の目標を果たした（{quest['count']}体）")
       phase[1] = 1  # 何体いても 1 行動（前の形式の段取りも、ここで終わる）
     else:
-      if not self.road_event(quest["report"], quest["place"]):
+      if not self.road_event(quest["report"], quest["place"], can_lose_way=quest.get("party", 1) <= 1):
         return False
       if self.lost_way:  # 化かし: 道に迷って、この行動では進まない（#370）
         self.lost_way = False
