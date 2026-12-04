@@ -1,5 +1,6 @@
 import ast
 import copy
+import re
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import game  # noqa: E402
 import mapsvg  # noqa: E402
 import rpg  # noqa: E402
+import store  # noqa: E402
 import training  # noqa: E402
 import view  # noqa: E402
 import website  # noqa: E402
@@ -421,6 +423,50 @@ class SiteTest(unittest.TestCase):
     self.assertNotIn("<h2>もののふたち</h2>", website.build_ranking(WORLD, entries, today))  # 番付からは移した
     self.assertIn("まだもののふがいません", website.build_heroes(WORLD, [], today))
 
+  def test_hero_portraits(self):
+    """名簿に立ち絵があれば、一覧（64×96）ともののふのページ（176×264）に背景と重ねて出す（#374）。"""
+    entries, _, today = party(2, 2)
+    (h1, s1), (h2, s2) = entries[:2]
+    h1 = {**h1, "portrait": "female-13-tsuru", "background": "08-pampas-moon"}
+    h2 = {k: v for k, v in h2.items() if k not in ("portrait", "background")}
+    html = website.build_heroes(WORLD, [(h1, s1), (h2, s2)], today)
+    self.assertIn(
+      '<div class="card hcard"><div class="por por-s" style="background-image:url(img/backgrounds/08-pampas-moon.webp)">'
+      '<img src="img/portraits/female-13-tsuru-176.webp" alt="" width="64" height="96" loading="lazy"></div>'
+      f'<div class="txt"><h3><a href="heroes/{h1["id"]}.html">',
+      html,
+    )
+    self.assertIn(f'<div class="card"><h3><a href="heroes/{h2["id"]}.html">', html)  # 立ち絵がなければ今までどおり
+    self.assertEqual(html.count('class="por '), 1)
+    page_ = website.build_hero(WORLD, h1, s1)
+    self.assertIn(
+      '<div class="hero-top"><div class="por por-l" style="background-image:url(../img/backgrounds/08-pampas-moon.webp)">'
+      '<img src="../img/portraits/female-13-tsuru-176.webp" srcset="../img/portraits/female-13-tsuru-176.webp 1x, '
+      '../img/portraits/female-13-tsuru-352.webp 2x" alt="" width="176" height="264"></div><h2>',
+      page_,
+    )
+    self.assertNotIn('class="hero-top"', website.build_hero(WORLD, h2, s2))
+    # 背景がなければ、立ち絵だけを出す
+    self.assertIn(
+      '<div class="por por-s"><img', website.build_heroes(WORLD, [({**h2, "portrait": "male-01-matsu"}, s2)], today)
+    )
+
+  def test_portrait_files_are_copied_and_resolve(self):
+    """書き出したサイトに絵をコピーし、一覧ともののふのページの画像がどれもある（#374）。"""
+    entries, guild, today = party()
+    rows = store.load_roster(WORLD)
+    entries = [({**h, "portrait": r["portrait"], "background": r["background"]}, s) for (h, s), r in zip(entries, rows)]
+    website.write_site(WORLD, entries, today, guild, self.out)
+    self.assertFalse((self.out / "img" / "README.md").exists())  # 絵の説明はサイトに出さない
+    pages = [self.out / "heroes.html", *(self.out / "heroes" / f"{h['id']}.html" for h, _ in entries)]
+    found = 0
+    for path in pages:
+      text = path.read_text(encoding="utf-8")
+      for ref in re.findall(r'(?:src="|url\(|, )([^"),]*\.webp)', text):
+        self.assertTrue((path.parent / ref.split(" ")[0]).resolve().is_file(), (path, ref))
+        found += 1
+    self.assertGreaterEqual(found, len(entries) * 5)  # 一覧 2（立ち絵・背景）＋ページ 3（立ち絵 2・背景）
+
   def test_monsters_page(self):
     html = website.build_monsters(WORLD)
     self.assertIn('<a href="monsters.html" class="on">物の怪</a>', html)
@@ -795,6 +841,7 @@ class SiteTest(unittest.TestCase):
   def test_redirect_preserves_paths_query_and_fragment(self):
     files = website.write_site(WORLD, [], DAY, {}, self.out)
     website.redirect_pages(files, self.out, "https://example.pages.dev/")
+    self.assertFalse((self.out / "img").exists())  # 案内のページでは絵を使わない
     guide = (self.out / "guide.html").read_text()
     self.assertIn('href="https://example.pages.dev/guide.html"', guide)
     self.assertIn('location.replace("https://example.pages.dev/guide.html" + location.search + location.hash)', guide)

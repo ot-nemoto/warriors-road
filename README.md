@@ -60,7 +60,7 @@ HP ██████████ 117/123  攻33 防16  1587文
 もののふは `world/roster.json` に 1 人 1 行で書きます（#328）。行を足して develop にマージすると、次の毎日の実行で開発のゲームに加わり、その日から進みます。本番には、リリースで master に入れると加わります。
 
 ```json
-{"id": "h9", "name": "権六", "title": "金剛の", "trait": "strong", "personality": "careful"}
+{"id": "h9", "name": "権六", "title": "金剛の", "trait": "strong", "personality": "careful", "portrait": "male-29-nezu", "background": "04-wisteria-cuckoo"}
 ```
 
 | 項目 | 中身 |
@@ -70,11 +70,14 @@ HP ██████████ 117/123  攻33 防16  1587文
 | `title` | 二つ名（表示幅 12 まで。なければ空の文字列）。サイトでは「二つ名＋名前」で出す |
 | `trait` | 特性（`season.json` の `hero_traits` の ID） |
 | `personality` | 性格（`season.json` の `personalities` の ID） |
+| `portrait` | 立ち絵（`assets/img/portraits/` の名前。例: `male-01-matsu`）。サイトのもののふ一覧と、もののふのページに出す。書かなければ出さない |
+| `background` | 立ち絵の後ろに敷く背景（`assets/img/backgrounds/` の名前。例: `01-pine-crane`）。書かなければ敷かない（`portrait` を書いた行にだけ書ける） |
 
 - 名前・二つ名・特性・性格は、名簿を直せば、次の毎日の実行（とサイトの書き出し）から変わる。能力は特性とレベルで毎回決まるので、特性を変えてもすぐに合う。名前を変えると、日誌に残る前の名前も今の名前になる（これまでの名前は状態の `members.json`）
 - 最大 30 人（`store.MAX_HEROES`）。ID と名前は重ねられない。名簿の誤りはテスト（`tests/test_rpg.py` の `RosterTest`）と毎日の実行が止める
 - 引退はない。状態があるもののふの行を名簿から消すと、毎日の実行が止まる（名簿に戻す）
 - 今の名簿は、特性と性格を 6 種ずつ 5 人に分け、同じ組み合わせの人がいないようにしている（テストで確かめる）
+- 立ち絵はもののふごとに違うものにする（名簿の検証が止める）。背景は重なってよい。今の名簿は、名前から男女を推して立ち絵の男女を選び、立ち絵と背景をランダムに割り当てた（#374。絵については [assets/img/README.md](assets/img/README.md)）
 
 ### 進み方
 

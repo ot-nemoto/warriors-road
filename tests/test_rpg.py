@@ -525,6 +525,23 @@ class RosterTest(unittest.TestCase):
     self.assertTrue(errors({**row(1, "アリス"), "id": [1]}))
     self.assertEqual(len(errors(*(row(i, f"も{i}") for i in range(1, store.MAX_HEROES + 1)))), 0)
 
+  def test_image_errors(self):
+    """立ち絵（portrait）と背景（background）は、assets/img にあるものだけ。立ち絵は重ならない（#374）。"""
+
+    def errors(*rows):
+      return store.roster_errors(WORLD, {"heroes": list(rows)})
+
+    a = {**row(1, "アリス"), "portrait": "female-01-matsu", "background": "01-pine-crane"}
+    b = {**row(2, "ボブ"), "portrait": "male-01-matsu", "background": "01-pine-crane"}  # 背景は重なってよい
+    self.assertEqual(errors(a, b), [])
+    self.assertEqual(errors(row(1, "アリス")), [])  # 書かなければ絵を出さない
+    self.assertTrue(errors(a, {**b, "portrait": "female-01-matsu"}))  # 立ち絵が重なる
+    for bad in ("female-99-nope", "../portraits/female-01-matsu", "Female-01-matsu", "", None, ["male-01-matsu"]):
+      self.assertTrue(errors({**a, "portrait": bad}), bad)
+      self.assertTrue(errors({**a, "background": bad}), bad)
+    self.assertTrue(errors({**a, "background": "female-01-matsu"}))  # 立ち絵の名前は背景にならない
+    self.assertTrue(errors({**row(1, "アリス"), "background": "01-pine-crane"}))  # 背景だけでは出せない
+
   def test_full_name(self):
     self.assertEqual(store.full_name(row(1, "権六", "金剛の")), "金剛の権六")
     self.assertEqual(store.full_name({"id": "h1", "name": "権六"}), "権六")
