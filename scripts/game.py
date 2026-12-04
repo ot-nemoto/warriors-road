@@ -31,20 +31,29 @@ def rarity_mark(world: dict, rarity: str) -> str:
 
 
 # ---- シーズン -------------------------------------------------------------------------
+def season_start(world: dict) -> date | None:
+  """シーズン 1 の最初の日（season.json の start。書いていなければ None で、まだ試しのシーズン 0）。"""
+  start = world["season"].get("start")
+  return date.fromisoformat(start) if start else None
+
+
 def season_of(world: dict, d: date) -> int:
-  """d が何シーズン目か（start より前の日はシーズン 1 に含める）。"""
+  """d が何シーズン目か。start より前の日と、start がないときは、試しのシーズン 0（#383）。"""
   cfg = world["season"]
-  start = date.fromisoformat(cfg["start"])
-  if d < start:
-    return 1
+  start = season_start(world)
+  if start is None or d < start:
+    return 0
   months = (d.year - start.year) * 12 + d.month - start.month - (1 if d.day < start.day else 0)
   return 1 + months // cfg["months"]
 
 
-def season_range(world: dict, season: int) -> tuple[date, date]:
-  """シーズンの最初と最後の日（シーズン 1 の最初は start。それより前の日もシーズン 1 に含める）。"""
+def season_range(world: dict, season: int) -> tuple[date | None, date | None]:
+  """シーズンの最初と最後の日（シーズン 1 の最初は start）。シーズン 0 は最初の日がなく（None）、
+  最後の日は start の前の日（start がなければ None）。"""
   cfg = world["season"]
-  start = date.fromisoformat(cfg["start"])
+  start = season_start(world)
+  if season == 0 or start is None:
+    return None, (start - timedelta(days=1) if start else None)
 
   def shift(months: int) -> date:
     y, m = divmod(start.month - 1 + months, 12)
@@ -181,6 +190,7 @@ def load_state(world: dict, path: Path, hero_id: str = "h1", name: str = "もの
   state["hero"]["level"] = max(1, min(state["hero"]["level"], world["season"]["max_level"]))
   set_base_stats(world, state)  # 能力の伸び方が変わっても、今のレベルと特性に合わせる
   state["season_stats"] = {**new_season_stats(), **state["season_stats"]}
+  renumber_season(world, state, state["last_date"])
   places = world["places"]
   fallback = start_town(world, state["id"], state["season"])
   state["inventory"] = [x for x in carried(state) if x["id"] in world["items"]]
@@ -621,6 +631,13 @@ def town_levels(states) -> dict[str, list[int]]:
 def last_open_day(world: dict, entry: dict) -> date:
   """受付中の依頼を受けられる最後の日（貼られた日から quest_open_days 日）。"""
   return date.fromisoformat(entry["posted"]) + timedelta(days=world["season"]["quest_open_days"] - 1)
+
+
+def renumber_season(world: dict, data: dict, last: str | None) -> None:
+  """シーズンの始まり（season.json の start）を後ろにずらしたとき、状態や高札の season が、最後に進めた日 last の
+  シーズンより大きければ、その番号に数え直す（進みはそのまま。シーズン 1 を試しのシーズン 0 にしたとき。#383）。"""
+  if data.get("season") is not None and last:
+    data["season"] = min(data["season"], season_of(world, date.fromisoformat(last)))
 
 
 def refresh_guild(world: dict, guild: dict, d: date, season: int, towns: list[str] | None = None) -> None:

@@ -14,6 +14,8 @@ import game as G  # noqa: E402
 import world as W  # noqa: E402
 
 WORLD = W.load_world()
+# season.json の start は未定（null。試しのシーズン 0）なので、テストではシーズン 1 の始まりを決めて動かす（#383）
+WORLD["season"]["start"] = "2026-12-01"
 START = date.fromisoformat(WORLD["season"]["start"])
 TOWN = WORLD["starts"][0]
 
@@ -102,7 +104,7 @@ class SeasonTest(unittest.TestCase):
   def test_season_of(self):
     months = WORLD["season"]["months"]
     self.assertEqual(G.season_of(WORLD, START), 1)
-    self.assertEqual(G.season_of(WORLD, START - timedelta(days=30)), 1)  # 始まる前はシーズン 1 に含める
+    self.assertEqual(G.season_of(WORLD, START - timedelta(days=1)), 0)  # 始まる前は試しのシーズン 0（#383）
     y, m = divmod(START.month - 1 + months, 12)
     nxt = date(START.year + y, m + 1, START.day)
     self.assertEqual(G.season_of(WORLD, nxt - timedelta(days=1)), 1)
@@ -114,6 +116,47 @@ class SeasonTest(unittest.TestCase):
     self.assertEqual(G.season_of(WORLD, last), 1)
     self.assertEqual(G.season_of(WORLD, last + timedelta(days=1)), 2)
     self.assertEqual(G.season_range(WORLD, 2)[0], last + timedelta(days=1))
+
+  def test_season_zero_without_start(self):
+    """start がなければ、どの日もシーズン 0。最後の日も決まらない（#383）。"""
+    world = copy.deepcopy(WORLD)
+    world["season"]["start"] = None
+    for d in (START - timedelta(days=400), START, START + timedelta(days=800)):
+      self.assertEqual(G.season_of(world, d), 0)
+    self.assertEqual(G.season_range(world, 0), (None, None))
+    self.assertEqual(G.season_range(WORLD, 0), (None, START - timedelta(days=1)))
+    self.assertEqual(G.season_range(WORLD, 1)[0], START)
+
+  def test_season_zero_moves_on_to_season_one(self):
+    """シーズン 0 から 1 に変わるときも、記録を残して最初に戻る（#383）。"""
+    state = G.new_state(WORLD)
+    G.advance(WORLD, state, START - timedelta(days=2), 0)
+    self.assertEqual((state["season"], state["season_day"]), (0, 1))
+    state["hero"].update(level=7, gold=500)
+    G.advance(WORLD, state, START - timedelta(days=1), 0)
+    G.advance(WORLD, state, START, 0)
+    self.assertEqual((state["season"], state["season_day"], state["hero"]["level"]), (1, 1, 1))
+    (record,) = state["seasons"]
+    self.assertEqual((record["season"], record["days"], record["level"]), (0, 2, 7))
+    self.assertEqual(record["ended_on"], (START - timedelta(days=1)).isoformat())
+    self.assertIn("シーズン1が始まった（レベルは 1 に戻り、持ち物はそのまま）", state["last"]["events"])
+
+  def test_season_one_is_renumbered_to_zero(self):
+    """シーズン 1 として進めた状態は、start を後ろにずらすと、進みをそのままにシーズン 0 に数え直す（#383）。"""
+    world = copy.deepcopy(WORLD)
+    world["season"]["start"] = None
+    state = play(3)
+    self.assertEqual(state["season"], 1)
+    state["hero"]["level"] = 6
+    with tempfile.TemporaryDirectory() as tmp:
+      path = Path(tmp) / "a.json"
+      G.save_state(state, path)
+      loaded = G.load_state(world, path, state["id"])
+      self.assertEqual((loaded["season"], loaded["season_day"], loaded["hero"]["level"]), (0, 3, 6))
+      self.assertEqual(loaded["seasons"], [])
+      self.assertEqual(G.load_state(WORLD, path, state["id"])["season"], 1)  # start が同じなら、そのまま
+    G.advance(world, loaded, date.fromisoformat(loaded["last_date"]) + timedelta(days=1), 0)
+    self.assertEqual((loaded["season"], loaded["season_day"], loaded["hero"]["level"]), (0, 4, 6))  # やり直さない
 
   def test_new_season_keeps_only_items(self):
     state = play(3)

@@ -757,6 +757,11 @@ class ValidateTest(unittest.TestCase):
 
     self.assertError(change, ["start", "1〜28"])
 
+  def test_season_start_may_be_left_out(self):
+    """start は null でよい（試しのシーズン 0）。書くなら YYYY-MM-DD（#383）。"""
+    self.assertFalse([e for e in errors_after(lambda r: r["season"].update(start=None)) if "start" in e])
+    self.assertError(lambda r: r["season"].update(start="12/1"), ["start", "null"])
+
   def test_season_keys_are_checked(self):
     def typo(r):
       r["season"]["deliver_rang"] = r["season"].pop("deliver_range")

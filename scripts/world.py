@@ -386,11 +386,11 @@ def _check_season(c: _Check):
   """season.json の基本の項目（start・数値の範囲・文章・宝箱・道の出来事など）。"""
   err, season = c.err, c.season
   # season.json
-  try:
-    if date.fromisoformat(season["start"]).day > 28:  # どの月にもある日でないと、シーズンの区切りが作れない
-      err("season.json: start の日は 1〜28 にしてください")
-  except (KeyError, TypeError, ValueError):
-    err("season.json: start は YYYY-MM-DD で指定してください")
+  try:  # start は書かなくてよい（null）。書かないあいだは、試しのシーズン 0（#383）
+    if season.get("start") is not None and date.fromisoformat(season["start"]).day > 28:
+      err("season.json: start の日は 1〜28 にしてください")  # どの月にもある日でないと、シーズンの区切りが作れない
+  except (TypeError, ValueError):
+    err("season.json: start は YYYY-MM-DD か null で指定してください")
   for where, obj, spec in (
     ("season.json", season, SEASON_KEYS),
     ("season.json の hero", season.get("hero"), HERO_KEYS),

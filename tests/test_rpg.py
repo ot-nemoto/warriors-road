@@ -16,6 +16,8 @@ import view  # noqa: E402
 import website  # noqa: E402
 
 WORLD = rpg.load_world()
+# season.json の start は未定（null。試しのシーズン 0）なので、テストではシーズン 1 の始まりを決めて動かす（#383）
+WORLD["season"]["start"] = "2026-12-01"
 DAY = date.fromisoformat(WORLD["season"]["start"])
 
 
@@ -186,6 +188,28 @@ class HeroesTest(unittest.TestCase):
 
   def daily(self, day="2026-12-01"):
     return self.run_main(["--date", day])
+
+  def test_season_one_board_and_heroes_become_season_zero(self):
+    """シーズン 1 として貼った高札と進めたもののふは、start が未定ならシーズン 0 に数え直し、高札を貼り直さない（#383）。"""
+    self.new_game("アリス")
+    self.daily("2026-12-01")
+    path = store.hero_state_path("h1")
+    state = json.loads(path.read_text(encoding="utf-8"))
+    state.update(season=1)
+    state["hero"]["level"] = 5
+    path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    guild = json.loads(store.GUILD_PATH.read_text(encoding="utf-8"))
+    guild["season"] = 1
+    store.GUILD_PATH.write_text(json.dumps(guild, ensure_ascii=False), encoding="utf-8")
+    ids = {e["id"] for es in guild["towns"].values() for e in es}
+    self.assertEqual(store.load_guild(world=rpg.load_world())["season"], 0)
+    self.daily("2026-12-02")
+    state = json.loads(path.read_text(encoding="utf-8"))
+    self.assertEqual((state["season"], state["season_day"], state["hero"]["level"]), (0, 2, 5))
+    self.assertEqual(state["seasons"], [])
+    guild = json.loads(store.GUILD_PATH.read_text(encoding="utf-8"))
+    self.assertEqual(guild["season"], 0)
+    self.assertTrue(ids & {e["id"] for es in guild["towns"].values() for e in es})  # 貼り直していない
 
   def test_long_names(self):
     # 表示幅 32 の名前でも、もののふの文章は詰めないので、名前も Lv・日も全部出る
