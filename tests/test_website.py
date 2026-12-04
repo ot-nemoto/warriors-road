@@ -92,7 +92,8 @@ class SiteTest(unittest.TestCase):
     self.assertIn("武具・スキルなし", html)
     names = [WORLD["monsters"][result["monster"]]["name"] for result in report["opponents"]]
     self.assertEqual(
-      names, ["海坊主", "大天狗", "だいだらぼっち", "雪女", "鵺", "天竜川の大蛇", "大百足", "牛鬼", "酒呑童子"]
+      names,
+      ["海坊主", "大天狗", "だいだらぼっち", "雪女", "鵺", "天竜川の大蛇", "大百足", "牛鬼", "酒呑童子", "秋葉三尺坊"],
     )
     for name, row in zip(names, report["opponents"], strict=True):
       self.assertIn(
@@ -729,6 +730,23 @@ class SiteTest(unittest.TestCase):
     self.assertNotIn("引受済</span>", html)
     for p in (WORLD["places"][t] for t in WORLD["towns"]):
       self.assertIn(p["name"], html)
+
+  def test_guild_shows_each_boss_and_its_area(self):
+    """高札の上に、主ごとに、目覚めているか、その地方の大物を討った数を出す（#345）。"""
+    need = WORLD["season"]["party"]["boss_after_elites"]
+    guild = game.new_guild()
+    game.refresh_guild(WORLD, guild, DAY, 1)
+    guild.update(elite_kills={"tokai": 4}, awake=["den_lord"])
+    html = website.build_guild(WORLD, [], DAY, guild)
+    self.assertIn("富士山の酒呑童子: 目覚めている（甲府に主の依頼が出る）", html)
+    self.assertIn(f"秋葉山の秋葉三尺坊: 東海の大物を討った数 4/{need} 体", html)
+    guild = game.new_guild()
+    game.refresh_guild(WORLD, guild, DAY, 1)
+    guild["elite_kills"] = 3  # #345 より前の形（坂東の数として読む）
+    html = website.build_guild(WORLD, [], DAY, guild)
+    self.assertIn(f"富士山の酒呑童子: 坂東の大物を討った数 3/{need} 体", html)
+    self.assertIn(f"秋葉山の秋葉三尺坊: 東海の大物を討った数 0/{need} 体", html)
+    self.assertEqual(guild["elite_kills"], 3)  # サイトの書き出しは高札を変えない
 
   def test_names_are_escaped(self):
     hero = {"id": "h1", "name": "<b>&悪</b>"}

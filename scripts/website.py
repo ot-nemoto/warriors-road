@@ -478,15 +478,24 @@ def build_guild(world: dict, entries: list[tuple[dict, dict]], today: date, guil
 
   groups = area_groups(world, world["towns"])
   party = world["season"].get("party") or {}
-  bosses = [m for mid, m in world["monsters"].items() if m.get("boss") and game.boss_town(world, m)]
-  awake = [world["monsters"][mid]["name"] for mid in guild.get("awake") or [] if mid in world["monsters"]]
+  bosses = [(mid, m) for mid, m in world["monsters"].items() if m.get("boss") and game.boss_town(world, m)]
+  kills = game.elite_kills(dict(guild))  # 地方ごとの、大物を討った数（#345）
   boss_note = ""
   if bosses and party:
+    lines = []
+    for mid, m in bosses:
+      place = world["places"][m["boss"]]
+      area = world["areas"].get(place.get("area"), {}).get("name", "")
+      name = f"{place['name']}の{m['name']}"
+      if mid in (guild.get("awake") or []):
+        lines.append(f"{name}: 目覚めている（{world['places'][game.boss_town(world, m)]['name']}に主の依頼が出る）")
+      else:
+        n = kills.get(place.get("area"), 0)
+        lines.append(f"{name}: {area}の大物を討った数 {n}/{party.get('boss_after_elites')} 体")
     boss_note = (
-      f'<p class="note">霊場の主: {"・".join(awake)}が目覚めている（霊場への山道がつながる町に、主の依頼が出る）。</p>'
-      if awake
-      else f'<p class="note">大物を討った数: {guild.get("elite_kills", 0)}/{party.get("boss_after_elites")} 体'
-      "（全員合わせて。そろうと霊場の主が目覚める）。</p>"
+      '<p class="note">霊場の主（その地方の大物が討たれ続けると目覚める）:<br>'
+      + "<br>".join(escape(line) for line in lines)
+      + "</p>"
     )
   body = [
     f"<h2>町の口入れ屋の高札（{today.isoformat()}）</h2>",
@@ -818,7 +827,7 @@ def build_monsters(world: dict) -> str:
       "（航路では、その海域の物の怪。海域のタブ）"
       '（<a href="guide.html">手引き</a>）。'
       "大物は道では出会わず、町の討伐の依頼で狙って戦います。"
-      "主は霊場の奥にいて、大物が討たれ続けると目覚めます（口入れ屋の高札）。"
+      "主は霊場の奥にいて、同じ地方の大物が討たれ続けると目覚めます（口入れ屋の高札）。"
       "大物・主は 1 人では勝てず、何人かで受ける依頼で戦います。</p></div>"
     )
 
@@ -1251,8 +1260,8 @@ def build_guide(world: dict) -> str:
     ),
     (
       "主",
-      "道では出会わない。霊場の奥にいて、大物が討たれ続けると目覚め、霊場への山道がつながる町に、何人かで受ける依頼が出る。"
-      "倒すと、また大物を数え直す",
+      "道では出会わない。霊場の奥にいて、霊場と同じ地方の大物が討たれ続けると目覚め、霊場への山道がつながる町に、"
+      "何人かで受ける依頼が出る。倒すと、その地方の大物を数え直す",
     ),
     (
       "何人かで受ける依頼",

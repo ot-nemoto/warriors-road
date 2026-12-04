@@ -631,7 +631,7 @@ def refresh_guild(world: dict, guild: dict, d: date, season: int, towns: list[st
   if guild.get("season") is not None and season < guild["season"]:
     return
   if guild.get("season") != season:
-    guild.update(season=season, towns={}, refreshed={}, elite_kills=0, awake=[])
+    guild.update(season=season, towns={}, refreshed={}, elite_kills={}, awake=[])
   boards, refreshed = guild.setdefault("towns", {}), guild.setdefault("refreshed", {})
   for town in [t for t in boards if t not in world["towns"]]:
     del boards[town]
@@ -773,6 +773,17 @@ def make_town_quest(world: dict, q: dict, town: str, d: date) -> dict:
     quest = {"type": "deliver", "place": q["to"], "report": q["to"], "monster": None, "count": 1}
   quest.update(template=q["id"], name=q["name"], rank=q["rank"], text=q.get("text", ""))
   return finish_quest(world, quest, town)
+
+
+def elite_kills(guild: dict) -> dict[str, int]:
+  """地方ごとの、大物を討った数（地方の ID → 数。高札の elite_kills。#345）。
+  #345 より前の高札は地方を分けずに数えていた。数のままなら坂東の数にする（本番では、東海を開放する前で坂東の大物しか
+  いなかった。開発のゲームでは #344 からの東海の大物も混じりうるが、2026-12-03 の R2 の高札には、どちらもまだ数がなかった）。"""
+  kills = guild.get("elite_kills")
+  if not isinstance(kills, dict):
+    kills = {"bando": kills} if isinstance(kills, int) and kills > 0 else {}
+    guild["elite_kills"] = kills
+  return kills
 
 
 def make_boss_quest(world: dict, mid: str, d: date) -> dict | None:
@@ -1903,16 +1914,22 @@ class Day:
     entry["status"] = "done" if won else "failed"
     if won:
       self.party_loot(order, quest["town"], "boss" if target.get("boss") else "elite")
-      if target.get("boss"):  # 主を倒したら、大物を数え直す
+      kills = elite_kills(self.guild)
+      if target.get("boss"):  # 主を倒したら、その地方の大物を数え直す
         self.guild["awake"] = [m for m in self.guild.get("awake") or [] if m != quest["monster"]]
-        self.guild["elite_kills"] = 0
-      elif target.get("elite"):  # 大物を数える。決まった数を討つと、主が目覚める
-        self.guild["elite_kills"] = self.guild.get("elite_kills", 0) + 1
-        need = self.cfg["party"]["boss_after_elites"]
-        if self.guild["elite_kills"] >= need:
-          self.guild["elite_kills"] = 0
+        kills.pop(self.world["places"][target["boss"]].get("area"), None)
+      elif target.get("elite"):  # 大物を地方ごとに数える。決まった数を討つと、その地方の霊場の主が目覚める（#345）
+        area = self.world["places"][quest["town"]].get("area")
+        kills[area] = kills.get(area, 0) + 1
+        if kills[area] >= self.cfg["party"]["boss_after_elites"]:
+          del kills[area]
           for mid, m in self.world["monsters"].items():
-            if m.get("boss") and boss_town(self.world, m) and mid not in self.guild.setdefault("awake", []):
+            if (
+              m.get("boss")
+              and self.world["places"][m["boss"]].get("area") == area
+              and boss_town(self.world, m)
+              and mid not in self.guild.setdefault("awake", [])
+            ):
               self.guild["awake"].append(mid)
               for d in order:
                 d.log(f"大物が討たれ続け、{self.world['places'][m['boss']]['name']}の{m['name']}が目覚めた")

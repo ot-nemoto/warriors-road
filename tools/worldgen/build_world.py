@@ -123,6 +123,7 @@ DUNGEON_INFO = {
   "八甲田山": ("hakkoda", "陸奥"),
   "平泉": ("hiraizumi", "陸奥"),
   "富士山": ("fuji", "駿河・甲斐"),
+  "秋葉山": ("akiba", "遠江"),
   "熊野": ("kumano", "紀伊"),
   "黄泉比良坂": ("yomotsu_hirasaka", "出雲"),
   "剣山": ("tsurugi", "阿波"),

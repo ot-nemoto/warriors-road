@@ -173,11 +173,12 @@
    "area": "tokai",
    "region": "遠江",
    "emoji": "🏯",
-   "text": "遠江の城下町。浜名湖と遠州灘にはさまれ、冬は乾いたからっ風が吹きつける。東の天竜川の渡しでは、川の物の怪に舟を引かれるという",
+   "text": "遠江の城下町。浜名湖と遠州灘にはさまれ、冬は乾いたからっ風が吹きつける。東の天竜川の渡しでは、川の物の怪に舟を引かれるという。北の秋葉山には、火をまとう天狗が棲むという",
    "shop": ["iron_sword","iron_axe","wooden_helm","iron_helm","wooden_shield","iron_shield","soaring_leaf_charm","silkvine_charm","lifeblood_charm"],
    "pos": [954,734],
    "quests_per_day": 4,
-   "legendary_forge": true
+   "legendary_forge": true,
+   "label": "down"
   },
   {
    "id": "kiyosu",
@@ -434,6 +435,16 @@
    "region": "駿河・甲斐",
    "pos": [1071,689],
    "label": "right"
+  },
+  {
+   "id": "akiba",
+   "type": "dungeon",
+   "name": "秋葉山",
+   "en": "Mount Akiba",
+   "area": "tokai",
+   "region": "遠江",
+   "pos": [976,700],
+   "label": "up"
   },
   {
    "id": "kumano",
@@ -720,6 +731,14 @@
    "kind": "trail",
    "terrain": [["plain",41],["mountain",30],["forest",14],["volcano",10]],
    "path": [[1071,689],[1059,677],[1059,661],[1069,651]]
+  },
+  {
+   "from": "akiba",
+   "to": "hamamatsu",
+   "distance": 2,
+   "kind": "trail",
+   "terrain": [["plain",57],["forest",38]],
+   "path": [[977,701],[971,705],[967,727],[955,735]]
   },
   {
    "from": "kumano",
