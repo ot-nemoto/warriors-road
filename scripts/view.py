@@ -4,6 +4,7 @@ rpg.py（毎日の実行）と website.py（サイト）の両方から使う。
 from __future__ import annotations
 
 import random
+import re
 from datetime import date
 
 import common
@@ -23,6 +24,7 @@ HIGHLIGHTS = (
   "目標を果たした",
   "依頼を受けた",
 )
+POTIONS_ONLY = re.compile(r"で丸薬\d+個を買った$")  # 丸薬だけを買った日は、目立つ出来事にしない（#382）
 TEASERS = ("新しい依頼を探している…", "次の町を目指している…", "腕が鳴る…")
 RANKING_TOP = 10  # 番付の順位表に出す人数（同じ順位でも 10 人で切る。並びは登録の早い順）
 RANKINGS = (  # (見出し, 並べる値, 表示する値, 単位)
@@ -33,13 +35,20 @@ RANKINGS = (  # (見出し, 並べる値, 表示する値, 単位)
 )
 
 
+def highlight_rank(event: str) -> int:
+  """目立つ出来事の順（HIGHLIGHTS の前ほど小さい。当たらなければ len(HIGHLIGHTS)）。"""
+  if POTIONS_ONLY.search(event):
+    return len(HIGHLIGHTS)
+  return next((r for r, key in enumerate(HIGHLIGHTS) if key in event), len(HIGHLIGHTS))
+
+
 def highlights(events: list[str], n: int = 2) -> list[str]:
   """目立つ出来事を n 個選ぶ（レア・依頼達成・力尽きたなどを優先し、起きた順に並べる）。"""
   ups = [i for i, e in enumerate(events) if "レベルが上がった" in e]
   events = [e for i, e in enumerate(events) if i not in ups[:-1]]  # レベルアップは最後の 1 つだけ
 
   def rank(i: int) -> int:
-    return next((r for r, key in enumerate(HIGHLIGHTS) if key in events[i]), len(HIGHLIGHTS))
+    return highlight_rank(events[i])
 
   return [events[i] for i in sorted(sorted(range(len(events)), key=rank)[:n])]
 
@@ -224,6 +233,6 @@ def news(entries: list[tuple[dict, dict]], today: date) -> list[str]:
     last = state["last"]
     if last and last["date"] == today.isoformat() and last["events"]:
       (event,) = highlights(last["events"], 1)
-      rank = next((r for r, key in enumerate(HIGHLIGHTS) if key in event), len(HIGHLIGHTS))
+      rank = highlight_rank(event)
       picks.append((rank, f"{hero['name']}: {event}"))
   return [text for _, text in sorted(picks, key=lambda p: p[0])]

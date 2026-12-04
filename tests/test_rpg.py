@@ -117,6 +117,13 @@ class DisplayTest(unittest.TestCase):
       ["宝箱から★★「蒼炎の剣」を手に入れた！", "力尽きた…"],
     )
 
+  def test_highlights_skip_potion_only_purchases(self):
+    """丸薬だけを買った行は目立つ出来事にしない。装備も買った行はこれまでどおり（#382）。"""
+    events = ["小田原で丸薬1個を買った", "小田原の口入れ屋で依頼を受けた: ★ 手紙の配達", "景色"]
+    self.assertEqual(view.highlights(events, 1), ["小田原の口入れ屋で依頼を受けた: ★ 手紙の配達"])
+    self.assertEqual(view.highlight_rank("小田原で丸薬1個を買った"), len(view.HIGHLIGHTS))
+    self.assertEqual(view.highlight_rank("小田原で鉢金と丸薬1個を買った"), view.HIGHLIGHTS.index("買った"))
+
   def test_pending_days(self):
     state = game.new_state(WORLD)
     self.assertEqual(rpg.pending_days(state, DAY), [DAY])

@@ -1323,6 +1323,12 @@ class Day:
       return
     self.hero["potions"] -= 1
 
+  def potion_heal(self) -> None:
+    """丸薬 1 個ぶん回復する（最大 HP の heal_rate、スキル「気付け」（revive_art）ならその割合。最大 HP は超えない）。"""
+    max_hp = self.stats["max_hp"]
+    rate = self.skill("revive_art") or self.cfg["potion"]["heal_rate"]
+    self.hero["hp"] = min(max_hp, self.hero["hp"] + int(max_hp * rate))
+
   def find_potion(self) -> None:
     """宝箱の丸薬。potion.keep 個（持てる数の上限）に満たなければ持つ。持ちきれなければ、
     HP が減っていればその場で使い（丸薬を使うときと同じ回復。持っている丸薬は減らない）、減っていなければ捨てる（#382）。"""
@@ -1331,7 +1337,7 @@ class Day:
       hero["potions"] += 1
       self.log("宝箱から丸薬を見つけた")
     elif hero["hp"] < max_hp:
-      hero["hp"] = min(max_hp, hero["hp"] + int(max_hp * (self.skill("revive_art") or self.cfg["potion"]["heal_rate"])))
+      self.potion_heal()
       self.log(f"宝箱から丸薬を見つけた。持ちきれないので、その場で使った（HP {hero['hp']}/{max_hp}）")
     else:
       self.log("宝箱から丸薬を見つけた。持ちきれないので捨てた")
@@ -1342,7 +1348,7 @@ class Day:
     max_hp = self.stats["max_hp"]
     if below is not None and hero["potions"] and 0 < hero["hp"] < max_hp * below:
       self.spend_potion()
-      hero["hp"] = min(max_hp, hero["hp"] + int(max_hp * (self.skill("revive_art") or self.cfg["potion"]["heal_rate"])))
+      self.potion_heal()
       self.log(f"丸薬を使った（HP {hero['hp']}/{max_hp}）")
 
   def monster_name(self, monster: dict) -> str:
