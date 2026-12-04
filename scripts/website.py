@@ -90,6 +90,15 @@ a{color:var(--accent)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
 .grid .card{margin:0}
+.por{flex:none;background:center/cover;border:1px solid var(--line);border-radius:6px;overflow:hidden;
+  box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.por img{display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom}
+.por-s{width:64px;height:96px}
+.por-l{width:176px;height:264px}
+.hcard{display:flex;gap:12px;align-items:flex-start}
+.hcard>.txt{min-width:0;flex:1}
+.hero-top{display:flex;gap:16px;align-items:flex-end;margin-top:16px}
+.hero-top h2{margin-top:0}
 table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--sub);font-weight:normal;font-size:13px;white-space:nowrap}
@@ -240,6 +249,25 @@ def hero_href(hero_id: str, depth: int = 0) -> str:
   return "../" * depth + f"heroes/{hero_id}.html"
 
 
+def portrait(hero: dict, size: str, depth: int = 0) -> str:
+  """もののふの立ち絵を背景に重ねた HTML（名簿に portrait がなければ空。#374）。size は s（一覧の 64×96）か
+  l（もののふのページの 176×264）。立ち絵は幅 176 と 352 の 2 枚があり、l では高解像度の画面に 352 を出す。"""
+  name = hero.get("portrait")
+  if not name:
+    return ""
+  up = "../" * depth
+  src = f"{up}img/portraits/{escape(name)}"
+  bg = hero.get("background")
+  style = f' style="background-image:url({up}img/backgrounds/{escape(bg)}.webp)"' if bg else ""
+  w, h = (64, 96) if size == "s" else (176, 264)
+  srcset = f' srcset="{src}-176.webp 1x, {src}-352.webp 2x"' if size == "l" else ""
+  return (
+    f'<div class="por por-{size}"{style}><img src="{src}-176.webp"{srcset} alt="" width="{w}" height="{h}"'
+    + (' loading="lazy"' if size == "s" else "")
+    + "></div>"
+  )
+
+
 def updated(today: date) -> str:
   return f'<p class="note">{today.isoformat()} の冒険を終えた状態（毎朝 7 時すぎに更新）</p>'
 
@@ -306,15 +334,17 @@ def build_heroes(world: dict, entries: list[tuple[dict, dict]], today: date) -> 
     events = (
       view.highlights(last_["events"]) if last_ and last_["date"] == today.isoformat() and last_["events"] else []
     )
+    por = portrait(h, "s")
     heroes.append(
-      f'<div class="card"><h3><a href="{hero_href(h["id"])}">{escape(store.full_name(h))}</a> '
+      (f'<div class="card hcard">{por}<div class="txt">' if por else '<div class="card">')
+      + f'<h3><a href="{hero_href(h["id"])}">{escape(store.full_name(h))}</a> '
       f"Lv.{hero['level']}</h3><div>{escape(view.location(world, s))}</div>"
       f"<div>HP {hero['hp']}/{st['max_hp']}　攻{st['atk']} 防{st['def']} 速{st['spd']} 器{st['dex']}　{hero['gold']}文</div>"
       f"<div>"
       f"特性: {escape(game.hero_trait(world, s).get('name', '-'))}　"
       f"性格: {escape(game.personality(world, s).get('name', '-'))}</div>"
       f"<div>装備: {escape(view.gear_text(world, s))}</div>"
-      f'<div class="note">今日: {escape("、".join(events) or "—")}</div></div>'
+      f'<div class="note">今日: {escape("、".join(events) or "—")}</div></div>' + ("</div>" if por else "")
     )
   body.append('<div class="grid">' + ("".join(heroes) or '<p class="note">まだもののふがいません。</p>') + "</div>")
   return page("もののふ", "".join(body), "heroes.html")
@@ -1597,10 +1627,11 @@ def build_training(world: dict, report: dict | None) -> str:
 
 # ---- もののふの詳細 ---------------------------------------------------------------------------
 def build_hero(world: dict, hero: dict, state: dict) -> str:
+  title = f"<h2>{escape(store.full_name(hero))}（{escape(hero['id'])}）</h2>"
+  por = portrait(hero, "l", depth=1)
+  head = f'<div class="hero-top">{por}{title}</div>' if por else title
   body = (
-    f"<h2>{escape(store.full_name(hero))}（{escape(hero['id'])}）</h2>"
-    f"<pre>{escape(view.build_text(world, state))}</pre>"
-    '<p><a href="../heroes.html">もののふの一覧へ戻る</a></p>'
+    f'{head}<pre>{escape(view.build_text(world, state))}</pre><p><a href="../heroes.html">もののふの一覧へ戻る</a></p>'
   )
   return page(store.full_name(hero), body, "", depth=1)
 
@@ -1616,7 +1647,7 @@ def check_out(out: Path) -> None:
     or (
       root in target.parents
       and target.relative_to(root).parts[0]
-      in ("heroes", ".state", "world", "scripts", "tests", "docs", ".github", "tools")
+      in ("heroes", ".state", "world", "scripts", "tests", "docs", ".github", "tools", "assets")
     )
   ):
     raise SystemExit(
@@ -1652,6 +1683,8 @@ def write_site(
   if out.exists():
     shutil.rmtree(out)
   (out / "heroes").mkdir(parents=True)
+  if store.IMG_DIR.is_dir():  # もののふの絵（立ち絵と背景。#374）
+    shutil.copytree(store.IMG_DIR, out / "img", ignore=shutil.ignore_patterns("*.md"))
   files = {
     "index.html": build_map(world, today),
     "map.html": MOVED_MAP,  # 前の地図のページ（ブックマーク・外からのリンク）は、絵図（index.html）へ移す
