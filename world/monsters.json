@@ -1,41 +1,51 @@
 {
+ "trait_kinds": {"stats": "能力", "turn": "手番", "battle": "戦いの中", "after": "戦いのあと"},
  "traits": {
   "first_strike": {
    "name": "先手",
    "text": "素早さに関係なく、先に攻撃してくる",
+   "kind": "turn",
    "logic": "素早さを比べず、物の怪がいつも先に攻撃する",
    "score": {"spd": 10}
   },
   "poison": {
    "name": "毒",
    "text": "倒したあとも毒で HP が減る",
+   "kind": "after",
    "logic": "倒したあと、もののふの HP が最大 HP の 10%（切り捨て。1 以上）減る。HP 1 は残る",
    "score": {"atk": 2}
   },
   "swarm": {
    "name": "群れ",
    "text": "数が多く、攻撃の回数が多い",
+   "kind": "stats",
    "logic": "HP × 1.5・攻撃 × 0.6（四捨五入。攻撃は 1 以上）で、1 回の番に 2 回攻撃する"
   },
   "fierce": {
    "name": "凶暴",
    "text": "攻撃が強いが、守りが弱い",
+   "kind": "stats",
    "logic": "攻撃 × 1.3（四捨五入）、防御 ÷ 2（切り捨て）"
   },
   "armored": {
    "name": "硬い",
    "text": "守りが固く、攻撃は少し弱い",
+   "kind": "stats",
    "logic": "攻撃 × 0.9（四捨五入。1 以上）、防御 × 2 + 1"
   },
   "thief": {
    "name": "盗み",
    "text": "戦いのあと、銭を盗んで逃げることがある。そのかわり、倒すと手に入る銭が多い",
-   "logic": "倒したあと、40% の確率で銭を 5〜20 文盗んで逃げる。倒したときの銭は 1.5 倍",
+   "kind": "after",
+   "logic": "倒したあと、value の確率で銭を steal 文盗んで逃げる。倒したときの銭は gold_rate 倍",
+   "value": 0.4,
+   "steal": [5, 20],
    "gold_rate": 1.5
   },
   "wounded": {
    "name": "手負い",
    "text": "弱ってくると、攻撃が強くなる",
+   "kind": "battle",
    "logic": "物の怪の残り HP が戦いのはじめの半分以下になると、攻撃 × value（四捨五入）",
    "value": 1.5,
    "score": {"atk": 3}
@@ -43,6 +53,7 @@
   "regen": {
    "name": "再生",
    "text": "傷がふさがり、HP が戻っていく",
+   "kind": "battle",
    "logic": "物の怪の番が終わるたびに、戦いのはじめの HP の value 回復する（1 以上。はじめの HP は超えない）",
    "value": 0.05,
    "score": {"hp": 10}
@@ -50,6 +61,7 @@
   "phantom": {
    "name": "幻",
    "text": "攻撃がすり抜けることがある",
+   "kind": "battle",
    "logic": "もののふの攻撃が、1 回ごとに value の確率で外れる（ダメージ 0）",
    "value": 0.25,
    "score": {"def": 3}

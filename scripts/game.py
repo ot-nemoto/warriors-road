@@ -1258,8 +1258,13 @@ class Day:
         hero["hp"] -= lost
         self.log(f"毒で HP が {lost} 減った")
         self.use_potion()
-    elif trait == "thief" and not sk("anti_theft") and hero["gold"] > 0 and self.rng.random() < 0.4:  # 盗み
-      stolen = min(hero["gold"], self.rng.randint(5, 20))
+    elif (  # 盗み: 盗む確率と銭の範囲は traits.thief（#364）
+      trait == "thief"
+      and not sk("anti_theft")
+      and hero["gold"] > 0
+      and self.rng.random() < self.world["traits"]["thief"]["value"]
+    ):
+      stolen = min(hero["gold"], self.rng.randint(*self.world["traits"]["thief"]["steal"]))
       hero["gold"] -= stolen
       self.log(f"逃げ際に {stolen}文盗まれた")
     self.gain_exp(exp)

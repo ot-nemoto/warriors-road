@@ -36,7 +36,7 @@
   {"id": "escort", "name": "荷守り", "slot": "shield", "kind": "money", "text": "荷を守って報酬が増える", "logic": "配達の依頼の報酬 × value", "value": 1.2},
   {"id": "hardship", "name": "耐えの修行", "slot": "shield", "kind": "growth", "text": "苦しい戦いから学ぶ", "logic": "HP を半分以上削られて勝った戦いは、経験値 × value", "value": 1.2},
   {"id": "calm_beast", "name": "鎮め", "slot": "shield", "kind": "counter", "text": "手負いの物の怪の荒れを鎮める", "logic": "性質「手負い」の攻撃の増え分を 0 にする", "counter": {"trait": "wounded"}},
-  {"id": "anti_theft", "name": "盗みよけ", "slot": "accessory", "kind": "counter", "text": "お金を盗まれない", "logic": "盗みの確率 40% を 0% にする", "counter": {"trait": "thief"}},
+  {"id": "anti_theft", "name": "盗みよけ", "slot": "accessory", "kind": "counter", "text": "お金を盗まれない", "logic": "性質「盗み」で銭を盗まれる確率を 0% にする", "counter": {"trait": "thief"}},
   {"id": "first_move", "name": "先駆け", "slot": "accessory", "kind": "attack", "text": "最初に必ず攻撃する", "logic": "戦いの最初の番だけ、もののふが先に攻撃する"},
   {"id": "decoy", "name": "身代わり", "slot": "accessory", "kind": "guard", "text": "1 度だけ攻撃を肩代わりする", "logic": "1 日 1 回、受けたダメージを 0 にする"},
   {"id": "revive_art", "name": "気付け", "slot": "accessory", "kind": "heal", "text": "丸薬がよく効く", "logic": "丸薬の回復量を、最大 HP の 50% から value にする", "value": 0.7},

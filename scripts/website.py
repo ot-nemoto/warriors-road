@@ -139,7 +139,7 @@ td.icon .tag,.items-table td .tag{margin-left:0}
 .pill:hover{border-color:#e8833a}
 .guide-nav{margin:4px 0 12px}
 svg.tri{display:block;max-width:100%;height:auto;color:var(--ink);margin:6px 0}
-.tag{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid #e8833a;border-radius:4px;color:#c2621c;font-size:11px}
+.tag{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid #e8833a;border-radius:4px;color:#c2621c;font-size:11px;white-space:nowrap}
 .chip{font:inherit;font-size:14px;font-weight:bold;color:var(--ink);background:var(--card);border:1.5px solid #f0a868;
 border-radius:999px;padding:4px 14px;cursor:pointer;box-shadow:0 0 0 2px rgba(240,168,104,.15)}
 .chip:hover{border-color:#e8833a}
@@ -1036,6 +1036,16 @@ def skill_logic(sk: dict) -> str:
   return text.replace("value", num)
 
 
+def trait_logic(t: dict) -> str:
+  """物の怪の性質のしくみの説明（スキルと同じく value を値にし、盗みの steal・gold_rate も値にする。#364）。"""
+  text = skill_logic(t)
+  if isinstance(t.get("steal"), list):
+    text = text.replace("steal", "〜".join(str(v) for v in t["steal"]))
+  if t.get("gold_rate") is not None:
+    text = text.replace("gold_rate", f"{t['gold_rate']:g}")
+  return text
+
+
 def skill_cards(world: dict, table) -> list[tuple[str, str]]:
   """手引きの「装備のスキル」と「持てる数と蔵」の節。"""
   skills, kinds = world.get("skills") or {}, world.get("skill_kinds") or {}
@@ -1194,9 +1204,18 @@ def build_guide(world: dict) -> str:
     )
     for t in cfg["hero_traits"].values()
   ]
-  monster_traits = [  # 性質のしくみは、スキルと同じ書き方（logic の value を値にする。#362）
-    (tag(t["name"]), escape(t.get("text", "")), escape(skill_logic(t) if t.get("logic") else ""))
-    for t in world["traits"].values()
+  trait_kinds = world.get("trait_kinds") or {}
+  monster_traits = [  # 性質の系統（#364）としくみ（logic の値を埋める。#362）。スキルの表と同じ並び
+    (
+      escape(trait_kinds.get(t.get("kind"), t.get("kind") or "")),
+      tag(t["name"]),
+      escape(t.get("text", "")),
+      escape(trait_logic(t) if t.get("logic") else ""),
+    )
+    for t in sorted(  # 系統の順（能力・手番・戦いの中・戦いのあと）に並べる。同じ系統の中はデータの順
+      world["traits"].values(),
+      key=lambda t: list(trait_kinds).index(t["kind"]) if t.get("kind") in trait_kinds else len(trait_kinds),
+    )
   ]
   elements, rates = world["elements"], cfg["element_rates"]
   element_rows = [(tag(f"{e['name']}属性"), escape(e.get("ore", "-"))) for e in elements.values()]  # 属性と鉱石
@@ -1336,7 +1355,7 @@ def build_guide(world: dict) -> str:
     *skill_cards(world, table),
     (
       "物の怪の性質",
-      table(("性質", "効果", "しくみ"), monster_traits)
+      table(("系統", "性質", "効果", "しくみ"), monster_traits)
       + '<p class="note">物の怪のページの HP・攻・防は、性質の効果がかかる前の値</p>',
     ),
   ]

@@ -132,7 +132,8 @@ class DataTest(unittest.TestCase):
       self.assertEqual((e["hp"], e["atk"], e["guard"], e["hits"]), effect, trait)
       for w in words:
         self.assertIn(w, traits[trait]["logic"], trait)
-    self.assertIn(f"{traits['thief']['gold_rate']:g} 倍", traits["thief"]["logic"])
+    for name in ("value", "steal", "gold_rate"):  # 盗みの数は書き写さず、データの名前で書く（手引きで値になる。#364）
+      self.assertIn(name, traits["thief"]["logic"])
     self.assertEqual(W.trait_effect(dict(base, atk=1, trait="armored"))["atk"], 1)  # 1 以上
     self.assertEqual(W.trait_effect(dict(base, atk=1, trait="swarm"))["atk"], 1)
 
@@ -443,6 +444,16 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["traits"]["wounded"].update(value=0), ["wounded", "value"])
     self.assertError(lambda r: r["traits"]["phantom"].update(value=1), ["phantom", "value"])
     self.assertError(lambda r: r["traits"]["wounded"].update(value=0.8), ["wounded", "value"])  # 弱くなってしまう
+    # 系統と盗みの値（#364）
+    self.assertError(lambda r: r.pop("trait_kinds"), ["trait_kinds"])
+    self.assertError(lambda r: r["trait_kinds"].pop("turn"), ["trait_kinds"])
+    self.assertError(lambda r: r["traits"]["poison"].update(kind="attack"), ["poison", "kind"])
+    self.assertError(lambda r: r["traits"]["thief"].update(value=1.5), ["thief", "value"])
+    self.assertError(lambda r: r["traits"]["thief"].pop("value"), ["thief", "value"])
+    self.assertError(lambda r: r["traits"]["thief"].update(steal=[20, 5]), ["thief", "steal"])
+    self.assertError(lambda r: r["traits"]["thief"].update(steal=[5]), ["thief", "steal"])
+    self.assertError(lambda r: r["traits"]["thief"].update(steal=[0, 20]), ["thief", "steal"])  # 0 文は盗まない
+    self.assertError(lambda r: r["traits"]["thief"].pop("gold_rate"), ["thief", "gold_rate"])  # logic に名前がある
 
     def both(r):  # score と gold_rate の両方が誤りなら、両方を 1 度に知らせる
       r["traits"]["thief"].update(score={"atk": "2"}, gold_rate=-1)

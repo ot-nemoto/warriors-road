@@ -45,7 +45,8 @@ TERRAIN_NAMES = {
   "sea": "海",
 }
 TRAITS = ("first_strike", "poison", "swarm", "fierce", "armored", "thief", "wounded", "regen", "phantom")
-VALUE_TRAITS = ("wounded", "regen", "phantom")  # 戦いで value（倍率・割合・確率）を使う性質（#362）
+VALUE_TRAITS = ("wounded", "regen", "phantom", "thief")  # value（倍率・割合・確率）を使う性質（#362・#364）
+TRAIT_KINDS = ("stats", "turn", "battle", "after")  # 性質の系統: 能力・手番・戦いの中・戦いのあと（#364）
 REWARD_STATS = ("hp", "atk", "def", "spd", "dex")  # 物の怪の強さ点に使う能力（season.json の monster_reward）
 QUEST_TYPES = ("hunt", "deliver")
 ROAD_EVENTS = ("battle", "treasure", "nothing")
@@ -136,6 +137,7 @@ def load_raw(directory: Path | None = None) -> dict:
     "background": background,
     "monsters": _need(monsters, "monsters", "monsters.json"),
     "traits": monsters.get("traits", {}),
+    "trait_kinds": monsters.get("trait_kinds", {}),
     "elements": monsters.get("elements", {}),
     "rarities": _need(items, "rarities", "items.json"),
     "items": _need(items, "items", "items.json"),
@@ -955,6 +957,13 @@ def _check_monster_traits(c: _Check):
   if not isinstance(traits, dict):
     err("monsters.json の traits は {性質の ID: {name, ...}} にしてください")
     return
+  kinds = raw.get("trait_kinds")  # 性質の系統の名前（スキルの skill_kinds と同じ形。#364）
+  if (
+    not isinstance(kinds, dict)
+    or set(kinds) != set(TRAIT_KINDS)
+    or not all(isinstance(v, str) and v for v in kinds.values())
+  ):
+    err(f"monsters.json: trait_kinds は {'/'.join(TRAIT_KINDS)} の名前（文字列）にしてください")
   for key in TRAITS:
     if not isinstance(traits.get(key), dict) or not traits[key].get("name"):
       err(f"monsters.json: traits に {key}（name のある項目）を書いてください")
@@ -980,6 +989,23 @@ def _check_monster_traits(c: _Check):
       err(f"monsters.json の traits の {key}: value は 1 より小さい割合にしてください")
     elif key == "wounded" and t["value"] <= 1:
       err(f"monsters.json の traits の {key}: value は 1 より大きい倍率にしてください（攻撃が強くなる）")
+    elif key == "thief" and t["value"] > 1:
+      err(f"monsters.json の traits の {key}: value（盗む確率）は 1 以下にしてください")
+    if t.get("kind") not in TRAIT_KINDS:
+      err(f"monsters.json の traits の {key}: kind（系統）は {'/'.join(TRAIT_KINDS)} のどれかにしてください")
+    steal = t.get("steal")
+    if key == "thief" and not (
+      isinstance(steal, list)
+      and len(steal) == 2
+      and all(isinstance(v, int) and not isinstance(v, bool) and v >= 1 for v in steal)
+      and steal[0] <= steal[1]
+    ):
+      err(
+        f"monsters.json の traits の {key}: steal（盗む銭の範囲）は [少ないほう, 多いほう]（1 以上の整数）にしてください"
+      )
+    for name in ("steal", "gold_rate"):  # しくみに名前で書いた値は、データにいる（手引きで値にする。#364）
+      if name in str(t.get("logic", "")) and name not in t:
+        err(f"monsters.json の traits の {key}: logic に {name} を使うので、{name} を書いてください")
 
 
 def _check_monsters(c: _Check, area_ids: set | None):
@@ -1604,6 +1630,7 @@ def build(raw: dict) -> dict:
       for m in raw["monsters"]
     },
     "traits": raw.get("traits", {}),
+    "trait_kinds": dict(raw.get("trait_kinds") or {}),
     "elements": raw.get("elements", {}),
     "rarities": raw["rarities"],
     "items": {i["id"]: i for i in raw["items"]},

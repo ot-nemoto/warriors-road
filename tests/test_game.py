@@ -1343,6 +1343,16 @@ class TraitTest(unittest.TestCase):
     won, _, _ = self.fight(None, hp=1, potions=0, seed="x")
     self.assertIsInstance(won, bool)
 
+  def test_thief_uses_the_data(self):
+    # 盗む確率と盗む銭の範囲は traits.thief（#364）。確率 1・範囲 [7, 7] なら、必ず 7 文盗まれる
+    world = copy.deepcopy(WORLD)
+    world["traits"]["thief"].update(value=1, steal=[7, 7])
+    state = G.new_state(world)
+    state["hero"].update(base_dex=0, gold=100)
+    day = G.Day(world, state, START, random.Random("t"))
+    self.assertTrue(day.battle(dict(world["monsters"]["wild_dog"], dex=0, trait="thief")))
+    self.assertTrue(any("7文盗まれた" in e for e in day.events), day.events)
+
   def test_thief_can_steal_gold(self):
     stolen = 0
     for seed in range(20):
