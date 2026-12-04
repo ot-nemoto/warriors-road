@@ -90,7 +90,7 @@ a{color:var(--accent)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
 .grid .card{margin:0}
-.por{flex:none;background:center/cover;border:1px solid var(--line);border-radius:6px;overflow:hidden;
+.por{display:block;flex:none;background:center/cover;border:1px solid var(--line);border-radius:6px;overflow:hidden;
   box-shadow:0 1px 2px rgba(0,0,0,.15)}
 .por img{display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom}
 .por-s{width:64px;height:96px}
@@ -99,6 +99,15 @@ a{color:var(--accent)}
 .hcard>.txt{min-width:0;flex:1}
 .hero-top{display:flex;gap:16px;align-items:flex-end;margin-top:16px}
 .hero-top h2{margin-top:0}
+#pz{padding:0;border:0;background:none;overflow:visible;max-width:none;max-height:none}
+#pz::backdrop{background:rgba(0,0,0,.7)}
+#pz figure{margin:0;position:relative}
+.pz-por{width:min(352px,90vw,calc((90vh - 40px)*2/3));aspect-ratio:2/3;background:center/cover;border-radius:8px;
+  overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.4)}
+.pz-por img{display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom}
+#pz figcaption{margin-top:8px;color:#fff;text-align:center;font-weight:bold}
+.pz-close{position:absolute;top:-12px;right:-12px;width:32px;height:32px;border:1px solid var(--line);border-radius:50%;
+  background:var(--card);color:var(--ink);font-size:20px;line-height:1;cursor:pointer}
 table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--sub);font-weight:normal;font-size:13px;white-space:nowrap}
@@ -251,21 +260,48 @@ def hero_href(hero_id: str, depth: int = 0) -> str:
 
 def portrait(hero: dict, size: str, depth: int = 0) -> str:
   """もののふの立ち絵を背景に重ねた HTML（名簿に portrait がなければ空。#374）。size は s（一覧の 64×96）か
-  l（もののふのページの 176×264）。立ち絵は幅 176 と 352 の 2 枚があり、l では高解像度の画面に 352 を出す。"""
+  l（もののふのページの 176×264）。立ち絵は幅 176 と 352 の 2 枚があり、l では高解像度の画面に 352 を出す。
+  幅 352 の立ち絵へのリンクにし、PORTRAIT_ZOOM_JS がクリックでモーダル（PORTRAIT_ZOOM）に背景と重ねて出す
+  （JavaScript が動かなければ、画像を開く。#376）。"""
   name = hero.get("portrait")
   if not name:
     return ""
   up = "../" * depth
   src = f"{up}img/portraits/{escape(name)}"
   bg = hero.get("background")
-  style = f' style="background-image:url({up}img/backgrounds/{escape(bg)}.webp)"' if bg else ""
+  bg_url = f"{up}img/backgrounds/{escape(bg)}.webp" if bg else ""
+  style = f' style="background-image:url({bg_url})" data-bg="{bg_url}"' if bg else ""
   w, h = (64, 96) if size == "s" else (176, 264)
   srcset = f' srcset="{src}-176.webp 1x, {src}-352.webp 2x"' if size == "l" else ""
+  full = escape(store.full_name(hero))
   return (
-    f'<div class="por por-{size}"{style}><img src="{src}-176.webp"{srcset} alt="" width="{w}" height="{h}"'
+    f'<a class="por por-{size}" href="{src}-352.webp"{style} data-name="{full}" aria-label="{full}の立ち絵を大きく見る">'
+    f'<img src="{src}-176.webp"{srcset} alt="" width="{w}" height="{h}"'
     + (' loading="lazy"' if size == "s" else "")
-    + "></div>"
+    + "></a>"
   )
+
+
+# 立ち絵を大きく見るモーダル（#376）。立ち絵のあるページにだけ置く
+PORTRAIT_ZOOM = (
+  '<dialog id="pz" aria-label="立ち絵"><figure><div class="pz-por"><img alt="" width="352" height="528"></div>'
+  '<figcaption></figcaption><button type="button" class="pz-close" aria-label="閉じる">×</button></figure></dialog>'
+)
+PORTRAIT_ZOOM_JS = """
+(()=>{const d=document.getElementById('pz');if(!d||!d.showModal)return;
+const box=d.querySelector('.pz-por'),img=box.querySelector('img'),cap=d.querySelector('figcaption');
+document.addEventListener('click',e=>{const a=e.target.closest('a.por');
+if(!a||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();
+img.src=a.getAttribute('href');box.style.backgroundImage=a.dataset.bg?'url('+a.dataset.bg+')':'';
+cap.textContent=a.dataset.name||'';d.showModal();});
+d.addEventListener('click',e=>{if(e.target===d)d.close();});
+d.querySelector('.pz-close').addEventListener('click',()=>d.close());})();
+"""
+
+
+def with_zoom(body: str) -> tuple[str, str]:
+  """立ち絵があれば、モーダルとその JavaScript を足す（ページの中身, script）。"""
+  return (body + PORTRAIT_ZOOM, PORTRAIT_ZOOM_JS) if 'class="por ' in body else (body, "")
 
 
 def updated(today: date) -> str:
@@ -347,7 +383,8 @@ def build_heroes(world: dict, entries: list[tuple[dict, dict]], today: date) -> 
       f'<div class="note">今日: {escape("、".join(events) or "—")}</div></div>' + ("</div>" if por else "")
     )
   body.append('<div class="grid">' + ("".join(heroes) or '<p class="note">まだもののふがいません。</p>') + "</div>")
-  return page("もののふ", "".join(body), "heroes.html")
+  html, script = with_zoom("".join(body))
+  return page("もののふ", html, "heroes.html", script=script)
 
 
 # ---- タブと絞り込み（町・口入れ屋・武具のページで使う）------------------------------------------
@@ -1633,7 +1670,8 @@ def build_hero(world: dict, hero: dict, state: dict) -> str:
   body = (
     f'{head}<pre>{escape(view.build_text(world, state))}</pre><p><a href="../heroes.html">もののふの一覧へ戻る</a></p>'
   )
-  return page(store.full_name(hero), body, "", depth=1)
+  html, script = with_zoom(body)
+  return page(store.full_name(hero), html, "", depth=1, script=script)
 
 
 # ---- 書き出し -----------------------------------------------------------------------------
