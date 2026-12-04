@@ -247,8 +247,9 @@ def current_entries(world: dict, roster: list[dict] | None = None) -> list[tuple
   return entries
 
 
-def load_guild(path: Path | None = None) -> dict:
-  """町ごとの口入れ屋の高札（日をまたいで持ち越す）。前の形式（受けられた依頼の一覧だけ）なら、新しく貼り直す。"""
+def load_guild(path: Path | None = None, world: dict | None = None) -> dict:
+  """町ごとの口入れ屋の高札（日をまたいで持ち越す）。前の形式（受けられた依頼の一覧だけ）なら、新しく貼り直す。
+  world を渡すと、シーズンの番号を最後に貼り替えた日に合わせて数え直す（game.renumber_season）。"""
   path = path or GUILD_PATH
   try:
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -258,7 +259,10 @@ def load_guild(path: Path | None = None) -> dict:
     raise SystemExit(f"{path} が JSON として読めません（マージ衝突などを確認してください）: {e}") from e
   if not isinstance(data, dict) or not isinstance(data.get("towns"), dict):
     return game.new_guild()
-  return {**game.new_guild(), **data}
+  guild = {**game.new_guild(), **data}
+  if world is not None:
+    game.renumber_season(world, guild, max((guild.get("refreshed") or {}).values(), default=None))
+  return guild
 
 
 def save_guild(guild: dict) -> None:

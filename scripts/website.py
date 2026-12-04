@@ -404,11 +404,18 @@ def build_map(world: dict, today: date) -> str:
 
 
 # ---- 番付 ---------------------------------------------------------------------------
+def season_span(season: int, first: date | None, last: date | None) -> str:
+  """番付の見出しの期間。シーズン 0 は試しで、シーズン 1 の始まりが決まっていなければそう書く（#383）。"""
+  if season == 0:
+    return f"お試し。{last}まで" if last else "お試し。シーズン1の始まりは未定"
+  return f"{first}〜{last}"
+
+
 def build_ranking(world: dict, entries: list[tuple[dict, dict]], today: date) -> str:
   season = game.season_of(world, today)
   first, last = game.season_range(world, season)
   views = [(h, view.season_view(world, s, season)) for h, s in entries]
-  body = [f"<h2>シーズン{season}（{first}〜{last}）</h2>{updated(today)}"]
+  body = [f"<h2>シーズン{season}（{season_span(season, first, last)}）</h2>{updated(today)}"]
   news = view.news(views, today)
   body.append(
     '<div class="card"><h3>📰 今日の出来事</h3>'
@@ -1096,7 +1103,12 @@ def season_card(world: dict) -> tuple[str, str]:
   return (
     "シーズン",
     f"<p>シーズンは {escape(str(months))} か月ごと。シーズンが変わると、レベル・経験値・お金・丸薬・"
-    "居場所・依頼・溜めた行動力は最初に戻り、持ち物と蔵の装備、各地方の原石が残る。</p>",
+    "居場所・依頼・溜めた行動力は最初に戻り、持ち物と蔵の装備、各地方の原石が残る。</p>"
+    + (
+      f"<p>{start} より前は試しのシーズン 0。{start} にシーズン 1 が始まり、シーズン 0 の進みは最初に戻る。</p>"
+      if (start := game.season_start(world))
+      else "<p>今は試しのシーズン 0。シーズン 1 の始まりは未定で、始まったらシーズン 0 の進みは最初に戻る。</p>"
+    ),
   )
 
 
@@ -1790,7 +1802,7 @@ def hero_head(world: dict, hero: dict, state: dict) -> str:
   """見出し: 立ち絵・二つ名と名前・チップ・居場所・HP と経験値・お金など。"""
   h, st = state["hero"], game.stats(world, state)
   trait, pers = game.hero_trait(world, state), game.personality(world, state)
-  season = f"シーズン{state['season']} {state['season_day']}日目" if state["season"] else "旅立ち前"
+  season = "旅立ち前" if state["season"] is None else f"シーズン{state['season']} {state['season_day']}日目"
   if h["level"] >= world["season"]["max_level"]:
     exp = '<div class="hp-meter exp"><span>経験値</span><span>上限</span><b></b></div>'
   else:
@@ -1973,7 +1985,7 @@ def hero_journal(state: dict) -> str:
     season = journal_season(state, j["date"])
     if season != prev:
       rows.append(
-        f'<li class="sep">ここからシーズン{season}</li>' if season else '<li class="sep">ここから旅立ち前</li>'
+        '<li class="sep">ここから旅立ち前</li>' if season is None else f'<li class="sep">ここからシーズン{season}</li>'
       )
       prev = season
     events = "".join(f"<li>{star_icons(escape(e))}</li>" for e in j["text"].split(" / "))
@@ -2137,7 +2149,7 @@ def main() -> int:
   entries = store.current_entries(world)
   today = date.fromisoformat(a.date) if a.date else shown_day(entries)
   report = None if a.redirect_to else training.cached_report(world, a.training_cache)
-  written = write_site(world, entries, today, store.load_guild(), out, training_report=report)
+  written = write_site(world, entries, today, store.load_guild(world=world), out, training_report=report)
   if a.redirect_to:
     redirect_pages(written, out, a.redirect_to)
   print(f"{a.out} に {len(written)} ファイルを書き出しました")

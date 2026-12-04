@@ -1,5 +1,5 @@
 {
-  "start": "2026-12-01",
+  "start": null,
   "months": 3,
   "hero": {"max_hp": 30, "gold": 60, "potions": 1},
   "level_up": {"hp": 8, "exp_base": 10, "exp_power": 1.5},

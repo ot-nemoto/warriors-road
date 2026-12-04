@@ -23,6 +23,8 @@ import website  # noqa: E402
 import world as W  # noqa: E402
 
 WORLD = rpg.load_world()
+# season.json の start は未定（null。試しのシーズン 0）なので、テストではシーズン 1 の始まりを決めて動かす（#383）
+WORLD["season"]["start"] = "2026-12-01"
 DAY = date.fromisoformat(WORLD["season"]["start"])
 
 
@@ -975,6 +977,35 @@ class SiteTest(unittest.TestCase):
       self.assertEqual(glasses.count("<i>⏳</i>"), stored)
       self.assertEqual(glasses.count('<i class="off">⏳</i>'), top - stored)
       self.assertIn(f"<b>{stored}</b>/{top}", glasses)
+
+  def test_season_zero_is_shown_as_season_zero(self):
+    """試しのシーズン 0 は「シーズン0」と出し、「旅立ち前」と混ぜない（#383）。"""
+    world = copy.deepcopy(WORLD)
+    world["season"]["start"] = None
+    hero = {"id": "h1", "name": "もののふ"}
+    state = game.new_state(world, "h1", "もののふ")
+    self.assertIn("旅立ち前", website.build_hero(world, hero, state))  # まだ進めていない
+    game.advance(world, state, DAY, 0)
+    self.assertEqual(state["season"], 0)
+    page = website.build_hero(world, hero, state)
+    self.assertIn('<span class="hp-chip">シーズン0 1日目</span>', page)
+    self.assertNotIn("旅立ち前", page)
+    self.assertIn("S0", view.build_text(world, state))
+    self.assertIn(
+      "<h2>シーズン0（お試し。シーズン1の始まりは未定）</h2>", website.build_ranking(world, [(hero, state)], DAY)
+    )
+    self.assertIn("今は試しのシーズン 0。シーズン 1 の始まりは未定", website.build_guide(world))
+    # start を決めると、その前の日までがシーズン 0
+    day0 = DAY - timedelta(days=1)
+    self.assertIn(f"<h2>シーズン0（お試し。{day0}まで）</h2>", website.build_ranking(WORLD, [(hero, state)], day0))
+    self.assertIn(f"{DAY} より前は試しのシーズン 0", website.build_guide(WORLD))
+    # 記録の区切りも「シーズン0」
+    state["seasons"] = [{"season": 0, "days": 1, "level": 1, **game.new_season_stats(), "ended_on": DAY.isoformat()}]
+    state["journal"].insert(0, {"date": (DAY + timedelta(days=1)).isoformat(), "actions": 0, "text": "x"})
+    state["season"] = 1
+    page = website.build_hero(WORLD, hero, state)
+    self.assertIn('<li class="sep">ここからシーズン0</li>', page)
+    self.assertIn("<td>シーズン0</td>", page)
 
   def test_hero_journal_folds_and_marks_seasons(self):
     """冒険の記録は直近 7 日を開き、それより前は「もっと見る」で開く。シーズンが変わった日に区切りを入れる（#378）。"""
