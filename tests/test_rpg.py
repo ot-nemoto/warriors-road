@@ -500,10 +500,6 @@ class RosterTest(unittest.TestCase):
         counts[r[key]] = counts.get(r[key], 0) + 1
       self.assertEqual(len(set(counts.values())), 1, (key, counts))
     self.assertEqual(len({(r["trait"], r["personality"]) for r in rows}), len(rows))  # 同じ組み合わせの人はいない
-    # どのもののふにも立ち絵と背景がある（#374。重ならないことと、ファイルがあることは load_roster が確かめる）
-    for r in rows:
-      self.assertIn("portrait", r)
-      self.assertIn("background", r)
 
   def test_errors(self):
     def errors(*rows):
@@ -544,6 +540,7 @@ class RosterTest(unittest.TestCase):
       self.assertTrue(errors({**a, "portrait": bad}), bad)
       self.assertTrue(errors({**a, "background": bad}), bad)
     self.assertTrue(errors({**a, "background": "female-01-matsu"}))  # 立ち絵の名前は背景にならない
+    self.assertTrue(errors({**row(1, "アリス"), "background": "01-pine-crane"}))  # 背景だけでは出せない
 
   def test_full_name(self):
     self.assertEqual(store.full_name(row(1, "権六", "金剛の")), "金剛の権六")

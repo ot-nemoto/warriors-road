@@ -71,7 +71,7 @@ HP ██████████ 117/123  攻33 防16  1587文
 | `trait` | 特性（`season.json` の `hero_traits` の ID） |
 | `personality` | 性格（`season.json` の `personalities` の ID） |
 | `portrait` | 立ち絵（`assets/img/portraits/` の名前。例: `male-01-matsu`）。サイトのもののふ一覧と、もののふのページに出す。書かなければ出さない |
-| `background` | 立ち絵の後ろに敷く背景（`assets/img/backgrounds/` の名前。例: `01-pine-crane`）。書かなければ敷かない |
+| `background` | 立ち絵の後ろに敷く背景（`assets/img/backgrounds/` の名前。例: `01-pine-crane`）。書かなければ敷かない（`portrait` を書いた行にだけ書ける） |
 
 - 名前・二つ名・特性・性格は、名簿を直せば、次の毎日の実行（とサイトの書き出し）から変わる。能力は特性とレベルで毎回決まるので、特性を変えてもすぐに合う。名前を変えると、日誌に残る前の名前も今の名前になる（これまでの名前は状態の `members.json`）
 - 最大 30 人（`store.MAX_HEROES`）。ID と名前は重ねられない。名簿の誤りはテスト（`tests/test_rpg.py` の `RosterTest`）と毎日の実行が止める

@@ -1718,6 +1718,7 @@ def redirect_pages(files: list[Path], out: Path, base_url: str) -> None:
   redirect = urlsplit(base_url)
   if redirect.scheme != "https" or not redirect.hostname or redirect.query or redirect.fragment:
     raise SystemExit("移転先には HTTPS のサイト URL を指定してください")
+  shutil.rmtree(out / "img", ignore_errors=True)  # もののふの絵は、案内のページでは使わない（#374）
   for path in files:
     target = base_url.rstrip("/") + "/" + path.relative_to(out).as_posix()
     encoded = json.dumps(target, ensure_ascii=True).replace("<", r"\u003c")

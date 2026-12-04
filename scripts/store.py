@@ -101,7 +101,8 @@ def background_file(name: str) -> Path:
 
 
 def image_errors(where: str, row: dict, portraits: set) -> list[str]:
-  """名簿の行の portrait（立ち絵）・background（背景）の誤り。どちらも書かなくてよい（書かなければ絵を出さない）。
+  """名簿の行の portrait（立ち絵）・background（背景）の誤り。どちらも書かなくてよい（書かなければ絵を出さない）が、
+  background だけは書けない。
   立ち絵はもののふごとに違うものにする（portraits に、前の行で使った立ち絵を足していく）。"""
   errors = []
   if "portrait" in row:
@@ -114,7 +115,9 @@ def image_errors(where: str, row: dict, portraits: set) -> list[str]:
       portraits.add(name)
   if "background" in row:
     name = row["background"]
-    if not isinstance(name, str) or not IMG_NAME.fullmatch(name) or not background_file(name).is_file():
+    if "portrait" not in row:  # 背景は立ち絵の後ろに敷くので、背景だけでは出せない
+      errors.append(f"{where}: background は portrait と一緒に書いてください")
+    elif not isinstance(name, str) or not IMG_NAME.fullmatch(name) or not background_file(name).is_file():
       errors.append(
         f"{where}: background は assets/img/backgrounds/ にある背景の名前にしてください（例: 01-pine-crane）"
       )
