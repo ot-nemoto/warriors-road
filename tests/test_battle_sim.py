@@ -1,3 +1,4 @@
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -61,11 +62,28 @@ class BattleSimTest(unittest.TestCase):
       self.assertGreaterEqual(rate, 0.99, mid)
       self.assertTrue(lost is not None and 0.18 <= lost <= 0.22, (mid, lost))
 
+  @unittest.skipUnless(os.environ.get("CRYEPIS_SLOW_TESTS"), "遅いテスト（1 分ほど）。CRYEPIS_SLOW_TESTS=1 で動かす")
+  def test_every_road_monster_meets_the_hp_loss_goal(self):
+    # 開放していない地方・海域の物の怪も、同じ基準（#355 で地方ごとに値を変えたので、開放した道だけでは確かめられない）
+    for mid, m in WORLD["monsters"].items():
+      if not W.on_road(m):
+        continue
+      rate, lost = B.fight(WORLD, m, "lucky", m["level"], [], 0, 2000)
+      self.assertGreaterEqual(rate, 0.99, mid)
+      self.assertTrue(lost is not None and 0.18 <= lost <= 0.22, (mid, lost))
+
   def test_fit_finds_the_goal_for_a_road_monster(self):
     dog = WORLD["monsters"]["wild_dog"]  # 送り犬は、20:7:2 の比のままで基準に合う
     fit, capped = B.fit_hp_loss(WORLD, dog, 1, 0.2)
     self.assertFalse(capped)
     self.assertEqual((fit["hp"], fit["atk"], fit["def"]), (dog["hp"], dog["atk"], dog["def"]))
+
+  def test_meets_goal(self):
+    self.assertTrue(B.meets_goal(1.0, 0.18, 0.2))
+    self.assertTrue(B.meets_goal(0.99, 0.22, 0.2))
+    self.assertFalse(B.meets_goal(1.0, 0.229, 0.2))  # 減る HP が目標 ± 2% の外
+    self.assertFalse(B.meets_goal(0.98, 0.2, 0.2))  # 勝率が 99% 未満
+    self.assertFalse(B.meets_goal(0.0, None, 0.2))  # 一度も勝てない
 
   def test_fit_reports_when_the_goal_is_out_of_range(self):
     dog = WORLD["monsters"]["wild_dog"]

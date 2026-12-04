@@ -94,6 +94,12 @@ def shaped(monster: dict, factor: float) -> dict:
 
 FIT_LOW, FIT_HIGH = 0.2, 6.0  # fit_hp_loss が探す倍率の範囲
 FIT_MIN_WIN = 0.99  # fit_hp_loss で選ぶ物の怪は、この勝率以上で勝てる強さ
+FIT_TOLERANCE = 0.02  # 今の値で減る HP が目標 ± これに入っていれば、--fit-hp-loss は書き換えを勧めない（#355）
+
+
+def meets_goal(rate: float, lost: float | None, goal: float) -> bool:
+  """勝率が FIT_MIN_WIN 以上で、勝ったときに減る HP が goal ± FIT_TOLERANCE に入っているか。"""
+  return rate >= FIT_MIN_WIN and lost is not None and abs(lost - goal) <= FIT_TOLERANCE + 1e-9  # 0.2 − 0.18 の丸め誤差
 
 
 def fit_hp_loss(world: dict, monster: dict, level: int, goal: float) -> tuple[dict, bool]:
@@ -237,7 +243,8 @@ def main() -> int:
 
 
 def fit_main(world: dict, a: argparse.Namespace) -> int:
-  """--fit-hp-loss: 物の怪ごとに、目標に合う HP・攻撃・防御と、そのときの経験値・お金を出す（データは書き換えない）。"""
+  """--fit-hp-loss: 物の怪ごとに、目標に合う HP・攻撃・防御と、そのときの経験値・お金を出す（データは書き換えない）。
+  今の値で目標 ± FIT_TOLERANCE に入っている物の怪は、今の値をそのまま出す（「← 今は」を出さない）。"""
   if not 0 < a.fit_hp_loss < 1:
     raise SystemExit("--fit-hp-loss は 0 より大きく 1 より小さい値にしてください（0.2 なら 20%）")
   if a.monster == "road":
@@ -253,12 +260,21 @@ def fit_main(world: dict, a: argparse.Namespace) -> int:
     ids = [a.monster]
   else:
     raise SystemExit(f"物の怪 {a.monster!r} がいません（開放した道の物の怪すべては road、道の物の怪すべては all）")
-  print(f"勝ったときに減る HP {a.fit_hp_loss:.0%} に合わせる（強運・装備なし・丸薬なし、{a.n} 回で確かめる）")
+  print(
+    f"勝ったときに減る HP {a.fit_hp_loss:.0%} に合わせる（強運・装備なし・丸薬なし、{a.n} 回で確かめる。"
+    f"今の値で ±{FIT_TOLERANCE:.0%} に入っていれば、そのまま）"
+  )
   for mid in ids:
     m = world["monsters"][mid]
     level = m["level"] if a.level is None else a.level
-    fit, capped = fit_hp_loss(world, m, level, a.fit_hp_loss)
-    rate, lost = fight(world, fit, "lucky", level, [], 0, a.n)
+    now_rate, now_lost = fight(world, m, "lucky", level, [], 0, a.n)
+    if meets_goal(
+      now_rate, now_lost, a.fit_hp_loss
+    ):  # 今の値で基準に入っていれば、そのまま（手で合わせた値を戻さない。#355）
+      fit, capped, rate, lost = m, False, now_rate, now_lost
+    else:
+      fit, capped = fit_hp_loss(world, m, level, a.fit_hp_loss)
+      rate, lost = fight(world, fit, "lucky", level, [], 0, a.n)
     exp, gold = W.monster_reward(fit, world["traits"], world["season"]["monster_reward"])
     same = all(fit[k] == m[k] for k in ROAD_SHAPE)
     shown = "—" if lost is None else f"{lost:.0%}"

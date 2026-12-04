@@ -116,6 +116,17 @@ class DataTest(unittest.TestCase):
     none = sum(1 for m in road if m.get("trait") is None)
     self.assertTrue(0.3 <= none / len(road) <= 0.4, none)
 
+  def test_road_monster_names_match_their_traits(self):
+    """名前が性質を表す道の物の怪は、その性質（#355）。「〜の群れ」は群れ、名前に「毒」があれば毒。"""
+    world = W.load_world()
+    for m in world["monsters"].values():
+      if not W.on_road(m):
+        continue
+      if m["name"].endswith("の群れ"):
+        self.assertEqual(m.get("trait"), "swarm", m["id"])
+      if "毒" in m["name"]:
+        self.assertEqual(m.get("trait"), "poison", m["id"])
+
   def test_every_road_has_a_foe_for_every_level_even_before_opening(self):
     raw = copy.deepcopy(RAW)
     raw["map"].pop("open", None)  # 開放していない道（航路も）でも、Lv1〜15 のどのもののふにも Lv −3〜+1 の相手がいる
