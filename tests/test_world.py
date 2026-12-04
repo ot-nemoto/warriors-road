@@ -78,34 +78,54 @@ class DataTest(unittest.TestCase):
         self.assertGreater(weight, 0)
 
   def test_each_area_has_two_monsters_per_level(self):
-    """道の物の怪は、Lv ごとに坂東の 2 体と同じ能力・性質（#265）。陸の地方は海に住む物の怪を持たない（海は海域。#347）。
-    陸の地方も海域も、Lv ごとに 2 体ずつで、坂東の 2 体の型を 1 体ずつ使う（陸の地方は #354 でそろえた）。"""
+    """道の物の怪は、陸の地方も海域も Lv ごとに 2 体ずつ（陸の地方は #354 でそろえた）。
+    陸の地方は海に住む物の怪を持たない（海は海域。#347）。"""
     world = W.load_world()
     road = [m for m in world["monsters"].values() if W.on_road(m)]
-    keys = ("hp", "atk", "def", "spd", "dex", "trait")
-
-    def shape(m):
-      return tuple(m.get(k) for k in keys)
-
-    bando: dict[int, list] = {}
-    for m in road:
-      if m.get("area") == "bando":
-        bando.setdefault(m["level"], []).append(shape(m))
     for area in world["areas"]:
       here = [m for m in road if m.get("area") == area]
       self.assertFalse([m["id"] for m in here if m["terrain"] == "sea"], area)
       self.assertEqual(sorted(m["level"] for m in here), sorted(list(range(1, 16)) * 2), area)
-      for level in range(1, 16):
-        self.assertEqual(sorted(shape(m) for m in here if m["level"] == level), sorted(bando[level]), (area, level))
     for sea in world["seas"]:
       here = [m for m in road if m.get("sea") == sea]
       self.assertEqual(sorted(m["level"] for m in here), sorted(list(range(1, 16)) * 2), sea)
-      for level in range(1, 16):
-        self.assertEqual(sorted(shape(m) for m in here if m["level"] == level), sorted(bando[level]), (sea, level))
-    for m in road:
-      self.assertIn(shape(m), bando[m["level"]], m["id"])
     names = [m["name"] for m in world["monsters"].values()]
     self.assertEqual(len(names), len(set(names)))  # 地方・海域どうしで名前が重ならない
+
+  def test_road_monster_traits_vary_by_area(self):
+    """道の物の怪の性質は、地方・海域ごとに振る（#355。坂東の型を写すのはやめた）。
+    - 同じ地方（海域）の同じ Lv の 2 体は、性質が重ならない（どちらも性質なし、もない）
+    - 同じ Lv で、性質の組み合わせが同じ地方・海域は 2 つまで
+    - 地方・海域ごとに、どの性質も Lv1〜7 と Lv8〜15 の両方にいる
+    - 性質なしは、道の物の怪全体の 3〜4 割"""
+    world = W.load_world()
+    road = [m for m in world["monsters"].values() if W.on_road(m)]
+    groups: dict[tuple, list] = {}
+    for m in road:
+      groups.setdefault((m.get("area") or m.get("sea"), m["level"]), []).append(m.get("trait"))
+    combos: dict[tuple, int] = {}
+    for (place, level), traits in groups.items():
+      self.assertEqual(len(set(traits)), 2, (place, level, traits))
+      key = (level, frozenset(traits))
+      combos[key] = combos.get(key, 0) + 1
+    self.assertEqual([k for k, n in combos.items() if n > 2], [])
+    for place in [*world["areas"], *world["seas"]]:
+      for trait in world["traits"]:
+        for low, high in ((1, 7), (8, 15)):
+          self.assertTrue(any(trait in groups[(place, lv)] for lv in range(low, high + 1)), (place, trait, low, high))
+    none = sum(1 for m in road if m.get("trait") is None)
+    self.assertTrue(0.3 <= none / len(road) <= 0.4, none)
+
+  def test_road_monster_names_match_their_traits(self):
+    """名前が性質を表す道の物の怪は、その性質（#355）。「〜の群れ」は群れ、名前に「毒」があれば毒。"""
+    world = W.load_world()
+    for m in world["monsters"].values():
+      if not W.on_road(m):
+        continue
+      if m["name"].endswith("の群れ"):
+        self.assertEqual(m.get("trait"), "swarm", m["id"])
+      if "毒" in m["name"]:
+        self.assertEqual(m.get("trait"), "poison", m["id"])
 
   def test_every_road_has_a_foe_for_every_level_even_before_opening(self):
     raw = copy.deepcopy(RAW)
