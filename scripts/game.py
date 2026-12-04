@@ -2159,7 +2159,9 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
           d.log("金縛りで体が動かなくなった")
         c["bound"] = True
       d.use_potion()
-      if dmg > 0 and d.skill("counter") and d.rng.random() < d.skill("counter"):  # 返し技
+      if (
+        dmg > 0 and not c["bound"] and d.skill("counter") and d.rng.random() < d.skill("counter")
+      ):  # 返し技（金縛りの間は出ない）
         hp -= strike(c)
         if hp <= 0:
           c["killer"] = True

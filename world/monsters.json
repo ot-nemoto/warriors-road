@@ -59,7 +59,7 @@
   "bind": {
    "name": "金縛り",
    "text": "攻撃を受けると、体が動かなくなることがある",
-   "logic": "物の怪の攻撃を受けて倒れなかったとき、1 回ごとに value の確率で、そのもののふは次の自分の番を休む",
+   "logic": "物の怪の攻撃を受けて倒れなかったとき、1 回ごとに value の確率で、そのもののふは次の自分の番を休む（休むまでは返し技も出ない）",
    "value": 0.2,
    "score": {"def": 2}
   },
@@ -279,7 +279,7 @@
   {"id": "saigoku_12b", "name": "雷鬼", "level": 12, "hp": 47, "atk": 16, "def": 5, "spd": 11, "dex": 6, "terrain": "mountain", "area": "saigoku", "trait": "wounded", "element": "thunder"},
   {"id": "saigoku_13a", "name": "黒鬼", "level": 13, "hp": 64, "atk": 22, "def": 6, "spd": 12, "dex": 6, "terrain": "plain", "area": "saigoku"},
   {"id": "saigoku_13b", "name": "黄泉醜女", "level": 13, "hp": 50, "atk": 18, "def": 5, "spd": 12, "dex": 6, "terrain": "mountain", "area": "saigoku", "trait": "phantom"},
-  {"id": "saigoku_14a", "name": "黄泉軍", "level": 14, "hp": 62, "atk": 23, "def": 6, "spd": 13, "dex": 6, "terrain": "mountain", "area": "saigoku"},
+  {"id": "saigoku_14a", "name": "黄泉軍", "level": 14, "hp": 62, "atk": 23, "def": 6, "spd": 13, "dex": 6, "terrain": "mountain", "area": "saigoku", "trait": "swarm"},
   {"id": "saigoku_14b", "name": "黄泉の雷", "level": 14, "hp": 61, "atk": 21, "def": 6, "spd": 13, "dex": 6, "terrain": "mountain", "area": "saigoku", "element": "thunder", "trait": "bind"},
   {"id": "saigoku_15a", "name": "岩鬼", "level": 15, "hp": 59, "atk": 21, "def": 6, "spd": 14, "dex": 6, "terrain": "mountain", "area": "saigoku", "trait": "fierce"},
   {"id": "saigoku_15b", "name": "祟り蛇", "level": 15, "hp": 69, "atk": 24, "def": 7, "spd": 14, "dex": 6, "terrain": "sea", "sea": "inland_sea", "trait": "bind"},
