@@ -23,6 +23,11 @@ MAX_HEROES = 30  # 同時に冒険できるもののふの数（名簿の行の�
 NAME_WIDTH_MAX = 8  # 名前の表示幅（全角 = 2）
 TITLE_WIDTH_MAX = 12  # 二つ名の表示幅（「〜の」まで含める）
 HERO_ID = re.compile(r"h[1-9][0-9]*")
+# もののふの絵（#374）。立ち絵は幅 176・352 の 2 枚（{名前}-{幅}.webp）、背景は 1 枚（{名前}.webp）
+IMG_DIR = common.ROOT / "assets" / "img"
+PORTRAIT_WIDTHS = (176, 352)
+IMG_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+ROSTER_KEYS = {"id", "name", "title", "trait", "personality", "portrait", "background"}
 NAME_MARKS = (
   "・",
   "/",
@@ -46,14 +51,12 @@ def roster_errors(world: dict, data) -> list[str]:
   errors = []
   traits = world["season"]["hero_traits"]
   personalities = world["season"].get("personalities") or {}
-  ids, names = set(), set()
+  ids, names, portraits = set(), set(), set()
   for i, row in enumerate(rows, 1):
     hid = row.get("id")
     where = f"roster.json の {i} 行目（{hid}）"
-    if set(row) - {"id", "name", "title", "trait", "personality"}:
-      errors.append(
-        f"{where}: 知らない項目があります: {', '.join(sorted(set(row) - {'id', 'name', 'title', 'trait', 'personality'}))}"
-      )
+    if set(row) - ROSTER_KEYS:
+      errors.append(f"{where}: 知らない項目があります: {', '.join(sorted(set(row) - ROSTER_KEYS))}")
     if not isinstance(hid, str) or not HERO_ID.fullmatch(hid):
       errors.append(f"{where}: id は h1・h2 … の形にしてください")
     elif hid in ids:
@@ -83,8 +86,38 @@ def roster_errors(world: dict, data) -> list[str]:
       errors.append(f"{where}: trait は {'/'.join(traits)} のどれかにしてください")
     if not isinstance(row.get("personality"), str) or row["personality"] not in personalities:
       errors.append(f"{where}: personality は {'/'.join(personalities)} のどれかにしてください")
+    errors += image_errors(where, row, portraits)
   if len(rows) > MAX_HEROES:
     errors.append(f"roster.json: もののふは {MAX_HEROES} 人までです（今は {len(rows)} 人）")
+  return errors
+
+
+def portrait_files(name: str) -> list[Path]:
+  return [IMG_DIR / "portraits" / f"{name}-{w}.webp" for w in PORTRAIT_WIDTHS]
+
+
+def background_file(name: str) -> Path:
+  return IMG_DIR / "backgrounds" / f"{name}.webp"
+
+
+def image_errors(where: str, row: dict, portraits: set) -> list[str]:
+  """名簿の行の portrait（立ち絵）・background（背景）の誤り。どちらも書かなくてよい（書かなければ絵を出さない）。
+  立ち絵はもののふごとに違うものにする（portraits に、前の行で使った立ち絵を足していく）。"""
+  errors = []
+  if "portrait" in row:
+    name = row["portrait"]
+    if not isinstance(name, str) or not IMG_NAME.fullmatch(name) or not all(p.is_file() for p in portrait_files(name)):
+      errors.append(f"{where}: portrait は assets/img/portraits/ にある立ち絵の名前にしてください（例: male-01-matsu）")
+    elif name in portraits:
+      errors.append(f"{where}: portrait「{name}」がほかのもののふと重なっています")
+    else:
+      portraits.add(name)
+  if "background" in row:
+    name = row["background"]
+    if not isinstance(name, str) or not IMG_NAME.fullmatch(name) or not background_file(name).is_file():
+      errors.append(
+        f"{where}: background は assets/img/backgrounds/ にある背景の名前にしてください（例: 01-pine-crane）"
+      )
   return errors
 
 
