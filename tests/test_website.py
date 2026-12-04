@@ -1,5 +1,6 @@
 import ast
 import copy
+import re
 import sys
 import tempfile
 import unittest
@@ -15,12 +16,15 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import game  # noqa: E402
 import mapsvg  # noqa: E402
 import rpg  # noqa: E402
+import store  # noqa: E402
 import training  # noqa: E402
 import view  # noqa: E402
 import website  # noqa: E402
 import world as W  # noqa: E402
 
 WORLD = rpg.load_world()
+# season.json の start は未定（null。試しのシーズン 0）なので、テストではシーズン 1 の始まりを決めて動かす（#383）
+WORLD["season"]["start"] = "2026-12-01"
 DAY = date.fromisoformat(WORLD["season"]["start"])
 
 
@@ -372,6 +376,15 @@ class SiteTest(unittest.TestCase):
       self.assertIn(WORLD["skills"][item["fixed_skill"]]["name"], html)
     self.assertIn('href="towns.html#odawara"', html)
 
+  def test_guide_and_shop_tell_the_potion_cap(self):
+    """丸薬は持てる数（keep）までで、拾って持ちきれなければ使うか捨てる（#382）。"""
+    keep = WORLD["season"]["potion"]["keep"]
+    self.assertIn(
+      f"持てるのは {keep} 個までで、町の店でここまで買い足す。宝箱で拾って持ちきれないときは",
+      website.build_guide(WORLD),
+    )
+    self.assertIn(f"持てるのは {keep} 個までで、町でここまで買い足す", website.build_towns(WORLD))
+
   def test_guide_lists_legendary_forge_probability(self):
     html = website.build_guide(WORLD)
     for iid in ("gengaku_odachi", "gengaku_helmet", "gengaku_armor", "gengaku_charm"):
@@ -420,6 +433,74 @@ class SiteTest(unittest.TestCase):
       self.assertIn(f'<a href="heroes/{h["id"]}.html">{h["name"]}</a>', html)
     self.assertNotIn("<h2>もののふたち</h2>", website.build_ranking(WORLD, entries, today))  # 番付からは移した
     self.assertIn("まだもののふがいません", website.build_heroes(WORLD, [], today))
+
+  def test_hero_portraits(self):
+    """名簿に立ち絵があれば、一覧（64×96）ともののふのページ（176×264）に背景と重ねて出す（#374）。"""
+    entries, _, today = party(2, 2)
+    (h1, s1), (h2, s2) = entries[:2]
+    h1 = {**h1, "portrait": "female-13-tsuru", "background": "08-pampas-moon"}
+    h2 = {k: v for k, v in h2.items() if k not in ("portrait", "background")}
+    html = website.build_heroes(WORLD, [(h1, s1), (h2, s2)], today)
+    name = escape(store.full_name(h1))
+    bg = "img/backgrounds/08-pampas-moon.webp"
+    self.assertIn(
+      '<div class="card hcard"><a class="por por-s" href="img/portraits/female-13-tsuru-352.webp" '
+      f'style="background-image:url({bg})" data-bg="{bg}" data-name="{name}" aria-label="{name}の立ち絵を大きく見る">'
+      '<img src="img/portraits/female-13-tsuru-176.webp" alt="" width="64" height="96" loading="lazy"></a>'
+      f'<div class="txt"><h3><a href="heroes/{h1["id"]}.html">',
+      html,
+    )
+    self.assertIn(f'<div class="card"><h3><a href="heroes/{h2["id"]}.html">', html)  # 立ち絵がなければ今までどおり
+    self.assertEqual(html.count('class="por '), 1)
+    page_ = website.build_hero(WORLD, h1, s1)
+    bg = "../" + bg
+    self.assertIn(
+      '<div class="hp-head"><a class="por por-l" href="../img/portraits/female-13-tsuru-352.webp" '
+      f'style="background-image:url({bg})" data-bg="{bg}" data-name="{name}" aria-label="{name}の立ち絵を大きく見る">'
+      '<img src="../img/portraits/female-13-tsuru-176.webp" srcset="../img/portraits/female-13-tsuru-176.webp 1x, '
+      '../img/portraits/female-13-tsuru-352.webp 2x" alt="" width="176" height="264"></a><div>',
+      page_,
+    )
+    self.assertNotIn('<a class="por', website.build_hero(WORLD, h2, s2))
+    # 背景がなければ、立ち絵だけを出す
+    self.assertIn(
+      '<a class="por por-s" href="img/portraits/male-01-matsu-352.webp" data-name=',
+      website.build_heroes(WORLD, [({**h2, "portrait": "male-01-matsu"}, s2)], today),
+    )
+
+  def test_portrait_zoom(self):
+    """立ち絵のあるページにだけ、立ち絵を大きく見るモーダルを置く（#376）。"""
+    entries, _, today = party(1, 1)
+    (h1, s1) = entries[0]
+    with_por = {**h1, "portrait": "female-13-tsuru", "background": "08-pampas-moon"}
+    for html in (website.build_heroes(WORLD, [(with_por, s1)], today), website.build_hero(WORLD, with_por, s1)):
+      self.assertEqual(html.count('<dialog id="pz"'), 1)
+      self.assertIn(website.PORTRAIT_ZOOM_JS, html)
+    for html in (website.build_heroes(WORLD, [(h1, s1)], today), website.build_hero(WORLD, h1, s1)):
+      self.assertNotIn('<dialog id="pz"', html)
+      self.assertNotIn(website.PORTRAIT_ZOOM_JS, html)
+    # 名前に記号があっても、属性を壊さない
+    odd = {**with_por, "name": '"><b>悪'}
+    html = website.build_heroes(WORLD, [(odd, s1)], today)
+    self.assertNotIn('"><b>悪', html)
+    self.assertIn('data-name="&quot;&gt;&lt;b&gt;悪"', html)
+
+  def test_portrait_files_are_copied_and_resolve(self):
+    """書き出したサイトに絵をコピーし、一覧ともののふのページの画像がどれもある（#374）。"""
+    entries, guild, today = party()
+    rows = store.load_roster(WORLD)
+    entries = [({**h, "portrait": r["portrait"], "background": r["background"]}, s) for (h, s), r in zip(entries, rows)]
+    website.write_site(WORLD, entries, today, guild, self.out)
+    self.assertFalse((self.out / "img" / "README.md").exists())  # 絵の説明はサイトに出さない
+    pages = [self.out / "heroes.html", *(self.out / "heroes" / f"{h['id']}.html" for h, _ in entries)]
+    found = 0
+    for path in pages:
+      text = path.read_text(encoding="utf-8")
+      for ref in re.findall(r'(?:src="|href="|data-bg="|url\(|, )([^"),]*\.webp)', text):
+        self.assertTrue((path.parent / ref.split(" ")[0]).resolve().is_file(), (path, ref))
+        found += 1
+    # 一覧 4（立ち絵 2・背景 2）＋ページ 5（立ち絵 3・背景 2）。立ち絵の href（大きく見る）と背景の data-bg も数える
+    self.assertGreaterEqual(found, len(entries) * 9)
 
   def test_monsters_page(self):
     html = website.build_monsters(WORLD)
@@ -790,11 +871,170 @@ class SiteTest(unittest.TestCase):
     state["inventory"] = {"iron_sword": 1, "iron_helm": 1, "iron_shield": 1, "lifeblood_charm": 1}
     gear = "装備: " + view.gear_text(world, state)
     self.assertIn(gear, view.build_text(world, state))  # 毎日の実行のログでも詰めない
-    self.assertIn(escape(gear), website.build_hero(world, hero, state))
+    html = website.build_hero(world, hero, state)
+    for iid in game.equipment(world, state).values():  # もののふのページでも、武具の名前を詰めない
+      if iid:
+        self.assertIn(website.star_icons(escape(view.item_label(world, iid))), html)
+
+  def test_hero_page_sections(self):
+    """もののふのページは、ログと同じ情報をカードで出す。ID は出さない（#378）。"""
+    entries, _, _ = party(1, 3)
+    hero, state = {**entries[0][0], "title": "大槌の"}, entries[0][1]
+    state["stones"] = {"bando": 2}
+    state["inventory"] = [{"id": "steel_sword", "skill": None}]
+    html = website.build_hero(WORLD, hero, state)
+    self.assertIn('<div class="hp-sub">大槌の</div><h2 class="hp-name">もののふ1</h2>', html)
+    self.assertNotIn("（h1）", html)
+    for title in (
+      "今日の出来事",
+      "受けている依頼",
+      "能力",
+      "装備",
+      "今シーズンの成績",
+      "持ち物",
+      "蔵",
+      "原石",
+      "冒険の記録",
+    ):
+      self.assertIn(f"<h3>{title}", html)
+    trait, pers = game.hero_trait(WORLD, state), game.personality(WORLD, state)
+    self.assertIn(escape(trait["text"]), html)  # 特性・性格の説明は文章でも出す（スマートフォンでも読める）
+    self.assertIn(escape(pers["text"]), html)
+    self.assertIn(f"{escape(game.stone_name(WORLD, 'bando'))}: 2個", html)
+    label = website.star_icons(escape(view.item_label(WORLD, "steel_sword")))
+    self.assertIn(f'<span class="hp-chip hp-r2">{label}', html)  # ★★ の色
+    for event in state["last"]["events"]:  # 今日の出来事は全部出す
+      self.assertIn(f"<li>{website.star_icons(escape(event))}</li>", html)
+    self.assertNotIn("<h3>歴代のシーズン", html)  # 終えたシーズンがなければ出さない
+
+  def test_hero_page_gear_and_header(self):
+    """装備のスキルの札を出す。能力が装備で下がれば赤く出す。立ち絵がなければ見出しを 1 列にする（#378 のレビュー）。"""
+    entries, _, _ = party(1, 1)
+    hero, state = entries[0]
+    noted = next(
+      {"id": iid, "skill": sk}
+      for iid in sorted(WORLD["items"])
+      for sk in (None, *sorted(WORLD.get("skills") or {}))
+      if game.equipment_skill_note(WORLD, {"id": iid, "skill": sk})
+    )
+    slow = next(iid for iid in sorted(WORLD["items"]) if WORLD["items"][iid].get("spd", 0) < 0)
+    state["inventory"] = [noted, {"id": slow, "skill": None}]
+    worn = game.worn(WORLD, state)
+    html = website.build_hero(WORLD, hero, state)
+    for x in worn.values():
+      if x:
+        label = view.item_label(WORLD, x["id"]) + game.equipment_skill_note(WORLD, x)
+        self.assertIn(website.star_icons(escape(label)), html)
+    self.assertEqual(worn[WORLD["items"][noted["id"]]["slot"]], noted)  # どちらも、その部位にはこれしか持っていない
+    self.assertEqual(worn[WORLD["items"][slow]["slot"]]["id"], slow)
+    self.assertIn(escape(game.equipment_skill_note(WORLD, noted)), html)
+    st, base = game.stats(WORLD, state), state["hero"]["base_spd"]
+    self.assertLess(st["spd"], base)
+    self.assertIn(f'<div class="d down">基本 {base} {st["spd"] - base:+d}</div>', html)
+    self.assertIn('<div class="hp-head no-por">', html)  # 名簿に立ち絵がない
+    self.assertIn(
+      '<div class="hp-head"><a class="por por-l"',
+      website.build_hero(WORLD, {**hero, "portrait": "male-01-matsu"}, state),
+    )
+
+  def test_star_icons(self):
+    """★ の並びを星のアイコンにする。依頼の印（後ろに空白）は金色、武具の印は ★ の数ごとの色（#380）。"""
+    star = website.STAR_SVG
+    self.assertEqual(
+      website.star_icons("★★ 砂狐の討伐"),
+      f'<span class="hp-stars hp-qs" role="img" aria-label="★★">{star * 2}</span> 砂狐の討伐',
+    )
+    self.assertEqual(
+      website.star_icons("宝箱で★★★業物を見つけた"),
+      f'宝箱で<span class="hp-stars hp-r3" role="img" aria-label="★★★">{star * 3}</span>業物を見つけた',
+    )
+    self.assertEqual(
+      website.star_icons("★なし"), f'<span class="hp-stars hp-r1" role="img" aria-label="★">{star}</span>なし'
+    )
+    self.assertEqual(website.star_icons("星はない"), "星はない")
+    # 本文に文字の ★ を残さない（アイコンの aria-label と、特性・性格の説明文の中の言葉は除く）
+    entries, _, _ = party(1, 3)
+    hero, state = entries[0]
+    state["inventory"] = [{"id": "steel_sword", "skill": None}]
+    main = website.build_hero(WORLD, hero, state).split("<main")[1]
+    self.assertIn('aria-label="★★"', main)
+    main = re.sub(r'aria-label="★+"', "", main)
+    main = re.sub(r'<p class="hp-about">.*?</p>', "", main)
+    self.assertNotIn("★", main)
+
+  def test_hero_pips(self):
+    """丸薬は keep 個、溜めた行動力は上限までを枠にして、持っている数だけ色付きで並べる（#380）。"""
+    entries, _, _ = party(1, 1)
+    hero, state = entries[0]
+    keep, top = WORLD["season"]["potion"]["keep"], game.stored_max(WORLD)
+    for potions, stored in ((0, 0), (1, 2), (keep + 2, top)):
+      state["hero"]["potions"], state["hero"]["stored"] = potions, stored
+      facts = website.build_hero(WORLD, hero, state).split('<div class="hp-facts">')[1].split("</div>")[0]
+      pills, glasses = facts.split('<span title="溜めた行動力')
+      self.assertEqual(pills.count("<i>💊</i>"), potions)
+      self.assertEqual(pills.count('<i class="off">💊</i>'), max(0, keep - potions))
+      self.assertIn(f"<b>{potions}</b>", pills)
+      self.assertEqual(glasses.count("<i>⏳</i>"), stored)
+      self.assertEqual(glasses.count('<i class="off">⏳</i>'), top - stored)
+      self.assertIn(f"<b>{stored}</b>/{top}", glasses)
+
+  def test_season_zero_is_shown_as_season_zero(self):
+    """試しのシーズン 0 は「シーズン0」と出し、「旅立ち前」と混ぜない（#383）。"""
+    world = copy.deepcopy(WORLD)
+    world["season"]["start"] = None
+    hero = {"id": "h1", "name": "もののふ"}
+    state = game.new_state(world, "h1", "もののふ")
+    self.assertIn("旅立ち前", website.build_hero(world, hero, state))  # まだ進めていない
+    game.advance(world, state, DAY, 0)
+    self.assertEqual(state["season"], 0)
+    page = website.build_hero(world, hero, state)
+    self.assertIn('<span class="hp-chip">シーズン0 1日目</span>', page)
+    self.assertNotIn("旅立ち前", page)
+    self.assertIn("S0", view.build_text(world, state))
+    self.assertIn(
+      "<h2>シーズン0（お試し。シーズン1の始まりは未定）</h2>", website.build_ranking(world, [(hero, state)], DAY)
+    )
+    self.assertIn("今は試しのシーズン 0。シーズン 1 の始まりは未定", website.build_guide(world))
+    # start を決めると、その前の日までがシーズン 0
+    day0 = DAY - timedelta(days=1)
+    self.assertIn(f"<h2>シーズン0（お試し。{day0}まで）</h2>", website.build_ranking(WORLD, [(hero, state)], day0))
+    self.assertIn(f"{DAY} より前は試しのシーズン 0", website.build_guide(WORLD))
+    # 記録の区切りも「シーズン0」
+    state["seasons"] = [{"season": 0, "days": 1, "level": 1, **game.new_season_stats(), "ended_on": DAY.isoformat()}]
+    state["journal"].insert(0, {"date": (DAY + timedelta(days=1)).isoformat(), "actions": 0, "text": "x"})
+    state["season"] = 1
+    page = website.build_hero(WORLD, hero, state)
+    self.assertIn('<li class="sep">ここからシーズン0</li>', page)
+    self.assertIn("<td>シーズン0</td>", page)
+
+  def test_hero_journal_folds_and_marks_seasons(self):
+    """冒険の記録は直近 7 日を開き、それより前は「もっと見る」で開く。シーズンが変わった日に区切りを入れる（#378）。"""
+    entries, _, _ = party(1, 10)
+    hero, state = entries[0]
+    days = [j["date"] for j in state["journal"]]  # 新しい順
+    self.assertEqual(len(days), 10)
+    html = website.build_hero(WORLD, hero, state)
+    self.assertIn("もっと見る（3 日分）", html)
+    head, more = html.split('<details class="hp-more">')
+    self.assertEqual(sum(head.count(f'<div class="d">{d}<br>') for d in days), website.JOURNAL_OPEN_DAYS)
+    self.assertEqual(sum(more.count(f'<div class="d">{d}<br>') for d in days), 10 - website.JOURNAL_OPEN_DAYS)
+    self.assertNotIn('class="sep"', html)  # 同じシーズンだけなら区切りはない
+    # 古い方の 5 日をシーズン 1、新しい方の 5 日をシーズン 2 にする
+    state = {**state, "season": 2}
+    state["seasons"] = [{"season": 1, "days": 5, "level": 3, **game.new_season_stats(), "ended_on": days[5]}]
+    html = website.build_hero(WORLD, hero, state)
+    self.assertEqual(html.count('<li class="sep">'), 1)
+    self.assertIn(f'<li class="sep">ここからシーズン1</li><li><div class="d">{days[5]}<br>', html)
+    self.assertIn("<h3>歴代のシーズン", html)
+    self.assertEqual(website.journal_season(state, days[0]), 2)
+    self.assertEqual(website.journal_season(state, days[5]), 1)
+    # 記録がなければ、そう出す
+    self.assertIn("まだない", website.build_hero(WORLD, hero, {**state, "journal": []}))
 
   def test_redirect_preserves_paths_query_and_fragment(self):
     files = website.write_site(WORLD, [], DAY, {}, self.out)
     website.redirect_pages(files, self.out, "https://example.pages.dev/")
+    self.assertFalse((self.out / "img").exists())  # 案内のページでは絵を使わない
     guide = (self.out / "guide.html").read_text()
     self.assertIn('href="https://example.pages.dev/guide.html"', guide)
     self.assertIn('location.replace("https://example.pages.dev/guide.html" + location.search + location.hash)', guide)

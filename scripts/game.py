@@ -31,20 +31,29 @@ def rarity_mark(world: dict, rarity: str) -> str:
 
 
 # ---- シーズン -------------------------------------------------------------------------
+def season_start(world: dict) -> date | None:
+  """シーズン 1 の最初の日（season.json の start。書いていなければ None で、まだ試しのシーズン 0）。"""
+  start = world["season"].get("start")
+  return date.fromisoformat(start) if start else None
+
+
 def season_of(world: dict, d: date) -> int:
-  """d が何シーズン目か（start より前の日はシーズン 1 に含める）。"""
+  """d が何シーズン目か。start より前の日と、start がないときは、試しのシーズン 0（#383）。"""
   cfg = world["season"]
-  start = date.fromisoformat(cfg["start"])
-  if d < start:
-    return 1
+  start = season_start(world)
+  if start is None or d < start:
+    return 0
   months = (d.year - start.year) * 12 + d.month - start.month - (1 if d.day < start.day else 0)
   return 1 + months // cfg["months"]
 
 
-def season_range(world: dict, season: int) -> tuple[date, date]:
-  """シーズンの最初と最後の日（シーズン 1 の最初は start。それより前の日もシーズン 1 に含める）。"""
+def season_range(world: dict, season: int) -> tuple[date | None, date | None]:
+  """シーズンの最初と最後の日（シーズン 1 の最初は start）。シーズン 0 は最初の日がなく（None）、
+  最後の日は start の前の日（start がなければ None）。"""
   cfg = world["season"]
-  start = date.fromisoformat(cfg["start"])
+  start = season_start(world)
+  if season == 0 or start is None:
+    return None, (start - timedelta(days=1) if start else None)
 
   def shift(months: int) -> date:
     y, m = divmod(start.month - 1 + months, 12)
@@ -181,6 +190,7 @@ def load_state(world: dict, path: Path, hero_id: str = "h1", name: str = "もの
   state["hero"]["level"] = max(1, min(state["hero"]["level"], world["season"]["max_level"]))
   set_base_stats(world, state)  # 能力の伸び方が変わっても、今のレベルと特性に合わせる
   state["season_stats"] = {**new_season_stats(), **state["season_stats"]}
+  renumber_season(world, state, state["last_date"])
   places = world["places"]
   fallback = start_town(world, state["id"], state["season"])
   state["inventory"] = [x for x in carried(state) if x["id"] in world["items"]]
@@ -621,6 +631,16 @@ def town_levels(states) -> dict[str, list[int]]:
 def last_open_day(world: dict, entry: dict) -> date:
   """受付中の依頼を受けられる最後の日（貼られた日から quest_open_days 日）。"""
   return date.fromisoformat(entry["posted"]) + timedelta(days=world["season"]["quest_open_days"] - 1)
+
+
+def renumber_season(world: dict, data: dict, last: str | None) -> None:
+  """シーズンの始まり（season.json の start）を後ろにずらしたとき、状態や高札の season が、最後に進めた日 last の
+  シーズンより大きければ、その番号に数え直す（進みはそのまま。シーズン 1 を試しのシーズン 0 にしたとき。#383）。
+  数え直すのは今の season だけで、終えたシーズンの記録（seasons）は直さない。シーズン 1 を終える前（記録がシーズン 0
+  までしかない）に start を後ろにずらす場合だけを考えている。start を前（過去の日）にずらしたときも、数え直さない
+  （次に進めた日に、ふつうの切り替えでシーズンが変わる）ので、start は次に進める日より後の日にする。"""
+  if data.get("season") is not None and last:
+    data["season"] = min(data["season"], season_of(world, date.fromisoformat(last)))
 
 
 def refresh_guild(world: dict, guild: dict, d: date, season: int, towns: list[str] | None = None) -> None:
@@ -1323,13 +1343,32 @@ class Day:
       return
     self.hero["potions"] -= 1
 
+  def potion_heal(self) -> None:
+    """丸薬 1 個ぶん回復する（最大 HP の heal_rate、スキル「気付け」（revive_art）ならその割合。最大 HP は超えない）。"""
+    max_hp = self.stats["max_hp"]
+    rate = self.skill("revive_art") or self.cfg["potion"]["heal_rate"]
+    self.hero["hp"] = min(max_hp, self.hero["hp"] + int(max_hp * rate))
+
+  def find_potion(self) -> None:
+    """宝箱の丸薬。potion.keep 個（持てる数の上限）に満たなければ持つ。持ちきれなければ、
+    HP が減っていればその場で使い（丸薬を使うときと同じ回復。持っている丸薬は減らない）、減っていなければ捨てる（#382）。"""
+    hero, max_hp = self.hero, self.stats["max_hp"]
+    if hero["potions"] < self.cfg["potion"]["keep"]:
+      hero["potions"] += 1
+      self.log("宝箱から丸薬を見つけた")
+    elif hero["hp"] < max_hp:
+      self.potion_heal()
+      self.log(f"宝箱から丸薬を見つけた。持ちきれないので、その場で使った（HP {hero['hp']}/{max_hp}）")
+    else:
+      self.log("宝箱から丸薬を見つけた。持ちきれないので捨てた")
+
   def use_potion(self) -> None:
     """性格の potion_below（HP の割合）を下回ったら、丸薬を 1 個使う（最大 HP の heal_rate ぶん回復。最大 HP は超えない）。"""
     below, hero = personality(self.world, self.state).get("potion_below"), self.hero
     max_hp = self.stats["max_hp"]
     if below is not None and hero["potions"] and 0 < hero["hp"] < max_hp * below:
       self.spend_potion()
-      hero["hp"] = min(max_hp, hero["hp"] + int(max_hp * (self.skill("revive_art") or self.cfg["potion"]["heal_rate"])))
+      self.potion_heal()
       self.log(f"丸薬を使った（HP {hero['hp']}/{max_hp}）")
 
   def monster_name(self, monster: dict) -> str:
@@ -1629,6 +1668,7 @@ class Day:
 
   def shop(self, town: str) -> None:
     hero, items, bought = self.hero, self.world["items"], []
+    potions_before = hero["potions"]
     potion, me = self.cfg["potion"], personality(self.world, self.state)
     if me:
       # 性格の順: 旅籠（泊まるなら、その分のお金を残す）→ 丸薬を potions_first 個まで → 装備 → 丸薬を keep 個まで
@@ -1664,6 +1704,8 @@ class Day:
     while hero["potions"] < potion["keep"] and hero["gold"] >= self.price(potion["price"]) + keep_after:  # 旅籠代は残す
       hero["gold"] -= self.price(potion["price"])
       hero["potions"] += 1
+    if hero["potions"] > potions_before:  # 丸薬も、装備と同じ行に買った数を残す（#382）
+      bought.append(f"丸薬{hero['potions'] - potions_before}個")
     name = self.world["places"][town]["name"]
     if bought:
       self.log(f"{name}で{'と'.join(bought)}を買った")
@@ -1827,8 +1869,7 @@ class Day:
       elif found == "stone":
         self.obtain_stones(a, 1, "宝箱から")
       elif found == "potion":
-        self.hero["potions"] += 1
-        self.log("宝箱から丸薬を見つけた")
+        self.find_potion()
       else:  # 武具の配布が止まっている場合もお金
         gold = self.rng.randint(*self.cfg["treasure_gold"])  # 宝箱のお金（Lv に関係なく決まった範囲。#150）
         self.hero["gold"] += gold
