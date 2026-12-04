@@ -430,26 +430,49 @@ class SiteTest(unittest.TestCase):
     h1 = {**h1, "portrait": "female-13-tsuru", "background": "08-pampas-moon"}
     h2 = {k: v for k, v in h2.items() if k not in ("portrait", "background")}
     html = website.build_heroes(WORLD, [(h1, s1), (h2, s2)], today)
+    name = escape(store.full_name(h1))
+    bg = "img/backgrounds/08-pampas-moon.webp"
     self.assertIn(
-      '<div class="card hcard"><div class="por por-s" style="background-image:url(img/backgrounds/08-pampas-moon.webp)">'
-      '<img src="img/portraits/female-13-tsuru-176.webp" alt="" width="64" height="96" loading="lazy"></div>'
+      '<div class="card hcard"><a class="por por-s" href="img/portraits/female-13-tsuru-352.webp" '
+      f'style="background-image:url({bg})" data-bg="{bg}" data-name="{name}" aria-label="{name}の立ち絵を大きく見る">'
+      '<img src="img/portraits/female-13-tsuru-176.webp" alt="" width="64" height="96" loading="lazy"></a>'
       f'<div class="txt"><h3><a href="heroes/{h1["id"]}.html">',
       html,
     )
     self.assertIn(f'<div class="card"><h3><a href="heroes/{h2["id"]}.html">', html)  # 立ち絵がなければ今までどおり
     self.assertEqual(html.count('class="por '), 1)
     page_ = website.build_hero(WORLD, h1, s1)
+    bg = "../" + bg
     self.assertIn(
-      '<div class="hero-top"><div class="por por-l" style="background-image:url(../img/backgrounds/08-pampas-moon.webp)">'
+      '<div class="hero-top"><a class="por por-l" href="../img/portraits/female-13-tsuru-352.webp" '
+      f'style="background-image:url({bg})" data-bg="{bg}" data-name="{name}" aria-label="{name}の立ち絵を大きく見る">'
       '<img src="../img/portraits/female-13-tsuru-176.webp" srcset="../img/portraits/female-13-tsuru-176.webp 1x, '
-      '../img/portraits/female-13-tsuru-352.webp 2x" alt="" width="176" height="264"></div><h2>',
+      '../img/portraits/female-13-tsuru-352.webp 2x" alt="" width="176" height="264"></a><h2>',
       page_,
     )
     self.assertNotIn('class="hero-top"', website.build_hero(WORLD, h2, s2))
     # 背景がなければ、立ち絵だけを出す
     self.assertIn(
-      '<div class="por por-s"><img', website.build_heroes(WORLD, [({**h2, "portrait": "male-01-matsu"}, s2)], today)
+      '<a class="por por-s" href="img/portraits/male-01-matsu-352.webp" data-name=',
+      website.build_heroes(WORLD, [({**h2, "portrait": "male-01-matsu"}, s2)], today),
     )
+
+  def test_portrait_zoom(self):
+    """立ち絵のあるページにだけ、立ち絵を大きく見るモーダルを置く（#376）。"""
+    entries, _, today = party(1, 1)
+    (h1, s1) = entries[0]
+    with_por = {**h1, "portrait": "female-13-tsuru", "background": "08-pampas-moon"}
+    for html in (website.build_heroes(WORLD, [(with_por, s1)], today), website.build_hero(WORLD, with_por, s1)):
+      self.assertEqual(html.count('<dialog id="pz"'), 1)
+      self.assertIn(website.PORTRAIT_ZOOM_JS, html)
+    for html in (website.build_heroes(WORLD, [(h1, s1)], today), website.build_hero(WORLD, h1, s1)):
+      self.assertNotIn('<dialog id="pz"', html)
+      self.assertNotIn(website.PORTRAIT_ZOOM_JS, html)
+    # 名前に記号があっても、属性を壊さない
+    odd = {**with_por, "name": '"><b>悪'}
+    html = website.build_heroes(WORLD, [(odd, s1)], today)
+    self.assertNotIn('"><b>悪', html)
+    self.assertIn('data-name="&quot;&gt;&lt;b&gt;悪"', html)
 
   def test_portrait_files_are_copied_and_resolve(self):
     """書き出したサイトに絵をコピーし、一覧ともののふのページの画像がどれもある（#374）。"""
@@ -462,10 +485,11 @@ class SiteTest(unittest.TestCase):
     found = 0
     for path in pages:
       text = path.read_text(encoding="utf-8")
-      for ref in re.findall(r'(?:src="|url\(|, )([^"),]*\.webp)', text):
+      for ref in re.findall(r'(?:src="|href="|data-bg="|url\(|, )([^"),]*\.webp)', text):
         self.assertTrue((path.parent / ref.split(" ")[0]).resolve().is_file(), (path, ref))
         found += 1
-    self.assertGreaterEqual(found, len(entries) * 5)  # 一覧 2（立ち絵・背景）＋ページ 3（立ち絵 2・背景）
+    # 一覧 4（立ち絵 2・背景 2）＋ページ 5（立ち絵 3・背景 2）。立ち絵の href（大きく見る）と背景の data-bg も数える
+    self.assertGreaterEqual(found, len(entries) * 9)
 
   def test_monsters_page(self):
     html = website.build_monsters(WORLD)
