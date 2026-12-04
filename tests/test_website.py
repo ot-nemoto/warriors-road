@@ -603,7 +603,10 @@ class SiteTest(unittest.TestCase):
       levels,
     )
     self.assertIn("HP + 攻 × 4 + 防 × 4 + 速 × 2 + 器 × 2", html)
-    self.assertIn("先手は速 +10・毒は攻 +2・手負いは攻 +3・再生はHP +10・幻は防 +3として数える", html)
+    self.assertIn(
+      "先手は速 +10・毒は攻 +2・手負いは攻 +3・再生はHP +10・幻は防 +3・金縛りは防 +2・精気吸いはHP +5として数える",
+      html,
+    )
     # 物の怪の性質のしくみ（logic の value を値にする。#362）
     self.assertIn("<th>しくみ</th>", html)
     self.assertIn("攻撃 × 1.5（四捨五入）", html)  # 手負い

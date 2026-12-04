@@ -35,6 +35,7 @@
   {"id": "escort", "name": "荷守り", "slot": "shield", "text": "荷を守って報酬が増える", "logic": "配達の依頼の報酬 × value", "value": 1.2},
   {"id": "hardship", "name": "耐えの修行", "slot": "shield", "text": "苦しい戦いから学ぶ", "logic": "HP を半分以上削られて勝った戦いは、経験値 × value", "value": 1.2},
   {"id": "calm_beast", "name": "鎮め", "slot": "shield", "text": "手負いの物の怪の荒れを鎮める", "logic": "性質「手負い」の攻撃の増え分を 0 にする", "counter": {"trait": "wounded"}},
+  {"id": "seal_drain", "name": "精気封じ", "slot": "shield", "text": "精気を吸わせない", "logic": "性質「精気吸い」の物の怪が、攻撃で HP を戻さなくなる（受けたもののふが持っていれば効く）", "counter": {"trait": "drain"}},
   {"id": "anti_theft", "name": "盗みよけ", "slot": "accessory", "text": "お金を盗まれない", "logic": "性質「盗み」で銭を盗まれる確率を 0% にする", "counter": {"trait": "thief"}},
   {"id": "first_move", "name": "先駆け", "slot": "accessory", "text": "最初に必ず攻撃する", "logic": "戦いの最初の番だけ、もののふが先に攻撃する"},
   {"id": "decoy", "name": "身代わり", "slot": "accessory", "text": "1 度だけ攻撃を肩代わりする", "logic": "1 日 1 回、受けたダメージを 0 にする"},
@@ -44,7 +45,8 @@
   {"id": "stealth", "name": "忍び足", "slot": "accessory", "text": "道の戦闘が起きにくい", "logic": "道・散策の出来事で、戦闘の重み × value（減った分は「何もない」へ）", "value": 0.75},
   {"id": "treasure_hunt", "name": "宝探し", "slot": "accessory", "text": "宝箱が見つかりやすい", "logic": "道・散策の出来事で、宝箱の重み × value", "value": 1.5},
   {"id": "haggle", "name": "値切り", "slot": "accessory", "text": "店で安く買える", "logic": "店・旅籠・鍛冶屋の値段 × value（切り上げ）", "value": 0.9},
-  {"id": "inspiration", "name": "悟り", "slot": "accessory", "text": "会心の一撃から学ぶ", "logic": "会心の一撃で倒したら、経験値 × value", "value": 1.5}
+  {"id": "inspiration", "name": "悟り", "slot": "accessory", "text": "会心の一撃から学ぶ", "logic": "会心の一撃で倒したら、経験値 × value", "value": 1.5},
+  {"id": "ward_bind", "name": "護符", "slot": "accessory", "text": "金縛りを寄せつけない", "logic": "性質「金縛り」で番を休む確率を 0% にする", "counter": {"trait": "bind"}}
  ],
  "items": [
   {"id": "iron_sword", "name": "打刀", "slot": "weapon", "rarity": "common", "atk": 1, "price": 400, "text": "町の鍛冶屋が、ふつうに打った刀。ふつうがいちばん折れない、と鍛冶屋は言う"},
