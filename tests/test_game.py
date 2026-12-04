@@ -2740,6 +2740,61 @@ class PersonalityTest(unittest.TestCase):
     day_of(brave).shop(brave["place"])
     self.assertTrue(brave["inventory"])
 
+  def test_shop_logs_bought_potions(self):
+    """丸薬を買ったら、装備と同じ行に買った数を残す（#382）。"""
+    price, town = WORLD["season"]["potion"]["price"], WORLD["places"][TOWN]["name"]
+    state = with_personality("careful")
+    state["hero"].update(potions=1, gold=price * 2)  # 装備は買えない
+    day = day_of(state)
+    day.shop(TOWN)
+    self.assertEqual(state["hero"]["potions"], 3)
+    self.assertEqual(day.events[-1], f"{town}で丸薬2個を買った")
+    brave = with_personality("brave")  # 装備も買う
+    brave["hero"].update(potions=0, gold=10_000)
+    day = day_of(brave)
+    day.shop(TOWN)
+    self.assertTrue(brave["inventory"])
+    self.assertRegex(day.events[-1], rf"^{town}で.+と丸薬3個を買った$")
+    full = with_personality("careful")  # もう 3 個あれば買わず、丸薬の行も出ない
+    full["hero"].update(potions=3, gold=price * 2)
+    day = day_of(full)
+    day.shop(TOWN)
+    self.assertFalse([e for e in day.events if "丸薬" in e])
+
+  def test_treasure_potion_is_capped(self):
+    """宝箱の丸薬: 上限（keep）未満なら持つ。持ちきれなければ、HP が減っていれば使い、減っていなければ捨てる（#382）。"""
+    world = copy.deepcopy(WORLD)
+    world["season"]["road_events"] = {"treasure": 1}
+    world["season"]["road_treasure"] = {"potion": 1}
+    keep, rate = world["season"]["potion"]["keep"], world["season"]["potion"]["heal_rate"]
+    state = with_personality("careful")
+    max_hp = G.stats(world, state)["max_hp"]
+    cases = (  # (持っている数, HP) → (あとの数, あとの HP, 記録)
+      (keep - 1, max_hp, keep, max_hp, "宝箱から丸薬を見つけた"),
+      (keep, max_hp, keep, max_hp, "宝箱から丸薬を見つけた。持ちきれないので捨てた"),
+      (
+        keep,
+        1,
+        keep,
+        1 + int(max_hp * rate),
+        f"宝箱から丸薬を見つけた。持ちきれないので、その場で使った（HP {1 + int(max_hp * rate)}/{max_hp}）",
+      ),
+      (
+        keep + 2,
+        max_hp - 1,
+        keep + 2,
+        max_hp,
+        f"宝箱から丸薬を見つけた。持ちきれないので、その場で使った（HP {max_hp}/{max_hp}）",
+      ),
+    )
+    for potions, hp, after, hp_after, text in cases:
+      with self.subTest(potions=potions, hp=hp):
+        state["hero"].update(potions=potions, hp=hp)
+        day = G.Day(world, state, START, random.Random(0))
+        day.road_event(TOWN, WORLD["neighbors"][TOWN][0])
+        self.assertEqual((state["hero"]["potions"], state["hero"]["hp"]), (after, hp_after))
+        self.assertEqual(day.events[-1], text)
+
 
 def gear(*pairs):
   """装備の一覧（(ID, スキル) の組から）。"""
