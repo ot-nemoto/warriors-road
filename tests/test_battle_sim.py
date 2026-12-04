@@ -51,13 +51,21 @@ class BattleSimTest(unittest.TestCase):
     self.assertEqual(B.shaped(dog, 0.01)["def"], 0)
 
   def test_road_monsters_meet_the_hp_loss_goal(self):
-    # 道の物の怪は、同じ Lv のもののふ（強運・装備なし・丸薬なし）が勝つと HP が 20% 減る強さ（docs/BALANCE.md の 7）
+    # 道の物の怪は、同じ Lv のもののふ（強運・装備なし・丸薬なし）が勝つと HP が 20% 減る強さ（docs/BALANCE.md の 7）。
+    # 20:7:2 の比のまま整数にすると外れる物の怪は HP・攻撃を少しずらしたので、fit_hp_loss の結果ではなく、
+    # 勝率 99% 以上・減る HP 18〜22% を確かめる（#355）
     ids = {m for i in WORLD["road_info"].values() for m, _ in i["monsters"]}
     for mid in ids:
       m = WORLD["monsters"][mid]
-      fit, capped = B.fit_hp_loss(WORLD, m, m["level"], 0.2)
-      self.assertFalse(capped, mid)
-      self.assertEqual((fit["hp"], fit["atk"], fit["def"]), (m["hp"], m["atk"], m["def"]), mid)
+      rate, lost = B.fight(WORLD, m, "lucky", m["level"], [], 0, 2000)
+      self.assertGreaterEqual(rate, 0.99, mid)
+      self.assertTrue(lost is not None and 0.18 <= lost <= 0.22, (mid, lost))
+
+  def test_fit_finds_the_goal_for_a_road_monster(self):
+    dog = WORLD["monsters"]["wild_dog"]  # 送り犬は、20:7:2 の比のままで基準に合う
+    fit, capped = B.fit_hp_loss(WORLD, dog, 1, 0.2)
+    self.assertFalse(capped)
+    self.assertEqual((fit["hp"], fit["atk"], fit["def"]), (dog["hp"], dog["atk"], dog["def"]))
 
   def test_fit_reports_when_the_goal_is_out_of_range(self):
     dog = WORLD["monsters"]["wild_dog"]
