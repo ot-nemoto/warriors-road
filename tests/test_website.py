@@ -863,7 +863,7 @@ class SiteTest(unittest.TestCase):
     html = website.build_hero(world, hero, state)
     for iid in game.equipment(world, state).values():  # もののふのページでも、武具の名前を詰めない
       if iid:
-        self.assertIn(escape(view.item_label(world, iid)), html)
+        self.assertIn(website.star_icons(escape(view.item_label(world, iid))), html)
 
   def test_hero_page_sections(self):
     """もののふのページは、ログと同じ情報をカードで出す。ID は出さない（#378）。"""
@@ -890,9 +890,10 @@ class SiteTest(unittest.TestCase):
     self.assertIn(escape(trait["text"]), html)  # 特性・性格の説明は文章でも出す（スマートフォンでも読める）
     self.assertIn(escape(pers["text"]), html)
     self.assertIn(f"{escape(game.stone_name(WORLD, 'bando'))}: 2個", html)
-    self.assertIn(f'<span class="hp-chip hp-r2">{escape(view.item_label(WORLD, "steel_sword"))}', html)  # ★★ の色
+    label = website.star_icons(escape(view.item_label(WORLD, "steel_sword")))
+    self.assertIn(f'<span class="hp-chip hp-r2">{label}', html)  # ★★ の色
     for event in state["last"]["events"]:  # 今日の出来事は全部出す
-      self.assertIn(f"<li>{escape(event)}</li>", html)
+      self.assertIn(f"<li>{website.star_icons(escape(event))}</li>", html)
     self.assertNotIn("<h3>歴代のシーズン", html)  # 終えたシーズンがなければ出さない
 
   def test_hero_page_gear_and_header(self):
@@ -911,7 +912,8 @@ class SiteTest(unittest.TestCase):
     html = website.build_hero(WORLD, hero, state)
     for x in worn.values():
       if x:
-        self.assertIn(escape(view.item_label(WORLD, x["id"]) + game.equipment_skill_note(WORLD, x)), html)
+        label = view.item_label(WORLD, x["id"]) + game.equipment_skill_note(WORLD, x)
+        self.assertIn(website.star_icons(escape(label)), html)
     self.assertEqual(worn[WORLD["items"][noted["id"]]["slot"]], noted)  # どちらも、その部位にはこれしか持っていない
     self.assertEqual(worn[WORLD["items"][slow]["slot"]]["id"], slow)
     self.assertIn(escape(game.equipment_skill_note(WORLD, noted)), html)
@@ -923,6 +925,47 @@ class SiteTest(unittest.TestCase):
       '<div class="hp-head"><a class="por por-l"',
       website.build_hero(WORLD, {**hero, "portrait": "male-01-matsu"}, state),
     )
+
+  def test_star_icons(self):
+    """★ の並びを星のアイコンにする。依頼の印（後ろに空白）は金色、武具の印は ★ の数ごとの色（#380）。"""
+    star = website.STAR_SVG
+    self.assertEqual(
+      website.star_icons("★★ 砂狐の討伐"),
+      f'<span class="hp-stars hp-qs" role="img" aria-label="★★">{star * 2}</span> 砂狐の討伐',
+    )
+    self.assertEqual(
+      website.star_icons("宝箱で★★★業物を見つけた"),
+      f'宝箱で<span class="hp-stars hp-r3" role="img" aria-label="★★★">{star * 3}</span>業物を見つけた',
+    )
+    self.assertEqual(
+      website.star_icons("★なし"), f'<span class="hp-stars hp-r1" role="img" aria-label="★">{star}</span>なし'
+    )
+    self.assertEqual(website.star_icons("星はない"), "星はない")
+    # 本文に文字の ★ を残さない（アイコンの aria-label と、特性・性格の説明文の中の言葉は除く）
+    entries, _, _ = party(1, 3)
+    hero, state = entries[0]
+    state["inventory"] = [{"id": "steel_sword", "skill": None}]
+    main = website.build_hero(WORLD, hero, state).split("<main")[1]
+    self.assertIn('aria-label="★★"', main)
+    main = re.sub(r'aria-label="★+"', "", main)
+    main = re.sub(r'<p class="hp-about">.*?</p>', "", main)
+    self.assertNotIn("★", main)
+
+  def test_hero_pips(self):
+    """丸薬は keep 個、溜めた行動力は上限までを枠にして、持っている数だけ色付きで並べる（#380）。"""
+    entries, _, _ = party(1, 1)
+    hero, state = entries[0]
+    keep, top = WORLD["season"]["potion"]["keep"], game.stored_max(WORLD)
+    for potions, stored in ((0, 0), (1, 2), (keep + 2, top)):
+      state["hero"]["potions"], state["hero"]["stored"] = potions, stored
+      facts = website.build_hero(WORLD, hero, state).split('<div class="hp-facts">')[1].split("</div>")[0]
+      pills, glasses = facts.split('<span title="溜めた行動力')
+      self.assertEqual(pills.count("<i>💊</i>"), potions)
+      self.assertEqual(pills.count('<i class="off">💊</i>'), max(0, keep - potions))
+      self.assertIn(f"<b>{potions}</b>", pills)
+      self.assertEqual(glasses.count("<i>⏳</i>"), stored)
+      self.assertEqual(glasses.count('<i class="off">⏳</i>'), top - stored)
+      self.assertIn(f"<b>{stored}</b>/{top}", glasses)
 
   def test_hero_journal_folds_and_marks_seasons(self):
     """冒険の記録は直近 7 日を開き、それより前は「もっと見る」で開く。シーズンが変わった日に区切りを入れる（#378）。"""
