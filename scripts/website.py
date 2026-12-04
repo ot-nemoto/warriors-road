@@ -863,10 +863,12 @@ def build_monsters(world: dict) -> str:
 
   def road_card(members: list[str]) -> str:  # この地方の町につながる、開放した街道と、その地形の割合
     items = []
+    has_sea_route = False
     for (a, b), info in world["road_info"].items():
       if place_order[a] > place_order[b] or not ({a, b} & set(members)):
         continue
       if info.get("sea"):  # 航路は海域のタブに出す（#356）
+        has_sea_route = True
         continue
       shares = terrain_shares(monsters, info["monsters"])
       legend = "".join(f"<li>{terrain_label(t)} {share_text(share)}</li>" for t, share in shares)
@@ -881,7 +883,8 @@ def build_monsters(world: dict) -> str:
       + "".join(items)
       + '</div><p class="note">かっこの中は移動にかかる行動回数。円グラフは、道で戦いになったときに、どの地形の物の怪が出るかの割合'
       "（その地形に住む、道の両端の町がある地方の物の怪のうち、もののふの Lv に近い物の怪が出る）。"
-      "航路は、海域のタブにあります。</p></div>"
+      + ("この地方の町から出る航路は、海域のタブにあります。" if has_sea_route else "")
+      + "</p></div>"
     )
 
   def sea_panel(sid: str) -> str:
@@ -896,11 +899,13 @@ def build_monsters(world: dict) -> str:
     shown.update(habitat(monsters[m]) for m in members)
     if routes:  # 地方のタブの「街道」と同じ形の「航路」のカード（地形は海だけなので、円グラフは出さない。#356）
       items = "".join(
-        f"<li>{escape(places[a]['name'])}〜{escape(places[b]['name'])}（{world['roads'][(a, b)]}）</li>"
+        f'<div class="road"><div class="name">{escape(places[a]["name"])}〜{escape(places[b]["name"])}'
+        f"（{world['roads'][(a, b)]}）</div></div>"
         for a, b in routes
       )
       card = (
-        f'<div class="card"><h3>航路</h3><ul>{items}</ul><p class="note">かっこの中は移動にかかる行動回数。'
+        f'<div class="card"><h3>航路</h3><div class="roads">{items}</div>'
+        '<p class="note">かっこの中は移動にかかる行動回数。'
         "航路で戦いになったときは、この海域の物の怪のうち、もののふの Lv に近い物の怪が出ます。</p></div>"
       )
     else:

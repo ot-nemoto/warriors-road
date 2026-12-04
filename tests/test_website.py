@@ -439,7 +439,11 @@ class SiteTest(unittest.TestCase):
     self.assertNotIn("<td>蛸入道</td>", south)  # 海の物の怪は、地方のタブに出さない（海域のタブ。#347）
     self.assertNotIn("<td>蛸入道</td>", tokai)
     self.assertIn("<td>蛸入道</td>", pacific)
-    self.assertIn("<h3>航路</h3><ul><li>江戸〜宇治山田（6）</li></ul>", pacific)  # 開いた航路は海域のタブに（#356）
+    self.assertIn(  # 開いた航路は海域のタブに、街道と同じ形で（#356）
+      '<h3>航路</h3><div class="roads"><div class="road"><div class="name">江戸〜宇治山田（6）</div></div></div>',
+      pacific,
+    )
+    self.assertIn("この地方の町から出る航路は、海域のタブにあります。", south)  # 江戸から航路が出る
     self.assertNotIn("<h3>航路</h3>", south)
     for panel in (south, tokai):  # 地方のタブの「街道」には、航路を出さない（#356）
       self.assertNotIn("江戸〜宇治山田", panel)
@@ -460,6 +464,7 @@ class SiteTest(unittest.TestCase):
       hokuriku.count("<tr data-f="), 30
     )  # 陸の道の物の怪 30 体（海の 7 体は日本海へ移し、空いた枠は #354 で埋めた。大物・主はまだいない）
     self.assertNotIn("<h3>街道</h3>", hokuriku)  # 通れる道がないので、街道の円グラフは出さない
+    self.assertNotIn("海域のタブにあります", hokuriku)
     self.assertNotIn("江戸〜小田原（", south[south.index("<table") :])  # 物の怪の表には出る道と割合を出さない
     self.assertIn(
       '<tr data-f="plain"><td>送り犬</td><td class="num">1</td>'
