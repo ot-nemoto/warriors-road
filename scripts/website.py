@@ -1976,11 +1976,11 @@ def hero_items(world: dict, state: dict) -> str:
     f'<section class="hp-sec"><h3>蔵<small class="note">どの町の口入れ屋でも出し入れできる</small></h3>'
     f'<div class="hp-items">{chips(game.stored(state))}</div></section>',
   ]
-  stones = [(area, n) for area, n in sorted((state.get("stones") or {}).items()) if n]
+  stones = game.stone_counts(world, state)
   if stones:
     out.append(
       '<section class="hp-sec"><h3>原石</h3><div class="hp-items">'
-      + "".join(f'<span class="hp-chip">{escape(game.stone_name(world, a))}: {n}個</span>' for a, n in stones)
+      + "".join(f'<span class="hp-chip">{escape(s)}</span>' for s in stones)
       + "</div></section>"
     )
   return '<div class="hp-stack">' + "".join(out) + "</div>"

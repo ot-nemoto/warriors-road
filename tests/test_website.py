@@ -930,6 +930,7 @@ class SiteTest(unittest.TestCase):
     entries, _, _ = party(1, 3)
     hero, state = {**entries[0][0], "title": "大槌の"}, entries[0][1]
     state["stones"] = {"bando": 2}
+    state["shards"] = {"bando": 3}
     state["inventory"] = [{"id": "steel_sword", "skill": None}]
     html = website.build_hero(WORLD, hero, state)
     self.assertIn('<div class="hp-sub">大槌の</div><h2 class="hp-name">もののふ1</h2>', html)
@@ -951,7 +952,7 @@ class SiteTest(unittest.TestCase):
       website.html_star_icons(escape(trait["text"])), html
     )  # 特性・性格の説明は文章でも出す（スマートフォンでも読める）
     self.assertIn(website.html_star_icons(escape(pers["text"])), html)
-    self.assertIn(f"{escape(game.stone_name(WORLD, 'bando'))}: 2個", html)
+    self.assertIn(f"{escape(game.stone_name(WORLD, 'bando'))}: 2個（かけら 3/10）", html)  # #401
     label = website.star_icons(escape(view.item_label(WORLD, "steel_sword")))
     self.assertIn(f'<span class="hp-chip hp-r2">{label}', html)  # ★★ の色
     for event in state["last"]["events"]:  # 今日の出来事は全部出す

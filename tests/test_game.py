@@ -2680,6 +2680,43 @@ class PersonalityTest(unittest.TestCase):
     G.start_season(WORLD, state, 2)
     self.assertEqual(len(G.owned(state)), 4)  # 持ち物と蔵はシーズンをまたいで残る
 
+  def test_dropped_rare_gear_turns_into_shards(self):
+    """★★・★★★ の同じ装備を手放すと、町の地方の原石のかけらになる。★ はならない（#401）。"""
+    state = with_personality("diligent")
+    area = WORLD["places"][state["place"]]["area"]
+    state["inventory"] = G.instances({"sasaho_spear": 3, "cross_spear": 2, "iron_sword": 2})
+    day = day_of(state)
+    day.arrange(state["place"])
+    self.assertIn("同じ装備を 4 つ手放した", day.events)
+    shards = WORLD["season"]["shards"]
+    self.assertEqual(
+      state["shards"], {area: shards["rare"] * 2 + shards["epic"]}
+    )  # ★★ 2 つ・★★★ 1 つ。★ の打刀は数えない
+    self.assertIn(
+      f"手放した武具を打ち直し、{G.shard_name(WORLD, area)}を {state['shards'][area]} つ手に入れた", day.events
+    )
+    self.assertEqual(state["stones"], {})
+
+  def test_shards_become_a_stone(self):
+    state = with_personality("diligent")
+    area = WORLD["places"][state["place"]]["area"]
+    per = WORLD["season"]["shards"]["per_stone"]
+    state.update(shards={area: per - 1}, stones={area: 2})
+    state["inventory"] = G.instances({"sasaho_spear": 2})
+    day = day_of(state)
+    day.arrange(state["place"])
+    self.assertEqual(state["stones"], {area: 3})
+    self.assertEqual(state["shards"], {})  # ちょうど使い切ったら消す
+    self.assertEqual(day.events[-1], f"かけらが集まり、{G.stone_name(WORLD, area)}を 1 つ手に入れた")
+    self.assertEqual(G.stone_counts(WORLD, state), [f"{G.stone_name(WORLD, area)}: 3個"])
+    state["shards"] = {area: 4, "tokai": 1}
+    self.assertEqual(
+      G.stone_counts(WORLD, state),
+      [f"{G.stone_name(WORLD, area)}: 3個（かけら 4/{per}）", f"{G.stone_name(WORLD, 'tokai')}: 0個（かけら 1/{per}）"],
+    )
+    G.start_season(WORLD, state, 2)
+    self.assertEqual(state["shards"], {area: 4, "tokai": 1})  # かけらもシーズンをまたいで残る
+
   def test_old_inventory_format_is_read(self):
     with tempfile.TemporaryDirectory() as d:
       path = Path(d) / "h1.json"
