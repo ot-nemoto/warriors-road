@@ -786,11 +786,16 @@ class SiteTest(unittest.TestCase):
   def test_guide_separates_chest_rates_from_chest_contents(self):
     """手引きは、1 行動で宝箱が出る確率と、宝箱の中身の割合を別の表に出す（#405）。"""
     html = website.build_guide(WORLD)
+    self.assertIn("<th>行動</th><th>戦い</th><th>強い物の怪</th><th>宝箱</th><th>何もなし</th>", html)
+    self.assertIn("<td>散策1行動</td><td>30%</td><td>5%</td><td>15%</td><td>50%</td>", html)
+    self.assertIn("<td>移動1行動</td><td>40%</td><td>—</td><td>8%</td><td>52%</td>", html)
+    # 宝探しは別の行（宝箱の重みが 1.5 倍で、ほかの出来事が減る。行ごとに合計 100%）
     self.assertIn(
-      "<th>行動</th><th>戦い</th><th>強い物の怪</th><th>宝箱</th><th>何もなし</th><th>宝箱（宝探し）</th>", html
+      "<td>散策1行動（宝探しのスキルあり）</td><td>27.907%</td><td>4.6512%</td><td>20.9302%</td><td>46.5116%</td>", html
     )
-    self.assertIn("<td>散策1行動</td><td>30%</td><td>5%</td><td>15%</td><td>50%</td><td>20.9302%</td>", html)
-    self.assertIn("<td>移動1行動</td><td>40%</td><td>—</td><td>8%</td><td>52%</td><td>11.5385%</td>", html)
+    self.assertIn(
+      "<td>移動1行動（宝探しのスキルあり）</td><td>38.4615%</td><td>—</td><td>11.5385%</td><td>50%</td>", html
+    )
     self.assertIn("<td>散策の宝箱</td><td>20%</td><td>2%</td><td>25%</td><td>53%</td>", html)
     self.assertIn("<td>移動の宝箱</td><td>12.5%</td><td>1.25%</td><td>24%</td><td>62.25%</td>", html)
     self.assertIn("戦いでは武具・原石は出ない（経験値とお金だけ）", html)
@@ -800,8 +805,8 @@ class SiteTest(unittest.TestCase):
     for key in ("stroll_events", "road_events"):
       world["season"][key].pop("treasure")
     html = website.build_guide(world)
-    self.assertIn("<td>散策1行動</td><td>35.2941%</td><td>5.8824%</td><td>0%</td><td>58.8235%</td><td>0%</td>", html)
-    self.assertIn("<td>移動1行動</td><td>43.4783%</td><td>—</td><td>0%</td><td>56.5217%</td><td>0%</td>", html)
+    self.assertIn("<td>散策1行動</td><td>35.2941%</td><td>5.8824%</td><td>0%</td><td>58.8235%</td>", html)
+    self.assertIn("<td>移動1行動</td><td>43.4783%</td><td>—</td><td>0%</td><td>56.5217%</td>", html)
 
     world = copy.deepcopy(WORLD)
     world["season"]["rare_drops"] = False

@@ -1689,16 +1689,20 @@ def build_guide(world: dict) -> str:
   rare_drops = cfg.get("rare_drops", True)
   # 道・散策の 1 行動で起きること（宝箱が出る確率）と、宝箱の中身の割合は、別の表にする（#405）
   hunt = (world.get("skills") or {}).get("treasure_hunt", {}).get("value")
+
+  def hunted(events: dict) -> dict:  # 宝探し: 宝箱の重みが hunt 倍（ほかの出来事の割合は、その分減る）
+    return {k: v * hunt if k == "treasure" else v for k, v in events.items()}
+
   event_rows, chest_rows = [], []
   for mode, label in (("stroll", "散策"), ("road", "移動")):
     events = cfg[f"{mode}_events"]
-    total = sum(events.values())
     kinds = W.STROLL_EVENTS if mode == "stroll" else W.ROAD_EVENTS  # 道には強い物の怪がない（「—」）
-    row = [percent(events.get(k, 0) / total) if k in kinds else "—" for k in W.STROLL_EVENTS]
-    if hunt:  # 宝探し: 宝箱の重みが value 倍
-      t = events.get("treasure", 0)
-      row.append(percent(t * hunt / (total - t + t * hunt)) if t else "0%")
-    event_rows.append((f"{label}1行動", *row))
+    for name, weights in (
+      (f"{label}1行動", events),
+      *(((f"{label}1行動（宝探しのスキルあり）", hunted(events)),) if hunt else ()),
+    ):
+      total = sum(weights.values())
+      event_rows.append((name, *(percent(weights.get(k, 0) / total) if k in kinds else "—" for k in W.STROLL_EVENTS)))
     loot = dict(cfg[f"{mode}_treasure"])
     if not rare_drops:
       loot["gold"] = loot.get("gold", 0) + loot.pop("item", 0)
@@ -1736,9 +1740,14 @@ def build_guide(world: dict) -> str:
     (
       "武具と原石の入手",
       ("" if rare_drops else '<p class="note">今は★★以上の武具の配布を止めています。</p>')
-      + table(("行動", "戦い", "強い物の怪", "宝箱", "何もなし", *(("宝箱（宝探し）",) if hunt else ())), event_rows)
-      + "<p>表は 1 行動で起きることの確率。戦いでは武具・原石は出ない（経験値とお金だけ）。"
-      + (f"宝探しのスキルがあると、宝箱の重みが {hunt} 倍になる。" if hunt else "")
+      + table(("行動", "戦い", "強い物の怪", "宝箱", "何もなし"), event_rows)
+      + "<p>まず、1 行動で何が起きるかを、この表の確率で決める（行ごとに合計 100%）。宝箱が出たら、次の表の割合で中身を決める。"
+      "戦いでは武具・原石は出ない（経験値とお金だけ）。"
+      + (
+        f"宝探しは御守に付くスキル（宝箱が見つかりやすい）。着けていると宝箱の重みが {hunt} 倍になり、ほかの出来事はその分減る。"
+        if hunt
+        else ""
+      )
       + "</p>"
       + table(
         (
@@ -1750,7 +1759,7 @@ def build_guide(world: dict) -> str:
         ),
         chest_rows,
       )
-      + "<p>宝箱を 1 つ開けたときの中身の割合。1 行動あたりの確率は、宝箱の確率 × 中身の割合。"
+      + "<p>宝箱を 1 つ開けたときの中身の割合（行ごとに合計 100%）。1 行動あたりの確率は、宝箱の確率 × 中身の割合。"
       "宝箱から出る★★武具と原石は散策した町、または出発した町で決まる。</p>"
       + table(("通常依頼の達成報告1回", "★★武具", "★★武具（強運）"), quest_loot)
       + "<p>依頼から出る★★武具は依頼元の町で決まる。強運は通常依頼の武具が外れたとき、もう1回引く。</p>"
