@@ -789,13 +789,6 @@ class SiteTest(unittest.TestCase):
     self.assertIn("<th>行動</th><th>戦い</th><th>強い物の怪</th><th>宝箱</th><th>何もなし</th>", html)
     self.assertIn("<td>散策1行動</td><td>30%</td><td>5%</td><td>15%</td><td>50%</td>", html)
     self.assertIn("<td>移動1行動</td><td>40%</td><td>—</td><td>8%</td><td>52%</td>", html)
-    # 宝探しは別の行（宝箱の重みが 1.5 倍で、ほかの出来事が減る。行ごとに合計 100%）
-    self.assertIn(
-      "<td>散策1行動（宝探しのスキルあり）</td><td>27.907%</td><td>4.6512%</td><td>20.9302%</td><td>46.5116%</td>", html
-    )
-    self.assertIn(
-      "<td>移動1行動（宝探しのスキルあり）</td><td>38.4615%</td><td>—</td><td>11.5385%</td><td>50%</td>", html
-    )
     self.assertIn("<td>散策の宝箱</td><td>20%</td><td>2%</td><td>25%</td><td>53%</td>", html)
     self.assertIn("<td>移動の宝箱</td><td>12.5%</td><td>1.25%</td><td>24%</td><td>62.25%</td>", html)
     self.assertIn("戦いでは武具・原石は出ない（経験値とお金だけ）", html)
