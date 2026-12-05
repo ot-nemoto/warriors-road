@@ -107,7 +107,51 @@ def stone_name(world: dict, area: str) -> str:
 
 
 def new_season_stats() -> dict:
-  return {"quests_done": 0, "quests_failed": 0, "kills": 0, "deaths": 0, "rares": []}
+  """今シーズンの数。kills・quests_done は合計で、kills は大物・主も含む。
+  大物・主を倒した数と、討伐・配達ごとの依頼達成は別にも数える（番付。#396）。"""
+  return {
+    "quests_done": 0,
+    "quests_failed": 0,
+    "kills": 0,
+    "deaths": 0,
+    "rares": [],
+    "elite_kills": 0,
+    "boss_kills": 0,
+    "hunts_done": 0,
+    "delivers_done": 0,
+  }
+
+
+KILLED = re.compile(r"(.+?)(?:〔[^〕]*〕)?を倒した")
+HUNT_DONE = re.compile(
+  r"^依頼達成！.*(体討伐|を討つ)）"
+)  # 討伐の依頼の文は「〜を N体討伐」「〜を討つ」（quest_detail。前の形式も同じ）
+
+
+def split_season_stats(world: dict, state: dict) -> None:
+  """#396 より前の状態には、大物・主を倒した数と、討伐・配達ごとの依頼達成がない。今シーズンの冒険の記録から数える
+  （記録は 30 日分あり、今シーズンの日は全部残っている）。依頼達成の配達は、合計から討伐を引いた数。"""
+  ss = state["season_stats"]
+  kinds = {
+    m["name"]: "elite_kills" if m.get("elite") else "boss_kills"
+    for m in world["monsters"].values()
+    if m.get("elite") or m.get("boss")
+  }
+  counts = {"elite_kills": 0, "boss_kills": 0}
+  hunts = 0
+  for entry in state.get("journal") or []:
+    if state["season"] is None or season_of(world, date.fromisoformat(entry["date"])) != state["season"]:
+      continue
+    for event in entry["text"].split(" / "):
+      killed = KILLED.match(event)
+      if killed and killed.group(1) in kinds:
+        counts[kinds[killed.group(1)]] += 1
+      if HUNT_DONE.match(event):
+        hunts += 1
+  ss["elite_kills"] = min(counts["elite_kills"], ss["kills"])
+  ss["boss_kills"] = min(counts["boss_kills"], ss["kills"] - ss["elite_kills"])
+  ss["hunts_done"] = min(hunts, ss["quests_done"])
+  ss["delivers_done"] = ss["quests_done"] - ss["hunts_done"]
 
 
 def start_town(world: dict, hero_id: str, season: int | None) -> str:
@@ -189,8 +233,11 @@ def load_state(world: dict, path: Path, hero_id: str = "h1", name: str = "もの
   hero["stored"] = max(0, min(hero["stored"], stored_max(world)))
   state["hero"]["level"] = max(1, min(state["hero"]["level"], world["season"]["max_level"]))
   set_base_stats(world, state)  # 能力の伸び方が変わっても、今のレベルと特性に合わせる
+  split = "hunts_done" not in state["season_stats"]  # #396 より前の状態
   state["season_stats"] = {**new_season_stats(), **state["season_stats"]}
   renumber_season(world, state, state["last_date"])
+  if split:
+    split_season_stats(world, state)
   places = world["places"]
   fallback = start_town(world, state["id"], state["season"])
   state["inventory"] = [x for x in carried(state) if x["id"] in world["items"]]
@@ -1260,7 +1307,10 @@ class Day:
     if sk("keen_eye"):
       gold = W.half_up(gold * sk("keen_eye"))
     hero["gold"] += gold
-    self.state["season_stats"]["kills"] += 1
+    ss = self.state["season_stats"]
+    ss["kills"] += 1
+    if monster.get("elite") or monster.get("boss"):  # 大物・主は別にも数える（番付。#396）
+      ss["boss_kills" if monster.get("boss") else "elite_kills"] += 1
     note = ""
     if rate > 1:
       if weapon and items[weapon["id"]].get("element"):  # 弱点を突いたのは武器の属性
@@ -1658,6 +1708,8 @@ class Day:
       reward["gold"] = W.half_up(reward["gold"] * bonus)
     self.hero["gold"] += reward["gold"]
     self.state["season_stats"]["quests_done"] += 1
+    if quest["type"] in ("hunt", "deliver"):  # 討伐・配達ごとにも数える（番付。#396）
+      self.state["season_stats"]["hunts_done" if quest["type"] == "hunt" else "delivers_done"] += 1
     self.state["quest"] = None
     gain = ([f"+{reward['exp']}EXP"] if reward["exp"] else []) + [f"+{reward['gold']}文"]
     self.log(f"依頼達成！{quest_text(self.world, quest)}（{' '.join(gain)}）")

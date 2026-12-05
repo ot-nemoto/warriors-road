@@ -189,7 +189,17 @@ class SiteTest(unittest.TestCase):
     self.assertIn("もののふ10<", level)
     self.assertNotIn("もののふ11<", level)
     self.assertNotIn("もののふ12<", level)
-    kills = html[html.index("<h3>討伐数</h3>") :]
+    titles = [t for t, *_ in view.RANKINGS]  # #396
+    self.assertEqual(
+      titles, ["レベル", "物の怪討伐数", "大物討伐数", "主討伐数", "依頼達成（討伐）", "依頼達成（配達）"]
+    )
+    for t in titles:
+      self.assertIn(f"<h3>{t}</h3>", html)
+    self.assertNotIn("珍しい武具", html)
+    state = entries[0][1]
+    state["season_stats"].update(kills=7, elite_kills=2, boss_kills=1)
+    self.assertEqual(view.monster_kills(state), 4)  # 大物・主を除く
+    kills = html[html.index("<h3>物の怪討伐数</h3>") :]
     self.assertEqual(kills[: kills.index("</table>")].count("<tr>"), 10)  # 全員 0 体（同率 1 位）でも 10 人
 
   def test_guild_board_is_sorted_by_stars(self):
