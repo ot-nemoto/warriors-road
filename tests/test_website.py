@@ -783,20 +783,32 @@ class SiteTest(unittest.TestCase):
     other = html[html.index(f'id="panel-{website.OTHER_AREA}"') :]
     self.assertIn("<td>酒呑童子</td>", other[: other.index("</section>")])
 
+  def test_guide_separates_chest_rates_from_chest_contents(self):
+    """手引きは、1 行動で宝箱が出る確率と、宝箱の中身の割合を別の表に出す（#405）。"""
+    html = website.build_guide(WORLD)
+    self.assertIn(
+      "<th>行動</th><th>戦い</th><th>強い物の怪</th><th>宝箱</th><th>何もなし</th><th>宝箱（宝探し）</th>", html
+    )
+    self.assertIn("<td>散策1行動</td><td>30%</td><td>5%</td><td>15%</td><td>50%</td><td>20.9302%</td>", html)
+    self.assertIn("<td>移動1行動</td><td>40%</td><td>—</td><td>8%</td><td>52%</td><td>11.5385%</td>", html)
+    self.assertIn("<td>散策の宝箱</td><td>20%</td><td>2%</td><td>25%</td><td>53%</td>", html)
+    self.assertIn("<td>移動の宝箱</td><td>12.5%</td><td>1.25%</td><td>24%</td><td>62.25%</td>", html)
+    self.assertIn("戦いでは武具・原石は出ない（経験値とお金だけ）", html)
+
   def test_guide_shows_loot_when_chests_or_rares_are_disabled(self):
     world = copy.deepcopy(WORLD)
     for key in ("stroll_events", "road_events"):
       world["season"][key].pop("treasure")
     html = website.build_guide(world)
-    for action in ("散策", "移動"):
-      self.assertIn(f"<td>{action}1行動</td>" + "<td>0%</td>" * 4, html)
+    self.assertIn("<td>散策1行動</td><td>35.2941%</td><td>5.8824%</td><td>0%</td><td>58.8235%</td><td>0%</td>", html)
+    self.assertIn("<td>移動1行動</td><td>43.4783%</td><td>—</td><td>0%</td><td>56.5217%</td><td>0%</td>", html)
 
     world = copy.deepcopy(WORLD)
     world["season"]["rare_drops"] = False
     html = website.build_guide(world)
     self.assertIn(website.html_star_icons("今は★★以上の武具の配布を止めています"), html)
-    self.assertIn("<td>散策1行動</td><td>0%</td><td>0.3%</td><td>3.75%</td><td>10.95%</td>", html)
-    self.assertIn("<td>移動1行動</td><td>0%</td><td>0.1%</td><td>1.92%</td><td>5.98%</td>", html)
+    self.assertIn("<td>散策の宝箱</td><td>0%</td><td>2%</td><td>25%</td><td>73%</td>", html)
+    self.assertIn("<td>移動の宝箱</td><td>0%</td><td>1.25%</td><td>24%</td><td>74.75%</td>", html)
     self.assertIn(website.html_star_icons("<td>★★★</td><td>0%</td><td>0%</td>"), html)
     self.assertIn("<td>大物</td><td>原石 1 個を 1 人に</td><td>原石 50%、武具 0%</td>", html)
     self.assertIn("<td>主</td><td>原石 3 個を 1 人に</td><td>原石 33.3333%、武具 0%</td>", html)
