@@ -447,6 +447,21 @@ class SiteTest(unittest.TestCase):
     self.assertNotIn("<h2>もののふたち</h2>", website.build_ranking(WORLD, entries, today))  # 番付からは移した
     self.assertIn("まだもののふがいません", website.build_heroes(WORLD, [], today))
 
+  def test_hero_pages_link_to_the_previous_and_next_heroes(self):
+    """もののふのページの左右のボタンは、一覧と同じ順の前後へ。端は最初・最後につなぐ。1 人なら出さない（#388）。"""
+    entries, guild, today = party(3, 1)
+    website.write_site(WORLD, entries, today, guild, self.out)
+    pages = {i: (self.out / "heroes" / f"h{i}.html").read_text() for i in (1, 2, 3)}
+    for i, (p, n) in {1: (3, 2), 2: (1, 3), 3: (2, 1)}.items():
+      self.assertIn(f'<a class="hn-side prev" href="h{p}.html" aria-label="前: もののふ{p}">', pages[i])
+      self.assertIn(f'<a class="hn-side next" href="h{n}.html" aria-label="次: もののふ{n}">', pages[i])
+    heroes = (self.out / "heroes.html").read_text()
+    self.assertLess(heroes.index("heroes/h1.html"), heroes.index("heroes/h2.html"))  # 一覧も同じ順
+    one, guild, today = party(1, 1)
+    self.assertNotIn('class="hn-side', website.build_hero(WORLD, *one[0]))
+    website.write_site(WORLD, one, today, guild, self.out)
+    self.assertNotIn('class="hn-side', (self.out / "heroes" / "h1.html").read_text())
+
   def test_hero_portraits(self):
     """名簿に立ち絵があれば、一覧（64×96）ともののふのページ（176×264）に背景と重ねて出す（#374）。"""
     entries, _, today = party(2, 2)
