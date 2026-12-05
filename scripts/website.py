@@ -94,9 +94,10 @@ a{color:var(--accent)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
 .grid .card{margin:0}
-.por{display:block;flex:none;background:center/cover;border:1px solid var(--line);border-radius:6px;overflow:hidden;
+.por{display:block;position:relative;flex:none;background:center/cover;border:1px solid var(--line);border-radius:6px;overflow:hidden;
   box-shadow:0 1px 2px rgba(0,0,0,.15)}
 .por img{display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom}
+.por .fg,.pz-por .pz-fg{position:absolute;inset:0;pointer-events:none;object-fit:cover;object-position:center}
 .por-s{width:64px;height:96px}
 .por-l{width:176px;height:264px}
 .hcard{display:flex;gap:12px;align-items:flex-start}
@@ -105,9 +106,10 @@ a{color:var(--accent)}
 #pz:not([open]){display:none}
 #pz::backdrop{background:rgba(0,0,0,.7)}
 #pz figure{margin:0;position:relative}
-.pz-por{width:min(352px,90vw,calc((90vh - 40px)*2/3));aspect-ratio:2/3;background:center/cover;border-radius:8px;
+.pz-por{position:relative;width:min(352px,90vw,calc((90vh - 40px)*2/3));aspect-ratio:2/3;background:center/cover;border-radius:8px;
   overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.4)}
 .pz-por img{display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom}
+.pz-fg[hidden]{display:none}
 #pz figcaption{margin-top:8px;color:#fff;text-align:center;font-weight:bold}
 .pz-close{position:absolute;top:-12px;right:-12px;width:32px;height:32px;border:1px solid var(--line);border-radius:50%;
   background:var(--card);color:var(--ink);font-size:20px;line-height:1;cursor:pointer}
@@ -372,9 +374,10 @@ def hero_href(hero_id: str, depth: int = 0) -> str:
 
 
 def portrait(hero: dict, size: str, depth: int = 0) -> str:
-  """もののふの立ち絵を背景に重ねた HTML（名簿に portrait がなければ空。#374）。size は s（一覧の 64×96）か
+  """もののふの立ち絵を、背景 → 立ち絵 → オブジェクト（背景と組の、手前に重ねる絵。#399）の順に重ねた HTML
+  （名簿に portrait がなければ空。#374）。size は s（一覧の 64×96）か
   l（もののふのページの 176×264）。立ち絵は幅 176 と 352 の 2 枚があり、l では高解像度の画面に 352 を出す。
-  幅 352 の立ち絵へのリンクにし、PORTRAIT_ZOOM_JS がクリックでモーダル（PORTRAIT_ZOOM）に背景と重ねて出す
+  幅 352 の立ち絵へのリンクにし、PORTRAIT_ZOOM_JS がクリックでモーダル（PORTRAIT_ZOOM）に背景・オブジェクトと重ねて出す
   （JavaScript が動かなければ、画像を開く。#376）。"""
   name = hero.get("portrait")
   if not name:
@@ -383,29 +386,31 @@ def portrait(hero: dict, size: str, depth: int = 0) -> str:
   src = f"{up}img/portraits/{escape(name)}"
   bg = hero.get("background")
   bg_url = f"{up}img/backgrounds/{escape(bg)}.webp" if bg else ""
-  style = f' style="background-image:url({bg_url})" data-bg="{bg_url}"' if bg else ""
+  fg_url = f"{up}img/foregrounds/{escape(bg)}.webp" if bg else ""
+  style = f' style="background-image:url({bg_url})" data-bg="{bg_url}" data-fg="{fg_url}"' if bg else ""
   w, h = (64, 96) if size == "s" else (176, 264)
   srcset = f' srcset="{src}-176.webp 1x, {src}-352.webp 2x"' if size == "l" else ""
+  lazy = ' loading="lazy"' if size == "s" else ""
   full = escape(store.full_name(hero))
+  fg = f'<img class="fg" src="{fg_url}" alt="" width="{w}" height="{h}"{lazy}>' if bg else ""
   return (
     f'<a class="por por-{size}" href="{src}-352.webp"{style} data-name="{full}" aria-label="{full}の立ち絵を大きく見る">'
-    f'<img src="{src}-176.webp"{srcset} alt="" width="{w}" height="{h}"'
-    + (' loading="lazy"' if size == "s" else "")
-    + "></a>"
+    f'<img src="{src}-176.webp"{srcset} alt="" width="{w}" height="{h}"{lazy}>{fg}</a>'
   )
 
 
 # 立ち絵を大きく見るモーダル（#376）。立ち絵のあるページにだけ置く
 PORTRAIT_ZOOM = (
-  '<dialog id="pz" aria-label="立ち絵"><figure><div class="pz-por"><img alt="" width="352" height="528"></div>'
+  '<dialog id="pz" aria-label="立ち絵"><figure><div class="pz-por"><img alt="" width="352" height="528"><img class="pz-fg" alt="" width="352" height="528" hidden></div>'
   '<figcaption></figcaption><button type="button" class="pz-close" aria-label="閉じる">×</button></figure></dialog>'
 )
 PORTRAIT_ZOOM_JS = """
 (()=>{const d=document.getElementById('pz');if(!d||!d.showModal)return;
-const box=d.querySelector('.pz-por'),img=box.querySelector('img'),cap=d.querySelector('figcaption');
+const box=d.querySelector('.pz-por'),img=box.querySelector('img'),fg=box.querySelector('.pz-fg'),cap=d.querySelector('figcaption');
 document.addEventListener('click',e=>{const a=e.target.closest('a.por');
 if(!a||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();
 img.removeAttribute('src');img.src=a.getAttribute('href');box.style.backgroundImage=a.dataset.bg?'url('+a.dataset.bg+')':'';
+fg.removeAttribute('src');fg.hidden=!a.dataset.fg;if(a.dataset.fg)fg.src=a.dataset.fg;
 cap.textContent=a.dataset.name||'';d.showModal();});
 d.addEventListener('click',e=>{if(e.target===d)d.close();});
 d.querySelector('.pz-close').addEventListener('click',()=>d.close());})();

@@ -475,38 +475,42 @@ class SiteTest(unittest.TestCase):
     self.assertNotIn('class="hn-side', (self.out / "heroes" / "h1.html").read_text())
 
   def test_hero_portraits(self):
-    """名簿に立ち絵があれば、一覧（64×96）ともののふのページ（176×264）に背景と重ねて出す（#374）。"""
+    """名簿に立ち絵があれば、一覧（64×96）ともののふのページ（176×264）に、背景 → 立ち絵 → オブジェクトの順に重ねて出す
+    （#374・#399）。"""
     entries, _, today = party(2, 2)
     (h1, s1), (h2, s2) = entries[:2]
     h1 = {**h1, "portrait": "female-13-tsuru", "background": "08-pampas-moon"}
     h2 = {k: v for k, v in h2.items() if k not in ("portrait", "background")}
     html = website.build_heroes(WORLD, [(h1, s1), (h2, s2)], today)
     name = escape(store.full_name(h1))
-    bg = "img/backgrounds/08-pampas-moon.webp"
+    bg, fg = "img/backgrounds/08-pampas-moon.webp", "img/foregrounds/08-pampas-moon.webp"
     self.assertIn(
       '<div class="card hcard"><a class="por por-s" href="img/portraits/female-13-tsuru-352.webp" '
-      f'style="background-image:url({bg})" data-bg="{bg}" data-name="{name}" aria-label="{name}の立ち絵を大きく見る">'
-      '<img src="img/portraits/female-13-tsuru-176.webp" alt="" width="64" height="96" loading="lazy"></a>'
+      f'style="background-image:url({bg})" data-bg="{bg}" data-fg="{fg}" data-name="{name}" '
+      f'aria-label="{name}の立ち絵を大きく見る">'
+      '<img src="img/portraits/female-13-tsuru-176.webp" alt="" width="64" height="96" loading="lazy">'
+      f'<img class="fg" src="{fg}" alt="" width="64" height="96" loading="lazy"></a>'
       f'<div class="txt"><h3><a href="heroes/{h1["id"]}.html">',
       html,
     )
     self.assertIn(f'<div class="card"><h3><a href="heroes/{h2["id"]}.html">', html)  # 立ち絵がなければ今までどおり
     self.assertEqual(html.count('class="por '), 1)
     page_ = website.build_hero(WORLD, h1, s1)
-    bg = "../" + bg
+    bg, fg = "../" + bg, "../" + fg
     self.assertIn(
       '<div class="hp-head"><a class="por por-l" href="../img/portraits/female-13-tsuru-352.webp" '
-      f'style="background-image:url({bg})" data-bg="{bg}" data-name="{name}" aria-label="{name}の立ち絵を大きく見る">'
+      f'style="background-image:url({bg})" data-bg="{bg}" data-fg="{fg}" data-name="{name}" '
+      f'aria-label="{name}の立ち絵を大きく見る">'
       '<img src="../img/portraits/female-13-tsuru-176.webp" srcset="../img/portraits/female-13-tsuru-176.webp 1x, '
-      '../img/portraits/female-13-tsuru-352.webp 2x" alt="" width="176" height="264"></a><div>',
+      f'../img/portraits/female-13-tsuru-352.webp 2x" alt="" width="176" height="264">'
+      f'<img class="fg" src="{fg}" alt="" width="176" height="264"></a><div>',
       page_,
     )
     self.assertNotIn('<a class="por', website.build_hero(WORLD, h2, s2))
-    # 背景がなければ、立ち絵だけを出す
-    self.assertIn(
-      '<a class="por por-s" href="img/portraits/male-01-matsu-352.webp" data-name=',
-      website.build_heroes(WORLD, [({**h2, "portrait": "male-01-matsu"}, s2)], today),
-    )
+    # 背景がなければ、立ち絵だけを出す（オブジェクトも出さない）
+    only = website.build_heroes(WORLD, [({**h2, "portrait": "male-01-matsu"}, s2)], today)
+    self.assertIn('<a class="por por-s" href="img/portraits/male-01-matsu-352.webp" data-name=', only)
+    self.assertNotIn('class="fg"', only)
 
   def test_portrait_zoom(self):
     """立ち絵のあるページにだけ、立ち絵を大きく見るモーダルを置く（#376）。"""
@@ -536,11 +540,12 @@ class SiteTest(unittest.TestCase):
     found = 0
     for path in pages:
       text = path.read_text(encoding="utf-8")
-      for ref in re.findall(r'(?:src="|href="|data-bg="|url\(|, )([^"),]*\.webp)', text):
+      for ref in re.findall(r'(?:src="|href="|data-bg="|data-fg="|url\(|, )([^"),]*\.webp)', text):
         self.assertTrue((path.parent / ref.split(" ")[0]).resolve().is_file(), (path, ref))
         found += 1
-    # 一覧 4（立ち絵 2・背景 2）＋ページ 5（立ち絵 3・背景 2）。立ち絵の href（大きく見る）と背景の data-bg も数える
-    self.assertGreaterEqual(found, len(entries) * 9)
+    # 一覧 6（立ち絵 2・背景 2・オブジェクト 2）＋ページ 7（立ち絵 3・背景 2・オブジェクト 2）。
+    # 立ち絵の href（大きく見る）と、背景の data-bg・オブジェクトの data-fg も数える（#399）
+    self.assertGreaterEqual(found, len(entries) * 13)
 
   def test_monsters_page(self):
     html = website.build_monsters(WORLD)

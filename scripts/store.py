@@ -100,6 +100,11 @@ def background_file(name: str) -> Path:
   return IMG_DIR / "backgrounds" / f"{name}.webp"
 
 
+def foreground_file(name: str) -> Path:
+  """背景と組になる、立ち絵の手前に重ねるオブジェクトの絵（#399）。"""
+  return IMG_DIR / "foregrounds" / f"{name}.webp"
+
+
 def image_errors(where: str, row: dict, portraits: set) -> list[str]:
   """名簿の行の portrait（立ち絵）・background（背景）の誤り。どちらも書かなくてよい（書かなければ絵を出さない）が、
   background だけは書けない。
@@ -117,9 +122,14 @@ def image_errors(where: str, row: dict, portraits: set) -> list[str]:
     name = row["background"]
     if "portrait" not in row:  # 背景は立ち絵の後ろに敷くので、背景だけでは出せない
       errors.append(f"{where}: background は portrait と一緒に書いてください")
-    elif not isinstance(name, str) or not IMG_NAME.fullmatch(name) or not background_file(name).is_file():
+    elif (
+      not isinstance(name, str)
+      or not IMG_NAME.fullmatch(name)
+      or not (background_file(name).is_file() and foreground_file(name).is_file())
+    ):
       errors.append(
-        f"{where}: background は assets/img/backgrounds/ にある背景の名前にしてください（例: 01-pine-crane）"
+        f"{where}: background は assets/img/backgrounds/ と assets/img/foregrounds/ にある背景の名前にしてください"
+        "（例: 01-pine-crane）"
       )
   return errors
 

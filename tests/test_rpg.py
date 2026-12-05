@@ -569,6 +569,11 @@ class RosterTest(unittest.TestCase):
       self.assertTrue(errors({**a, "background": bad}), bad)
     self.assertTrue(errors({**a, "background": "female-01-matsu"}))  # 立ち絵の名前は背景にならない
     self.assertTrue(errors({**row(1, "アリス"), "background": "01-pine-crane"}))  # 背景だけでは出せない
+    self.assertTrue(store.foreground_file("01-pine-crane").is_file())  # 背景と組のオブジェクト（#399）
+    with mock.patch.object(store, "foreground_file", lambda name: store.IMG_DIR / "nope.webp"):
+      self.assertTrue(errors(a))  # オブジェクトの絵がなければ使えない
+    self.assertEqual(len(list((store.IMG_DIR / "portraits").glob("male-*-352.webp"))), 90)  # 男性 90 種・女性 30 種
+    self.assertEqual(len(list((store.IMG_DIR / "portraits").glob("female-*-352.webp"))), 30)
 
   def test_full_name(self):
     self.assertEqual(store.full_name(row(1, "権六", "金剛の")), "金剛の権六")
