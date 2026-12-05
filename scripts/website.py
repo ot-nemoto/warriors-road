@@ -1142,7 +1142,7 @@ def season_card(world: dict) -> tuple[str, str]:
   return (
     "シーズン",
     f"<p>シーズンは {escape(str(months))} か月ごと。シーズンが変わると、レベル・経験値・お金・丸薬・"
-    "居場所・依頼・溜めた行動力は最初に戻り、持ち物と蔵の装備、各地方の原石が残る。</p>"
+    "居場所・依頼・溜めた行動力は最初に戻り、持ち物と蔵の装備、各地方の原石とかけらが残る。</p>"
     + (
       f"<p>{start} より前は試しのシーズン 0。{start} にシーズン 1 が始まり、シーズン 0 の進みは最初に戻る。</p>"
       if (start := game.season_start(world))
@@ -1692,7 +1692,7 @@ def build_guide(world: dict) -> str:
       chance_ = weights["rare"] / sum(weights.values()) if rare_drops else 0
       quest_loot.append((escape(rank["mark"]), percent(chance_), percent(1 - (1 - chance_) ** 2)))
   party = cfg["party"]
-  stones = cfg["party_stones"]
+  stones, shards = cfg["party_stones"], cfg["shards"]
   party_loot = []
   for kind, label, gear in (("elite", "大物", "★★★武具"), ("boss", "主", "抽選で決まる追加スキル付き★★★武具")):
     reward = f"原石 {stones[kind]} 個を 1 人に"
@@ -1725,6 +1725,10 @@ def build_guide(world: dict) -> str:
       + "<p>依頼から出る★★武具は依頼元の町で決まる。強運は通常依頼の武具が外れたとき、もう1回引く。</p>"
       + table(("討伐成功1回", "一行の褒美", "各自の確率"), party_loot)
       + "<p>原石を受け取る人は参加者の中から均等に決める。原石の地方と武具の候補は依頼元の町で決まる。</p>"
+      + '<h4 class="sub">原石のかけら</h4>'
+      + "<p>追加スキルのない同じ武具は、町の口入れ屋で 2 つ目から手放す（★★★★は手放さない）。"
+      + f"手放した★★は {shards['rare']} 個、★★★は {shards['epic']} 個の、その町の地方の原石のかけらになり、"
+      + f"かけら {shards['per_stone']} 個で原石 1 個になる。★は店で買えるので、かけらにならない。</p>"
       + '<h4 class="sub">地方の原石</h4>'
       + "<p>原石の性質は、将来その地方で作る武具の意匠と能力を考える手がかり。性質そのものに数値効果はなく、武具ごとの能力で決まる。</p>"
       + table(("地方", "原石", "素材の性質"), ore_rows)
@@ -1976,11 +1980,11 @@ def hero_items(world: dict, state: dict) -> str:
     f'<section class="hp-sec"><h3>蔵<small class="note">どの町の口入れ屋でも出し入れできる</small></h3>'
     f'<div class="hp-items">{chips(game.stored(state))}</div></section>',
   ]
-  stones = [(area, n) for area, n in sorted((state.get("stones") or {}).items()) if n]
+  stones = game.stone_counts(world, state)
   if stones:
     out.append(
       '<section class="hp-sec"><h3>原石</h3><div class="hp-items">'
-      + "".join(f'<span class="hp-chip">{escape(game.stone_name(world, a))}: {n}個</span>' for a, n in stones)
+      + "".join(f'<span class="hp-chip">{escape(s)}</span>' for s in stones)
       + "</div></section>"
     )
   return '<div class="hp-stack">' + "".join(out) + "</div>"

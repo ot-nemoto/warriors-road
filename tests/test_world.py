@@ -796,6 +796,8 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"].update(stay_days_max="7"), ["stay_days_max"])
     self.assertError(lambda r: r["season"].update(carry={"weapon": 3}), ["carry"])
     self.assertError(lambda r: r["season"].update(treasure_gold=[30, 10]), ["treasure_gold"])
+    self.assertError(lambda r: r["season"].update(shards={"rare": 1, "epic": 3}), ["shards"])
+    self.assertError(lambda r: r["season"].update(shards={"rare": 0, "epic": 3, "per_stone": 10}), ["shards"])
     self.assertError(lambda r: r["skills"][0].update(slot="boots"), ["skills", "slot"])
     self.assertError(lambda r: r["skills"][0].update(counter={"trait": "laser"}), ["skills", "counter"])
     self.assertError(lambda r: r["skill_prices"].update(common=1), ["skill_prices"])

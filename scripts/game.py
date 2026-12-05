@@ -106,6 +106,22 @@ def stone_name(world: dict, area: str) -> str:
   return info.get("stone") or (f"{info['name']}の原石" if info.get("name") else "原石")
 
 
+def shard_name(world: dict, area: str) -> str:
+  return f"{stone_name(world, area)}のかけら"
+
+
+def stone_counts(world: dict, state: dict) -> list[str]:
+  """地方ごとの原石とかけらの数の札（原石もかけらもない地方は出さない）。例:「玄岳鋼: 2個（かけら 3/10）」。"""
+  stones, shards = state.get("stones") or {}, state.get("shards") or {}
+  per = world["season"]["shards"]["per_stone"]
+  out = []
+  for area in sorted(set(stones) | set(shards)):
+    n, k = stones.get(area, 0), shards.get(area, 0)
+    if n or k:
+      out.append(f"{stone_name(world, area)}: {n}個" + (f"（かけら {k}/{per}）" if k else ""))
+  return out
+
+
 def new_season_stats() -> dict:
   """今シーズンの数。kills・quests_done は合計で、kills は大物・主も含む。
   大物・主を倒した数と、討伐・配達ごとの依頼達成は別にも数える（番付。#396）。"""
@@ -201,6 +217,7 @@ def new_state(world: dict, hero_id: str = "h1", name: str = "もののふ") -> d
     "hero": new_hero(world),
     "inventory": [],  # 持っている装備（1 つずつ {"id": 武具, "skill": スキル}。部位ごとに carry の数まで）
     "stones": {},  # 地方ごとの原石の個数
+    "shards": {},  # 地方ごとの原石のかけらの個数（per_stone 個たまると原石 1 個。#401）
     "storage": [],  # 蔵（どの町の口入れ屋でも出し入れできる。持てる数を超えた分）
     "place": town,
     "home_town": town,
@@ -1511,6 +1528,18 @@ class Day:
     stones[area] = stones.get(area, 0) + count
     self.log(f"{source}{stone_name(self.world, area)}を {count} つ手に入れた")
 
+  def obtain_shards(self, town: str, count: int) -> None:
+    """手放した ★★・★★★ の武具を、町の地方の原石のかけらにする（per_stone 個たまるごとに原石 1 個。#401）。"""
+    area = self.world["places"][town].get("area") or ""
+    shards = self.state.setdefault("shards", {})
+    total = shards.get(area, 0) + count
+    made, shards[area] = divmod(total, self.cfg["shards"]["per_stone"])
+    if not shards[area]:
+      del shards[area]
+    self.log(f"手放した武具を打ち直し、{shard_name(self.world, area)}を {count} つ手に入れた")
+    if made:
+      self.obtain_stones(town, made, "かけらが集まり、")
+
   # 町 --------------------------------------------------------------------------------
   def visit_town(self, town: str) -> None:
     """町に着いた: 依頼の報告と買い物（HP は旅籠で休憩しないと回復しない）。"""
@@ -1566,7 +1595,7 @@ class Day:
     state, items = self.state, self.world["items"]
     foes = self.quest_foes(quest)
     pool = owned(state)
-    keep, store, dropped = [], [], 0
+    keep, store, dropped, shards = [], [], 0, 0
     for slot in W.SLOTS:
       mine = sorted(
         (x for x in pool if items[x["id"]]["slot"] == slot), key=lambda x: self.carry_key(x, foes), reverse=True
@@ -1582,6 +1611,7 @@ class Day:
           and any(y["id"] == x["id"] and not equipment_skills(self.world, y)[1] for y in keep + store)
         ):
           dropped += 1
+          shards += self.cfg["shards"].get(self.world["items"][x["id"]]["rarity"], 0)  # ★★・★★★ はかけらになる（#401）
         elif sum(items[y["id"]]["slot"] == slot for y in keep) < n:
           keep.append(x)
         else:
@@ -1592,6 +1622,8 @@ class Day:
       self.log(f"{self.world['places'][town]['name']}の口入れ屋の蔵に、装備を {moved} つ預けた")
     if dropped:
       self.log(f"同じ装備を {dropped} つ手放した")
+    if shards:
+      self.obtain_shards(town, shards)
 
   def carry_key(self, x: dict, foes: list[dict] | None = None) -> tuple:
     """持っておく装備の順（大きいほうを先に持つ）: 依頼の物の怪（foes）に効く対策スキルの割合（依頼があるときだけ）
