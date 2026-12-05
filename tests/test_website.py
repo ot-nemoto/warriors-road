@@ -930,7 +930,9 @@ class SiteTest(unittest.TestCase):
     ):
       self.assertIn(f"<h3>{title}", html)
     trait, pers = game.hero_trait(WORLD, state), game.personality(WORLD, state)
-    self.assertIn(escape(trait["text"]), html)  # 特性・性格の説明は文章でも出す（スマートフォンでも読める）
+    self.assertIn(
+      website.html_star_icons(escape(trait["text"])), html
+    )  # 特性・性格の説明は文章でも出す（スマートフォンでも読める）
     self.assertIn(website.html_star_icons(escape(pers["text"])), html)
     self.assertIn(f"{escape(game.stone_name(WORLD, 'bando'))}: 2個", html)
     label = website.star_icons(escape(view.item_label(WORLD, "steel_sword")))
@@ -989,6 +991,8 @@ class SiteTest(unittest.TestCase):
       f'<p title="★">{website.star_icons("★")}の多い<b>{website.star_icons("★★")}</b></p>'
       '<script>"★"</script><style>/*★*/</style><svg><text>★</text></svg>',
     )
+    # コメントと、自己終了の svg のあとの本文
+    self.assertEqual(website.html_star_icons("<!-- a>★ --><svg/>★"), f"<!-- a>★ --><svg/>{website.star_icons('★')}")
 
   def test_every_page_shows_stars_as_icons(self):
     """どのページも、本文に文字の ★ を残さない（アイコンの aria-label を除く。#391）。"""

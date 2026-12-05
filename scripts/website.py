@@ -119,14 +119,14 @@ th{color:var(--sub);font-weight:normal;font-size:13px;white-space:nowrap}
 .monsters{min-width:820px}
 .num{text-align:right;white-space:nowrap}
 .scroll{overflow-x:auto}
-.mark{color:#b7791f;white-space:nowrap;width:5em}
+.mark{white-space:nowrap;width:5em}
 .taken{color:var(--hero);white-space:nowrap}
 .free{color:var(--sub);white-space:nowrap}
 .open{color:#15803d;white-space:nowrap}
 .filters{display:flex;flex-direction:column;gap:10px}
 .f-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .f-label{font-size:13px;color:var(--sub);width:5.5em}
-.chip-mark{color:#b7791f;white-space:nowrap}
+.chip-mark{white-space:nowrap}
 .info th{width:11em;vertical-align:top;padding-top:6px}
 .closed{opacity:.75}
 .en{font-weight:normal;font-style:italic;color:var(--sub);font-size:.85em;letter-spacing:.02em}
@@ -163,7 +163,6 @@ svg.tri{display:block;max-width:100%;height:auto;color:var(--ink);margin:6px 0}
 border-radius:999px;padding:4px 14px;cursor:pointer;box-shadow:0 0 0 2px rgba(240,168,104,.15)}
 .chip:hover{border-color:#e8833a}
 .chip[aria-pressed="true"]{background:#e8833a;border-color:#e8833a;color:#fff}
-.chip[aria-pressed="true"] .chip-mark{color:#fff}
 .link{font:inherit;background:none;border:0;color:var(--accent);text-decoration:underline;cursor:pointer;margin-left:10px}
 pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto;
 font:13.5px/1.6 ui-monospace,'SFMono-Regular',Menlo,Consolas,'Noto Sans Mono CJK JP',monospace;white-space:pre-wrap}
@@ -325,7 +324,9 @@ STAR_SVG = (
   '<path d="M12 2.5l2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.6l-6 3.3 1.3-6.7-5-4.7 6.8-.8z"/></svg>'
 )
 STAR_RUN = re.compile(r"★+")
-NO_STARS = re.compile(r"(<script.*?</script>|<style.*?</style>|<svg.*?</svg>|<[^>]+>)", re.S)  # 文字でないところ
+NO_STARS = re.compile(
+  r"(<!--.*?-->|<script.*?</script>|<style.*?</style>|<svg[^>]*/>|<svg.*?</svg>|<[^>]+>)", re.S
+)  # 文字でないところ
 
 
 def star_icons(text: str) -> str:
@@ -340,7 +341,8 @@ def star_icons(text: str) -> str:
 
 
 def html_star_icons(html: str) -> str:
-  """HTML の本文の文字（タグ・属性・script・style・svg の中を除く）の ★ を、全部星のアイコンにする（全ページ共通。#391）。"""
+  """HTML の本文の文字（タグ・属性・コメント・script・style・svg の中を除く）の ★ を、全部星のアイコンにする（全ページ共通。#391）。
+  svg の入れ子には対応しない（サイトでは使っていない）。"""
   return "".join(part if NO_STARS.fullmatch(part) else star_icons(part) for part in NO_STARS.split(html))
 
 
