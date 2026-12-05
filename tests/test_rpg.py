@@ -219,9 +219,6 @@ class HeroesTest(unittest.TestCase):
     game.advance(world, state, DAY)
     head = view.build_text(world, state).splitlines()[0]
     self.assertEqual(head, f"⚔️ {name} Lv.{state['hero']['level']}  S{state['season']} {state['season_day']}日目")
-    hero = {"id": "h1", "name": name}
-    news = view.news([(hero, state)], DAY)
-    self.assertTrue(news[0].startswith(name + ": "), news)
 
   def test_daily_advances_the_roster(self):
     self.new_game("アリス", title="鉄壁の")

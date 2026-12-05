@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import random
 import re
-from datetime import date
 
 import common
 import game
@@ -224,15 +223,3 @@ def ranked(entries: list[tuple[dict, dict]], key) -> list[tuple[int, dict, dict]
       rank, prev = i, key(state)
     out.append((rank, hero, state))
   return out
-
-
-def news(entries: list[tuple[dict, dict]], today: date) -> list[str]:
-  """今日の出来事（もののふごとに目立つものを 1 つ）。目立つ順。"""
-  picks = []
-  for hero, state in entries:
-    last = state["last"]
-    if last and last["date"] == today.isoformat() and last["events"]:
-      (event,) = highlights(last["events"], 1)
-      rank = highlight_rank(event)
-      picks.append((rank, f"{hero['name']}: {event}"))
-  return [text for _, text in sorted(picks, key=lambda p: p[0])]

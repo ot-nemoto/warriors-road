@@ -3,7 +3,7 @@
 
 ページ:
   index.html          諸国絵図（拡大・移動ができる。町や霊場にマウスを乗せると説明が出る）
-  ranking.html        今シーズンの番付と、今日の出来事
+  ranking.html        今シーズンの番付
   heroes.html         旅をしているもののふの一覧（居場所・能力・装備・今日の出来事）
   towns.html          町の情報（全部の町を地方ごとのタブで切り替える。説明・口入れ屋の規模・特産品・店・レア・道。開放していない町は「-」）
   items.html          開放した地域で手に入る武具（装備の種類ごとのタブ。珍しさで絞り込める）
@@ -244,7 +244,8 @@ h2.hp-name{font-size:30px;line-height:1.2;margin:0 0 8px;border:0;padding:0;font
 .hp-more summary{cursor:pointer;color:var(--accent);padding:8px 0;border-top:1px solid var(--line)}
 .hn-side{position:fixed;top:50%;transform:translateY(-50%);z-index:5;width:44px;height:44px;border-radius:50%;
   display:flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--line);
-  box-shadow:0 2px 8px rgba(0,0,0,.2);color:var(--ink);text-decoration:none;font-size:24px;line-height:1;opacity:.9}
+  box-shadow:0 2px 8px rgba(0,0,0,.2);color:var(--ink);text-decoration:none;line-height:1;opacity:.9}
+.hn-side svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 .hn-side:hover,.hn-side:focus-visible{opacity:1}
 .hn-side.prev{left:8px}.hn-side.next{right:8px}
 .hn-side .tip{position:absolute;top:50px;white-space:nowrap;font-size:12px;line-height:1.5;background:var(--card);
@@ -258,7 +259,7 @@ h2.hp-name{font-size:30px;line-height:1.2;margin:0 0 8px;border:0;padding:0;font
   .hp-head .hp-meter{text-align:left;width:100%}
   .hp-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
   .hp-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .hn-side{width:34px;height:34px;font-size:20px;opacity:.75}.hn-side.prev{left:2px}.hn-side.next{right:2px}
+  .hn-side{width:34px;height:34px;opacity:.75}.hn-side svg{width:18px;height:18px}.hn-side.prev{left:2px}.hn-side.next{right:2px}
   body:has(.hn-side) main.wrap{padding-inline:38px}
   .hp-tl>li{grid-template-columns:1fr;gap:2px}
 }
@@ -443,23 +444,17 @@ def build_map(world: dict, today: date) -> str:
 
 # ---- 番付 ---------------------------------------------------------------------------
 def season_span(season: int, first: date | None, last: date | None) -> str:
-  """番付の見出しの期間。シーズン 0 は試しで、シーズン 1 の始まりが決まっていなければそう書く（#383）。"""
+  """番付の見出しの期間（括弧つき）。シーズン 0 は終わりの日だけで、シーズン 1 の始まりが決まっていなければ出さない（#383・#394）。"""
   if season == 0:
-    return f"お試し。{last}まで" if last else "お試し。シーズン1の始まりは未定"
-  return f"{first}〜{last}"
+    return f"（{last}まで）" if last else ""
+  return f"（{first}〜{last}）"
 
 
 def build_ranking(world: dict, entries: list[tuple[dict, dict]], today: date) -> str:
   season = game.season_of(world, today)
   first, last = game.season_range(world, season)
   views = [(h, view.season_view(world, s, season)) for h, s in entries]
-  body = [f"<h2>シーズン{season}（{season_span(season, first, last)}）</h2>{updated(today)}"]
-  news = view.news(views, today)
-  body.append(
-    '<div class="card"><h3>📰 今日の出来事</h3>'
-    + ("".join(f"<div>{escape(n)}</div>" for n in news) or '<div class="note">まだない</div>')
-    + "</div>"
-  )
+  body = [f"<h2>シーズン{season}{season_span(season, first, last)}</h2>{updated(today)}"]
   cards = []
   for title, key, value, unit in view.RANKINGS:
     rows = "".join(
@@ -2045,18 +2040,19 @@ def hero_nav(prev: dict | None, nxt: dict | None) -> str:
   if not prev or not nxt:
     return ""
 
-  def button(cls: str, hero: dict, arrow: str, word: str) -> str:
+  def button(cls: str, hero: dict, points: str, word: str) -> str:
     label = escape(f"{word}: {store.full_name(hero)}")
+    arrow = f'<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="{points}"/></svg>'  # 矢印のアイコン（#394）
     return (
       f'<a class="hn-side {cls}" href="{escape(hero["id"])}.html" aria-label="{label}">'
-      f'<span aria-hidden="true">{arrow}</span><span class="tip" aria-hidden="true">{label}</span></a>'
+      f'{arrow}<span class="tip" aria-hidden="true">{label}</span></a>'
     )
 
   # 見出しの nav の CSS が当たらないように、nav 要素ではなく role で示す
   return (
     '<div class="hn" role="navigation" aria-label="前後のもののふ">'
-    + button("prev", prev, "‹", "前")
-    + button("next", nxt, "›", "次")
+    + button("prev", prev, "15 5 8 12 15 19", "前")
+    + button("next", nxt, "9 5 16 12 9 19", "次")
     + "</div>"
   )
 

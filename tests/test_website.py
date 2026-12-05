@@ -455,6 +455,8 @@ class SiteTest(unittest.TestCase):
     for i, (p, n) in {1: (3, 2), 2: (1, 3), 3: (2, 1)}.items():
       self.assertIn(f'<a class="hn-side prev" href="h{p}.html" aria-label="前: もののふ{p}">', pages[i])
       self.assertIn(f'<a class="hn-side next" href="h{n}.html" aria-label="次: もののふ{n}">', pages[i])
+      self.assertIn('<svg viewBox="0 0 24 24" aria-hidden="true"><polyline', pages[i])  # 矢印はアイコン（#394）
+      self.assertNotIn("‹", pages[i])
     heroes = (self.out / "heroes.html").read_text()
     self.assertLess(heroes.index("heroes/h1.html"), heroes.index("heroes/h2.html"))  # 一覧も同じ順
     one, guild, today = party(1, 1)
@@ -1035,13 +1037,13 @@ class SiteTest(unittest.TestCase):
     self.assertIn('<span class="hp-chip">シーズン0 1日目</span>', page)
     self.assertNotIn("旅立ち前", page)
     self.assertIn("S0", view.build_text(world, state))
-    self.assertIn(
-      "<h2>シーズン0（お試し。シーズン1の始まりは未定）</h2>", website.build_ranking(world, [(hero, state)], DAY)
-    )
+    ranking = website.build_ranking(world, [(hero, state)], DAY)
+    self.assertIn("<h2>シーズン0</h2>", ranking)  # シーズン 1 の始まりが決まるまでは、期間を出さない（#394）
+    self.assertNotIn("今日の出来事", ranking)
     self.assertIn("今は試しのシーズン 0。シーズン 1 の始まりは未定", website.build_guide(world))
     # start を決めると、その前の日までがシーズン 0
     day0 = DAY - timedelta(days=1)
-    self.assertIn(f"<h2>シーズン0（お試し。{day0}まで）</h2>", website.build_ranking(WORLD, [(hero, state)], day0))
+    self.assertIn(f"<h2>シーズン0（{day0}まで）</h2>", website.build_ranking(WORLD, [(hero, state)], day0))
     self.assertIn(f"{DAY} より前は試しのシーズン 0", website.build_guide(WORLD))
     # 記録の区切りも「シーズン0」
     state["seasons"] = [{"season": 0, "days": 1, "level": 1, **game.new_season_stats(), "ended_on": DAY.isoformat()}]
