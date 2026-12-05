@@ -1594,6 +1594,7 @@ def build_guide(world: dict) -> str:
       "スキルは点数に入らない</p>",
     )
   )
+  renown = world["season"]["renown"]
   quest_rows = [
     ("期限", "なし。必要な行動力をこなせば終わる。ふつう、失敗するのは力尽きたときだけ"),
     ("引き返す", "引き返さない。HP が減っても、依頼が終わるか力尽きるまで進む"),
@@ -1648,6 +1649,17 @@ def build_guide(world: dict) -> str:
     (
       "依頼の失敗",
       "報酬はもらえない（それまでの戦いの経験値・お金・武具は残る）。高札の依頼は翌朝、最初の状態で受付中に戻る",
+    ),
+    (
+      "社への奉納",
+      "町の口入れ屋で装備を入れ替えるとき、着けなくなった★の武具（同じ部位に★★以上の武具を持っているときの、"
+      f"追加スキルのない★）を、その町の社に奉納する。1 つで、その町の人望が {renown['offer']} 上がる。"
+      "属性の武器は、同じ属性の武器をほかに持っているときだけ。人望はシーズンが変わると 0 に戻る",
+    ),
+    (
+      "大物・主の先行受付",
+      f"その町の人望が {renown['first_call']} 以上で、その町に入れる大物・主の依頼があるもののふは、その日のうちで先に動き、"
+      "早い者勝ちの枠に先に入れる。受ける条件（Lv など）は人望があってもなくても同じ",
     ),
   ]
   party_gold = world["quest_reward"]["party_gold"]
@@ -1985,6 +1997,14 @@ def hero_items(world: dict, state: dict) -> str:
     out.append(
       '<section class="hp-sec"><h3>原石</h3><div class="hp-items">'
       + "".join(f'<span class="hp-chip">{escape(s)}</span>' for s in stones)
+      + "</div></section>"
+    )
+  renown = game.renown_counts(world, state)
+  if renown:
+    out.append(
+      '<section class="hp-sec"><h3>人望<small class="note">社への奉納でたまる。シーズンが変わると 0</small></h3>'
+      '<div class="hp-items">'
+      + "".join(f'<span class="hp-chip">{escape(s)}</span>' for s in renown)
       + "</div></section>"
     )
   return '<div class="hp-stack">' + "".join(out) + "</div>"

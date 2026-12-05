@@ -77,6 +77,8 @@ def advance_heroes(world: dict, loaded: dict, today: date, actions: int | None, 
     # 何人かで受ける大物の依頼は、その町に受けられるもののふが人数分いるときだけ出す（その日の朝の居場所と Lv。#72・#297）
     guild["levels"] = game.town_levels(st for hid, (_, st, _) in loaded.items() if hid not in errors)
     # 一緒に戦う仲間の状態（この日を進めるもののふだけ。ほかは進めないので保存されず、一緒に戦った結果が残らない）
+    # 町の人望のあるもののふは、その町の大物・主の依頼を先に選べる（その日の順番だけを早める。#404）
+    order = game.call_order(world, guild, day, {hid: loaded[hid][1] for hid in order}, order)
     others = {hid: loaded[hid][1] for hid in order}
     for hid in order:
       hero, state, _ = loaded[hid]

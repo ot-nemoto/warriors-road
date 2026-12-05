@@ -67,6 +67,7 @@
   "rare_drops": true,
   "party_stones": {"elite": 1, "boss": 3},
   "shards": {"rare": 1, "epic": 3, "per_stone": 10},
+  "renown": {"offer": 1, "first_call": 1},
   "treasure_gold": [10, 30],
   "rest": ["焚き火のそばで体を休めた", "旅籠で一日のんびり過ごした", "夢の中で冒険の続きを見た"],
   "scenery": ["風が吹き抜けていく", "道端に小さな花が咲いている", "遠くで鳥が鳴いている"],

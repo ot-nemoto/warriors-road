@@ -110,6 +110,44 @@ def shard_name(world: dict, area: str) -> str:
   return f"{stone_name(world, area)}のかけら"
 
 
+def renowned(world: dict, state: dict, town: str) -> bool:
+  """その町の人望が first_call 以上か（大物・主の依頼を、その日のうちで先に選べる。#404）。"""
+  return (state.get("renown") or {}).get(town, 0) >= world["season"]["renown"]["first_call"]
+
+
+def call_order(world: dict, guild: dict, d: date, states: dict[str, dict], order: list[str]) -> list[str]:
+  """その日にもののふを進める順番（#404）。町にいて、その町の人望が first_call 以上で、その町の高札に入れる大物・主の依頼
+  （受付中で、Lv が min_level 以上）があるもののふを先にする。ほかは order のまま（受ける条件は変えない。早い者勝ちの順だけ）。
+  人望のあるもののふのいる町は、ここで先にその日の高札にする。"""
+  towns = sorted(
+    {st["place"] for st in states.values() if st["place"] in world["towns"] and renowned(world, st, st["place"])}
+  )
+  if not towns:
+    return order
+  refresh_guild(world, guild, d, season_of(world, d), towns)
+
+  def first(hid: str) -> bool:
+    st = states[hid]
+    town = st["place"]
+    return (
+      town in towns
+      and renowned(world, st, town)
+      and any(
+        e.get("party", 1) > 1 and e["status"] == "open" and st["hero"]["level"] >= e.get("min_level", 0)
+        for e in guild["towns"].get(town, [])
+      )
+    )
+
+  return sorted(order, key=lambda hid: not first(hid))
+
+
+def renown_counts(world: dict, state: dict) -> list[str]:
+  """町ごとの人望の札（人望のある町だけ。多い順、同じなら町の順）。例:「長野: 3」（#404）。"""
+  renown = state.get("renown") or {}
+  towns = [t for t in world["towns"] if renown.get(t)]
+  return [f"{world['places'][t]['name']}: {renown[t]}" for t in sorted(towns, key=lambda t: -renown[t])]
+
+
 def stone_counts(world: dict, state: dict) -> list[str]:
   """地方ごとの原石とかけらの数の札（原石もかけらもない地方は出さない）。例:「玄岳鋼: 2個（かけら 3/10）」。"""
   stones, shards = state.get("stones") or {}, state.get("shards") or {}
@@ -218,6 +256,7 @@ def new_state(world: dict, hero_id: str = "h1", name: str = "もののふ") -> d
     "inventory": [],  # 持っている装備（1 つずつ {"id": 武具, "skill": スキル}。部位ごとに carry の数まで）
     "stones": {},  # 地方ごとの原石の個数
     "shards": {},  # 地方ごとの原石のかけらの個数（per_stone 個たまると原石 1 個。#401）
+    "renown": {},  # 町ごとの人望（社に ★ の武具を奉納するとたまる。シーズンが変わると 0。#404）
     "storage": [],  # 蔵（どの町の口入れ屋でも出し入れできる。持てる数を超えた分）
     "place": town,
     "home_town": town,
@@ -1616,6 +1655,8 @@ class Day:
           keep.append(x)
         else:
           store.append(x)
+    offered = [x for x in store if self.offerable(x, keep + store)]
+    store = [x for x in store if not any(x is y for y in offered)]
     moved = len([x for x in store if any(x is y for y in carried(state))])
     state["inventory"], state["storage"] = keep, store
     if moved:
@@ -1624,6 +1665,34 @@ class Day:
       self.log(f"同じ装備を {dropped} つ手放した")
     if shards:
       self.obtain_shards(town, shards)
+    if offered:
+      self.offer(town, offered)
+
+  def offerable(self, x: dict, mine: list[dict]) -> bool:
+    """蔵に入る装備 x を、社に奉納するか（#404）。着けなくなった ★ の武具だけ: 同じ部位に ★★ 以上の武具を持っているときの、
+    追加スキルのない ★。属性の武器は、同じ属性の武器をほかに持っているときだけ（店で同じ属性の武器を買い直さないように）。"""
+    items = self.world["items"]
+    item = items[x["id"]]
+    if item["rarity"] != W.COMMON or equipment_skills(self.world, x)[1]:
+      return False
+    if not any(items[y["id"]]["slot"] == item["slot"] and items[y["id"]]["rarity"] != W.COMMON for y in mine):
+      return False
+    element = item.get("element")
+    return not (
+      item["slot"] == "weapon"
+      and element
+      and not any(
+        y is not x and items[y["id"]]["slot"] == "weapon" and items[y["id"]].get("element") == element for y in mine
+      )
+    )
+
+  def offer(self, town: str, xs: list[dict]) -> None:
+    """着けなくなった ★ の武具を、町の社に奉納して、その町の人望を上げる（#404）。"""
+    gain = self.cfg["renown"]["offer"] * len(xs)
+    renown = self.state.setdefault("renown", {})
+    renown[town] = renown.get(town, 0) + gain
+    names = "・".join(self.world["items"][x["id"]]["name"] for x in xs)
+    self.log(f"{self.world['places'][town]['name']}の社に{names}を奉納した（人望 +{gain}）")
 
   def carry_key(self, x: dict, foes: list[dict] | None = None) -> tuple:
     """持っておく装備の順（大きいほうを先に持つ）: 依頼の物の怪（foes）に効く対策スキルの割合（依頼があるときだけ）
@@ -1852,6 +1921,7 @@ class Day:
         entry = min(entries, key=lambda e: tuple(f(e, level) for f in order))
       else:
         entry = self.rng.choice(entries)
+      called = entry.get("party", 1) > 1 and renowned(self.world, self.state, town)  # 人望で先に動いた（#404）
       if entry.get("party", 1) > 1:  # 何人かの依頼: 枠に入る（そろったら受注中）
         entry.setdefault("members", []).append(self.state["id"])
         if not entry.get("gather_until"):
@@ -1870,6 +1940,8 @@ class Day:
         if quest.get("party", 1) > 1
         else ""
       )
+      if called:
+        self.log(f"{self.world['places'][town]['name']}での人望があるので、先に声がかかった")
       self.log(
         f"{self.world['places'][town]['name']}の口入れ屋で依頼を受けた: {quest_text(self.world, quest)}"
         f"（行動力 {quest['cost']}{party}）"
@@ -2393,6 +2465,7 @@ def start_season(world: dict, state: dict, season: int) -> None:
     quest=None,
     season_stats=new_season_stats(),
     stay=None,
+    renown={},
   )
 
 

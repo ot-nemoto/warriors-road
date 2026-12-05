@@ -418,6 +418,9 @@ class SiteTest(unittest.TestCase):
     self.assertIn("現在は坂東の小田原（玄岳鋼）・東海の浜松（潮風銀）で生成できる。", html)
     for iid in ("shiokaze_tachi", "shiokaze_helmet", "shiokaze_armor", "shiokaze_charm"):
       self.assertIn(f"<td>{WORLD['items'][iid]['name']}</td><td>25%</td>", html)
+    renown = WORLD["season"]["renown"]
+    self.assertIn(f"1 つで、その町の人望が {renown['offer']} 上がる。", html)  # 社への奉納（#404）
+    self.assertIn(f"その町の人望が {renown['first_call']} 以上で、その町に入れる大物・主の依頼があるもののふは", html)
     shards = WORLD["season"]["shards"]
     self.assertIn(  # 手放した★★・★★★はかけらになる（#401）
       website.html_star_icons(
@@ -939,6 +942,7 @@ class SiteTest(unittest.TestCase):
     hero, state = {**entries[0][0], "title": "大槌の"}, entries[0][1]
     state["stones"] = {"bando": 2}
     state["shards"] = {"bando": 3}
+    state["renown"] = {"edo": 2, "odawara": 5}
     state["inventory"] = [{"id": "steel_sword", "skill": None}]
     html = website.build_hero(WORLD, hero, state)
     self.assertIn('<div class="hp-sub">大槌の</div><h2 class="hp-name">もののふ1</h2>', html)
@@ -952,6 +956,7 @@ class SiteTest(unittest.TestCase):
       "持ち物",
       "蔵",
       "原石",
+      "人望",
       "冒険の記録",
     ):
       self.assertIn(f"<h3>{title}", html)
@@ -962,6 +967,9 @@ class SiteTest(unittest.TestCase):
     self.assertIn(website.html_star_icons(escape(pers["text"])), html)
     per = WORLD["season"]["shards"]["per_stone"]
     self.assertIn(f"{escape(game.stone_name(WORLD, 'bando'))}: 2個（かけら 3/{per}）", html)  # #401
+    self.assertIn(
+      '<span class="hp-chip">小田原: 5</span><span class="hp-chip">江戸: 2</span>', html
+    )  # 人望の多い順（#404）
     label = website.star_icons(escape(view.item_label(WORLD, "steel_sword")))
     self.assertIn(f'<span class="hp-chip hp-r2">{label}', html)  # ★★ の色
     for event in state["last"]["events"]:  # 今日の出来事は全部出す
