@@ -97,7 +97,7 @@ a{color:var(--accent)}
 .por{display:block;position:relative;flex:none;background:center/cover;border:1px solid var(--line);border-radius:6px;overflow:hidden;
   box-shadow:0 1px 2px rgba(0,0,0,.15)}
 .por img{display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom}
-.por .fg,.pz-por .pz-fg{position:absolute;inset:0;pointer-events:none}
+.por .fg,.pz-por .pz-fg{position:absolute;inset:0;pointer-events:none;object-fit:cover;object-position:center}
 .por-s{width:64px;height:96px}
 .por-l{width:176px;height:264px}
 .hcard{display:flex;gap:12px;align-items:flex-start}
@@ -377,7 +377,7 @@ def portrait(hero: dict, size: str, depth: int = 0) -> str:
   """もののふの立ち絵を、背景 → 立ち絵 → オブジェクト（背景と組の、手前に重ねる絵。#399）の順に重ねた HTML
   （名簿に portrait がなければ空。#374）。size は s（一覧の 64×96）か
   l（もののふのページの 176×264）。立ち絵は幅 176 と 352 の 2 枚があり、l では高解像度の画面に 352 を出す。
-  幅 352 の立ち絵へのリンクにし、PORTRAIT_ZOOM_JS がクリックでモーダル（PORTRAIT_ZOOM）に背景と重ねて出す
+  幅 352 の立ち絵へのリンクにし、PORTRAIT_ZOOM_JS がクリックでモーダル（PORTRAIT_ZOOM）に背景・オブジェクトと重ねて出す
   （JavaScript が動かなければ、画像を開く。#376）。"""
   name = hero.get("portrait")
   if not name:
