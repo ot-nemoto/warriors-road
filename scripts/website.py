@@ -66,12 +66,12 @@ CSS = """
 --minus:#c0262d;color-scheme:light;
 --t-plain:#a9c25d;--t-forest:#2f6b3a;--t-jungle:#3f8f4f;--t-desert:#d9b36c;--t-wetland:#4f9a8c;--t-snow:#8fc3e0;
 --t-mountain:#8a7462;--t-volcano:#c4553a;--t-sea:#3f74b5;
---r1:#7a6450;--r2:#2f6fb5;--r3:#8b3fb5;--r4:#c2621c;--plus:#15803d;--gold:#b7791f}
+--r1:#7a6450;--r2:#2f6fb5;--r3:#8b3fb5;--r4:#c2621c;--plus:#15803d}
 @media (prefers-color-scheme:dark){:root{--bg:#1f1a14;--card:#2a231b;--ink:#efe4cf;--sub:#bfae92;--line:#4a3d2c;
 --accent:#e0b878;--hero:#f87171;--minus:#f87171;color-scheme:dark;
 --t-plain:#b8d16a;--t-forest:#4f9a5c;--t-jungle:#5fb06e;--t-desert:#e3c483;--t-wetland:#62b5a6;--t-snow:#a8d4ee;
 --t-mountain:#a68d79;--t-volcano:#e07258;--t-sea:#6a9ad6;
---r1:#cdb99c;--r2:#7fb0f0;--r3:#c79af0;--r4:#f0a868;--plus:#6ee08a;--gold:#f0c060}}
+--r1:#cdb99c;--r2:#7fb0f0;--r3:#c79af0;--r4:#f0a868;--plus:#6ee08a}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 'Hiragino Sans','Hiragino Kaku Gothic ProN',
 'Noto Sans JP','Yu Gothic',Meiryo,sans-serif}
@@ -228,9 +228,9 @@ h2.hp-name{font-size:30px;line-height:1.2;margin:0 0 8px;border:0;padding:0;font
 .hp-slot .p{font-size:12px;color:var(--sub)}
 .hp-slot.empty .n{color:var(--sub);font-weight:normal}
 .hp-r1{color:var(--r1)}.hp-r2{color:var(--r2)}.hp-r3{color:var(--r3)}.hp-r4{color:var(--r4)}
-.hp-stars{display:inline-flex;vertical-align:-.12em;margin-right:2px;white-space:nowrap}
-.hp-stars svg{width:1em;height:1em;fill:currentColor}
-.hp-stars.hp-qs{color:var(--gold)}
+.stars{display:inline-flex;vertical-align:-.12em;margin-right:2px;white-space:nowrap}
+.stars svg{width:1em;height:1em;fill:currentColor}
+.chip[aria-pressed="true"] .stars{color:#fff}
 .hp-quest .q{font-weight:bold}
 .hp-quest blockquote{margin:6px 0;padding:6px 10px;border-left:3px solid var(--line);color:var(--sub);font-size:14px}
 .hp-items{display:flex;flex-wrap:wrap;gap:6px}
@@ -319,6 +319,31 @@ if(window.ResizeObserver)new ResizeObserver(sync).observe(header);
 """
 
 
+# ---- ★ のアイコン（#380・#391） -------------------------------------------------------
+STAR_SVG = (
+  '<svg viewBox="0 0 24 24" aria-hidden="true">'
+  '<path d="M12 2.5l2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.6l-6 3.3 1.3-6.7-5-4.7 6.8-.8z"/></svg>'
+)
+STAR_RUN = re.compile(r"★+")
+NO_STARS = re.compile(r"(<script.*?</script>|<style.*?</style>|<svg.*?</svg>|<[^>]+>)", re.S)  # 文字でないところ
+
+
+def star_icons(text: str) -> str:
+  """エスケープ済みの文の ★ の並びを、星のアイコンに置き換える。色は、依頼も武具も ★ の数で決める
+  （★ --r1・★★ --r2・★★★ --r3・★★★★ 以上 --r4。#391）。"""
+
+  def icon(m: re.Match) -> str:
+    n = len(m.group(0))
+    return f'<span class="stars hp-r{min(n, 4)}" role="img" aria-label="{"★" * n}">{STAR_SVG * n}</span>'
+
+  return STAR_RUN.sub(icon, text)
+
+
+def html_star_icons(html: str) -> str:
+  """HTML の本文の文字（タグ・属性・script・style・svg の中を除く）の ★ を、全部星のアイコンにする（全ページ共通。#391）。"""
+  return "".join(part if NO_STARS.fullmatch(part) else star_icons(part) for part in NO_STARS.split(html))
+
+
 def page(title: str, body: str, current: str, depth: int = 0, script: str = "") -> str:
   """ページの HTML（depth はサイトの一番上からの深さ。リンクの先頭に ../ をつける）。"""
   up = "../" * depth
@@ -326,6 +351,7 @@ def page(title: str, body: str, current: str, depth: int = 0, script: str = "") 
     f'<a href="{up}{href}"' + (' class="on"' if href == current else "") + f">{name}</a>" for href, name in PAGES
   )
   script = SITE_HEADER_JS + script
+  body = html_star_icons(body)  # ★ はどのページでも星のアイコン（#391）
   return (
     f'<!doctype html>\n<html lang="ja"><head><meta charset="utf-8">'
     f'<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -1765,23 +1791,6 @@ def build_training(world: dict, report: dict | None) -> str:
 # もののふのページ（#378）。毎日の実行のログ（view.build_text）と同じ情報を、カードとバーで見せる
 JOURNAL_OPEN_DAYS = 7  # 冒険の記録のうち、開いて出す日数（それより前は「もっと見る」で開く）
 HERO_STAT_NAMES = {"atk": "攻撃", "def": "防御", "max_hp": "最大HP", "spd": "素早さ", "dex": "器用さ"}
-STAR_SVG = (
-  '<svg viewBox="0 0 24 24" aria-hidden="true">'
-  '<path d="M12 2.5l2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.6l-6 3.3 1.3-6.7-5-4.7 6.8-.8z"/></svg>'
-)
-STAR_RUN = re.compile(r"★+( ?)")
-
-
-def star_icons(text: str) -> str:
-  """エスケープ済みの文の ★ の並びを、星のアイコンに置き換える。
-  依頼の印（「★★ 名前」のように後ろに空白）は金色、武具の印（「★★名前」）は ★ の数ごとの珍しさの色にする。"""
-
-  def icon(m: re.Match) -> str:
-    n = len(m.group(0).rstrip())
-    cls = "hp-qs" if m.group(1) else f"hp-r{min(n, 4)}"
-    return f'<span class="hp-stars {cls}" role="img" aria-label="{"★" * n}">{STAR_SVG * n}</span>' + m.group(1)
-
-  return STAR_RUN.sub(icon, text)
 
 
 def pips(icon: str, have: int, slots: int) -> str:
@@ -1848,7 +1857,7 @@ def hero_today(state: dict) -> str:
   """今日の出来事（全部。まだ旅立っていない・何も起きなかった日は、ログと同じ一言）。"""
   last = state["last"]
   if last and last["events"]:
-    body = "<ul>" + "".join(f"<li>{star_icons(escape(e))}</li>" for e in last["events"]) + "</ul>"
+    body = "<ul>" + "".join(f"<li>{escape(e)}</li>" for e in last["events"]) + "</ul>"
   else:
     text = (
       "新たなもののふが旅立とうとしている…"
@@ -1872,7 +1881,7 @@ def hero_quest(world: dict, state: dict) -> str:
   reward = quest["reward"]
   return (
     '<section class="hp-sec hp-quest"><h3>受けている依頼</h3>'
-    f'<div class="q">{star_icons(escape(game.quest_text(world, quest)))}</div>{words}'
+    f'<div class="q">{escape(game.quest_text(world, quest))}</div>{words}'
     + hp_meter("進み具合", quest["progress"], quest["count"], "exp")
     + '<div class="hp-chips">'
     + f'<span class="hp-chip">必要な行動力 {quest.get("cost", "-")}'
@@ -1911,7 +1920,7 @@ def hero_gear(world: dict, state: dict) -> str:
       name = view.item_label(world, iid) + game.equipment_skill_note(world, x)
       slots.append(
         f'<div class="hp-slot"><div class="k">{W.SLOT_NAMES[slot]}</div>'
-        f'<div class="n {rarity_class(world, iid)}">{star_icons(escape(name))}</div>'
+        f'<div class="n {rarity_class(world, iid)}">{escape(name)}</div>'
         f'<div class="p">{escape(view.item_power(world["items"][iid], world))}</div></div>'
       )
     else:
@@ -1933,7 +1942,7 @@ def hero_results(world: dict, state: dict) -> str:
   return (
     '<section class="hp-sec"><h3>今シーズンの成績</h3><div class="hp-tiles">'
     + "".join(f'<div class="hp-tile"><div class="v">{v}</div><div class="k">{k}</div></div>' for k, v in tiles)
-    + f'</div><p class="note">手に入れた珍しい武具: {star_icons(escape(rares))}</p></section>'
+    + f'</div><p class="note">手に入れた珍しい武具: {escape(rares)}</p></section>'
   )
 
 
@@ -1953,7 +1962,7 @@ def hero_items(world: dict, state: dict) -> str:
     return (
       "".join(
         f'<span class="hp-chip {rarity_class(world, x["id"])}">'
-        f"{star_icons(escape(view.item_label(world, x['id']) + game.equipment_skill_note(world, x)))}</span>"
+        f"{escape(view.item_label(world, x['id']) + game.equipment_skill_note(world, x))}</span>"
         for x in xs
       )
       or '<span class="note">なし</span>'
@@ -1999,7 +2008,7 @@ def hero_journal(state: dict) -> str:
         '<li class="sep">ここから旅立ち前</li>' if season is None else f'<li class="sep">ここからシーズン{season}</li>'
       )
       prev = season
-    events = "".join(f"<li>{star_icons(escape(e))}</li>" for e in j["text"].split(" / "))
+    events = "".join(f"<li>{escape(e)}</li>" for e in j["text"].split(" / "))
     rows.append(f'<li><div class="d">{j["date"]}<br><span>{j["actions"]}回 行動</span></div><ul>{events}</ul></li>')
   more = (
     f'<details class="hp-more"><summary>もっと見る（{len(journal) - JOURNAL_OPEN_DAYS} 日分）</summary>'
@@ -2019,7 +2028,7 @@ def hero_seasons(world: dict, state: dict) -> str:
   rows = "".join(
     f"<tr><td>シーズン{r['season']}</td><td class='num'>Lv.{r['level']}</td><td class='num'>{r['days']}日</td>"
     f"<td class='num'>{r['quests_done']}</td><td class='num'>{r['kills']}</td><td class='num'>{r['deaths']}</td>"
-    f"<td>{star_icons(escape('、'.join(view.item_label(world, i) for i in r['rares'] if i in world['items']) or 'なし'))}</td></tr>"
+    f"<td>{escape('、'.join(view.item_label(world, i) for i in r['rares'] if i in world['items']) or 'なし')}</td></tr>"
     for r in state["seasons"]
   )
   return (
