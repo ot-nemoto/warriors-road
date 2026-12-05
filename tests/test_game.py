@@ -1300,11 +1300,45 @@ class PartyQuestTest(unittest.TestCase):
     a, b = self.hero("a"), self.hero("b")
     for st in (a, b):
       st["personality"] = None
-      G.Day(self.world, st, START, random.Random(0), guild).take_quest("nagano")
+      st["renown"] = {"nagano": 1}  # 人望があっても、その日に先に動いていなければ（call_order）日誌には出さない（#404）
+      day = G.Day(self.world, st, START, random.Random(0), guild)
+      day.take_quest("nagano")
+      self.assertFalse(any("先に声がかかった" in e for e in day.events))
     self.assertEqual(entry["members"], ["a", "b"])
     self.assertEqual(entry["status"], "held")
     self.assertEqual(entry["gather_until"], (START + timedelta(days=2)).isoformat())  # 3 日のうちに集まる
     self.assertTrue(all(k not in a["quest"] for k in G.GUILD_FIELDS))
+
+  def test_renowned_heroes_move_first_for_party_quests(self):
+    """町の人望が first_call 以上で、その町に入れる大物・主の依頼があるもののふは、その日のうちで先に動く（#404）。
+    受ける条件は変えない（人望がなくても、先に枠が埋まっていなければ入れる）。"""
+    guild = G.new_guild()
+    G.refresh_guild(self.world, guild, START, 1)
+    guild["refreshed"]["nagano"] = START.isoformat()
+    guild["towns"]["nagano"] = []
+    self.elite_entry(guild)
+    a, b, c, low = self.hero("a"), self.hero("b"), self.hero("c", place="edo"), self.hero("low", level=3)
+    b["renown"] = {"nagano": 1}
+    c["renown"] = {"nagano": 5}  # 今は江戸にいる（長野の人望は効かない）
+    low["renown"] = {"nagano": 5}  # Lv が大物の min_level に足りない
+    states = {"a": a, "b": b, "c": c, "low": low}
+    self.assertEqual(G.call_order(self.world, guild, START, states, ["a", "c", "low", "b"]), ["b", "a", "c", "low"])
+    guild["towns"]["nagano"] = []  # 大物の依頼がなければ、順番は変えない
+    self.assertEqual(G.call_order(self.world, guild, START, states, ["a", "c", "low", "b"]), ["a", "c", "low", "b"])
+    entry = self.elite_entry(guild)
+    old = dict(b, season=0)  # シーズンが変わった最初の日（まだ進めていない）は、前のシーズンの人望を数えない
+    self.assertEqual(G.call_order(self.world, guild, START, {"a": a, "b": old}, ["a", "b"]), ["a", "b"])
+    self.assertEqual(G.call_order(self.world, guild, START, states, ["a", "b"]), ["b", "a"])
+    self.assertEqual(guild["called"], {"b": "nagano"})
+    b["personality"] = None
+    day = G.Day(self.world, b, START, random.Random(0), guild)
+    day.take_quest("nagano")
+    self.assertIn("長野での人望があるので、先に声がかかった", day.events)
+    a["personality"] = None
+    day = G.Day(self.world, a, START, random.Random(0), guild)
+    day.take_quest("nagano")
+    self.assertEqual(entry["members"], ["b", "a"])  # 人望がなくても、受ける条件は同じ
+    self.assertFalse(any("先に声がかかった" in e for e in day.events))
 
   def test_together_at_the_hunting_ground(self):
     self.world["monsters"]["yeti"].update(hp=50, atk=10)  # 必ず勝てる大物
@@ -2717,6 +2751,53 @@ class PersonalityTest(unittest.TestCase):
     G.start_season(WORLD, state, 2)
     self.assertEqual(state["shards"], {area: 4, "tokai": 1})  # かけらもシーズンをまたいで残る
 
+  def test_outgrown_common_gear_is_offered_at_the_shrine(self):
+    """着けなくなった ★（同じ部位に ★★ 以上がある）は、蔵に入れずに町の社に奉納し、その町の人望が上がる（#404）。"""
+    state = with_personality("diligent")
+    town = state["place"]
+    state["inventory"] = G.instances({"wooden_helm": 1, "iron_helm": 1, "steel_helm": 1})
+    day = day_of(state)
+    day.arrange(town)
+    self.assertEqual(ids(state), ["steel_helm"])
+    self.assertEqual(G.stored(state), [])
+    offer = WORLD["season"]["renown"]["offer"]
+    self.assertEqual(state["renown"], {town: offer * 2})
+    line = next(e for e in day.events if "の社に" in e)
+    self.assertTrue(line.startswith(f"{WORLD['places'][town]['name']}の社に"), line)
+    self.assertIn("編笠", line)
+    self.assertIn("鉢金", line)
+    self.assertTrue(line.endswith(f"を奉納した（人望 +{offer * 2}）"), line)
+    self.assertEqual(G.renown_counts(WORLD, state), [f"{WORLD['places'][town]['name']}: {offer * 2}"])
+    G.start_season(WORLD, state, 2)
+    self.assertEqual(state["renown"], {})  # シーズンが変わると 0 に戻る
+
+  def test_offering_keeps_skilled_and_lone_element_gear(self):
+    world = copy.deepcopy(WORLD)
+    for iid, el in (("x_fire", "flame"), ("x_fire2", "flame")):
+      world["items"][iid] = {"id": iid, "name": iid, "slot": "weapon", "rarity": "common", "atk": 1, "element": el}
+    state = with_personality("diligent")
+    day = G.Day(world, state, START, random.Random(0))
+    fire, fire2, big = (
+      {"id": "x_fire", "skill": None},
+      {"id": "x_fire2", "skill": None},
+      {"id": "steel_sword", "skill": None},
+    )
+    self.assertFalse(day.offerable(fire, [fire, big]))  # 同じ属性の武器がほかにない（店で買い直さないように）
+    self.assertTrue(day.offerable(fire, [fire, fire2, big]))
+    state["inventory"] = [fire, fire2, big, {"id": "sasaho_spear", "skill": None}, {"id": "x_big", "skill": None}]
+    world["items"]["x_big"] = {"id": "x_big", "name": "大槍", "slot": "weapon", "rarity": "rare", "atk": 3}
+    day.region_foes = lambda: []  # 弱点を突ける相手がいない（属性の武器も、強さの順で蔵に回る）
+    day.arrange(state["place"])
+    self.assertEqual(len(G.carried(state)), 3)
+    elements = [world["items"][x["id"]].get("element") for x in G.owned(state)]
+    self.assertEqual(elements.count("flame"), 1)  # 同じ属性の 2 本を、互いを理由に両方は奉納しない
+    helm, steel = {"id": "iron_helm", "skill": "focus"}, {"id": "steel_helm", "skill": None}
+    self.assertFalse(day.offerable(helm, [helm, steel]))  # 追加スキル付きは奉納しない
+    plain = {"id": "iron_helm", "skill": None}
+    self.assertTrue(day.offerable(plain, [plain, steel]))
+    self.assertFalse(day.offerable(plain, [plain, {"id": "wooden_helm", "skill": None}]))  # ★ どうしなら蔵に残す
+    self.assertFalse(day.offerable(steel, [plain, steel]))  # ★★ は奉納しない
+
   def test_old_inventory_format_is_read(self):
     with tempfile.TemporaryDirectory() as d:
       path = Path(d) / "h1.json"
@@ -3178,7 +3259,8 @@ class SkillTest(unittest.TestCase):
     day.quest_foes = lambda q: [{"element": "flame", "trait": None}]  # 炎の物の怪の依頼
     day.arrange(state["place"], {"type": "hunt"})
     self.assertIn(ice, {x["id"] for x in G.carried(state)})  # 弱点を突ける属性の武器は、蔵にしまわない
-    self.assertEqual(len(G.stored(state)), 1)
+    self.assertEqual(len(G.carried(state)), 3)
+    self.assertEqual(len(G.stored(state)) + sum("の社に" in e for e in day.events), 1)  # 余った ★ は蔵か社（#404）
 
   def test_battle_skills(self):
     state = with_personality("brave")

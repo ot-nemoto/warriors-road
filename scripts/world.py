@@ -430,6 +430,13 @@ def _check_season(c: _Check):
     or not all(type(n) is int and n > 0 for n in shards.values())
   ):
     err("season.json: shards の rare・epic・per_stone は、かけらの個数（正の整数）にしてください")
+  renown = season.get("renown")
+  if (
+    not isinstance(renown, dict)
+    or set(renown) != {"offer", "first_call"}
+    or not all(type(n) is int and n > 0 for n in renown.values())
+  ):
+    err("season.json: renown の offer・first_call は人望の数（正の整数）にしてください")
   gold = season.get("treasure_gold")
   if (
     not isinstance(gold, list)

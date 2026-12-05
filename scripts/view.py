@@ -186,6 +186,9 @@ def build_text(world: dict, state: dict) -> str:
   stones = game.stone_counts(world, state)
   if stones:
     detail += ["", "── 原石 ──", *stones]
+  renown = game.renown_counts(world, state)
+  if renown:
+    detail += ["", "── 人望（社への奉納でたまる。シーズンが変わると 0）──", *renown]
   quest = state["quest"]
   if quest and quest["type"] != "patrol":
     detail += ["", "── 受けている依頼 ──", game.quest_text(world, quest)]
