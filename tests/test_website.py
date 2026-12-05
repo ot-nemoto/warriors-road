@@ -418,6 +418,14 @@ class SiteTest(unittest.TestCase):
     self.assertIn("現在は坂東の小田原（玄岳鋼）・東海の浜松（潮風銀）で生成できる。", html)
     for iid in ("shiokaze_tachi", "shiokaze_helmet", "shiokaze_armor", "shiokaze_charm"):
       self.assertIn(f"<td>{WORLD['items'][iid]['name']}</td><td>25%</td>", html)
+    shards = WORLD["season"]["shards"]
+    self.assertIn(  # 手放した★★・★★★はかけらになる（#401）
+      website.html_star_icons(
+        f"手放した★★は {shards['rare']} 個、★★★は {shards['epic']} 個の、その町の地方の原石のかけらになり、"
+        f"かけら {shards['per_stone']} 個で原石 1 個になる。"
+      ),
+      html,
+    )
 
   def test_first_page_is_the_map(self):
     """ホームはなくして、最初のページ（index.html）は絵図（#261）。"""
@@ -952,7 +960,8 @@ class SiteTest(unittest.TestCase):
       website.html_star_icons(escape(trait["text"])), html
     )  # 特性・性格の説明は文章でも出す（スマートフォンでも読める）
     self.assertIn(website.html_star_icons(escape(pers["text"])), html)
-    self.assertIn(f"{escape(game.stone_name(WORLD, 'bando'))}: 2個（かけら 3/10）", html)  # #401
+    per = WORLD["season"]["shards"]["per_stone"]
+    self.assertIn(f"{escape(game.stone_name(WORLD, 'bando'))}: 2個（かけら 3/{per}）", html)  # #401
     label = website.star_icons(escape(view.item_label(WORLD, "steel_sword")))
     self.assertIn(f'<span class="hp-chip hp-r2">{label}', html)  # ★★ の色
     for event in state["last"]["events"]:  # 今日の出来事は全部出す
