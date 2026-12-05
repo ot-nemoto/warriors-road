@@ -10,7 +10,7 @@
   monsters.html       開放した道に出る物の怪と主（地方・海域ごとのタブ。街道の地形の割合・航路・Lv・生息地・性質・属性・強さ。生息地で絞り込める）
   training.html       調練（戦闘シミュレーションの結果）
   guide.html          手引き（能力・もののふの特性・物の怪の性質・属性と相性・戦いの決まりの説明）
-  guild.html          町ごとの口入れ屋の高札（地方ごとのタブ。珍しさで絞り込める。受けられた依頼は 引受済）
+  guild.html          町ごとの口入れ屋の高札（地方ごとのタブ。★ の多い順で、珍しさで絞り込める。受けられた依頼は 引受済）
   heroes/<id>.html    もののふごとの詳細（能力・装備・持ち物・依頼・冒険の記録）
 
 データは .state/（もののふの状態・口入れ屋の受けられた依頼）と world/ から読む。
@@ -123,8 +123,6 @@ th{color:var(--sub);font-weight:normal;font-size:13px;white-space:nowrap}
 .taken{color:var(--hero);white-space:nowrap}
 .free{color:var(--sub);white-space:nowrap}
 .open{color:#15803d;white-space:nowrap}
-.stamp{display:inline-block;padding:1px 8px;border:2.5px solid #c0262d;border-radius:4px;color:#c0262d;font-weight:bold;
-font-size:13px;letter-spacing:.12em;transform:rotate(-8deg);opacity:.85;margin:2px 0 4px;font-family:'Yu Mincho','Hiragino Mincho ProN',serif}
 .filters{display:flex;flex-direction:column;gap:10px}
 .f-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .f-label{font-size:13px;color:var(--sub);width:5.5em}
@@ -564,7 +562,7 @@ def name_html(name: str, en: str | None) -> str:
 
 # ---- 口入れ屋 -------------------------------------------------------------------------------
 def guild_status(world: dict, e: dict, today: date) -> str:
-  """高札の依頼の状態。誰かが受けた依頼は、名前を出さずに「引受済」のスタンプを押す。
+  """高札の依頼の状態。誰かが受けた依頼は、名前を出さずに「引受済」と赤字（.taken）で出す（スタンプではなく、受付中（.open。緑）と同じ文字の大きさ・太さ。#389）。
   受付中なら、受けられる残りの日数。何人かで受ける依頼（#72）は、集まった人数と、集まるのを待つ期限。"""
   party = e.get("party", 1)
   if party > 1 and e["status"] == "open" and e.get("members"):
@@ -575,7 +573,7 @@ def guild_status(world: dict, e: dict, today: date) -> str:
     )
   if e["status"] in ("held", "done", "failed"):
     note = {"done": "明日入れ替え", "failed": "明日また受付"}.get(e["status"])
-    return '<span class="stamp">引受済</span>' + (f'<div class="note">{note}</div>' if note else "")
+    return '<span class="taken">引受済</span>' + (f'<div class="note">{note}</div>' if note else "")
   last = game.last_open_day(world, e)
   left = (last - today).days
   if left < 0:
@@ -601,7 +599,8 @@ def build_guild(world: dict, entries: list[tuple[dict, dict]], today: date, guil
   def card(town: str) -> str:
     p = places[town]
     rows = []
-    for e in guild.get("towns", {}).get(town, []):
+    # ★ の多い順（同じ ★ なら高札に並んでいる順）。並べ替えるのは見せるときだけで、高札のデータの順は変えない（#389）
+    for e in sorted(guild.get("towns", {}).get(town, []), key=lambda e: -e["rank"]):
       mark, _, rest = game.quest_text(world, e).partition(" ")
       notes = (
         ([f"{e['party']} 人で受ける依頼（Lv{e.get('min_level')} から）"] if e.get("party", 1) > 1 else [])
