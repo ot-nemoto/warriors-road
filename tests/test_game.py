@@ -1300,10 +1300,10 @@ class PartyQuestTest(unittest.TestCase):
     a, b = self.hero("a"), self.hero("b")
     for st in (a, b):
       st["personality"] = None
-      st["renown"] = {"nagano": 1}  # 貼られた日は、人望のあるもののふだけが入れる（#404）
+      st["renown"] = {"nagano": 1}  # 人望があっても、その日に先に動いていなければ（call_order）日誌には出さない（#404）
       day = G.Day(self.world, st, START, random.Random(0), guild)
       day.take_quest("nagano")
-      self.assertIn("長野での人望があるので、先に声がかかった", day.events)
+      self.assertFalse(any("先に声がかかった" in e for e in day.events))
     self.assertEqual(entry["members"], ["a", "b"])
     self.assertEqual(entry["status"], "held")
     self.assertEqual(entry["gather_until"], (START + timedelta(days=2)).isoformat())  # 3 日のうちに集まる
@@ -1326,9 +1326,19 @@ class PartyQuestTest(unittest.TestCase):
     guild["towns"]["nagano"] = []  # 大物の依頼がなければ、順番は変えない
     self.assertEqual(G.call_order(self.world, guild, START, states, ["a", "c", "low", "b"]), ["a", "c", "low", "b"])
     entry = self.elite_entry(guild)
+    old = dict(b, season=0)  # シーズンが変わった最初の日（まだ進めていない）は、前のシーズンの人望を数えない
+    self.assertEqual(G.call_order(self.world, guild, START, {"a": a, "b": old}, ["a", "b"]), ["a", "b"])
+    self.assertEqual(G.call_order(self.world, guild, START, states, ["a", "b"]), ["b", "a"])
+    self.assertEqual(guild["called"], {"b": "nagano"})
+    b["personality"] = None
+    day = G.Day(self.world, b, START, random.Random(0), guild)
+    day.take_quest("nagano")
+    self.assertIn("長野での人望があるので、先に声がかかった", day.events)
     a["personality"] = None
-    G.Day(self.world, a, START, random.Random(0), guild).take_quest("nagano")
-    self.assertEqual(entry["members"], ["a"])  # 人望がなくても、受ける条件は同じ
+    day = G.Day(self.world, a, START, random.Random(0), guild)
+    day.take_quest("nagano")
+    self.assertEqual(entry["members"], ["b", "a"])  # 人望がなくても、受ける条件は同じ
+    self.assertFalse(any("先に声がかかった" in e for e in day.events))
 
   def test_together_at_the_hunting_ground(self):
     self.world["monsters"]["yeti"].update(hp=50, atk=10)  # 必ず勝てる大物
@@ -2774,6 +2784,13 @@ class PersonalityTest(unittest.TestCase):
     )
     self.assertFalse(day.offerable(fire, [fire, big]))  # 同じ属性の武器がほかにない（店で買い直さないように）
     self.assertTrue(day.offerable(fire, [fire, fire2, big]))
+    state["inventory"] = [fire, fire2, big, {"id": "sasaho_spear", "skill": None}, {"id": "x_big", "skill": None}]
+    world["items"]["x_big"] = {"id": "x_big", "name": "大槍", "slot": "weapon", "rarity": "rare", "atk": 3}
+    day.region_foes = lambda: []  # 弱点を突ける相手がいない（属性の武器も、強さの順で蔵に回る）
+    day.arrange(state["place"])
+    self.assertEqual(len(G.carried(state)), 3)
+    elements = [world["items"][x["id"]].get("element") for x in G.owned(state)]
+    self.assertEqual(elements.count("flame"), 1)  # 同じ属性の 2 本を、互いを理由に両方は奉納しない
     helm, steel = {"id": "iron_helm", "skill": "focus"}, {"id": "steel_helm", "skill": None}
     self.assertFalse(day.offerable(helm, [helm, steel]))  # 追加スキル付きは奉納しない
     plain = {"id": "iron_helm", "skill": None}

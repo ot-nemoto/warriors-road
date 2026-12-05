@@ -118,27 +118,30 @@ def renowned(world: dict, state: dict, town: str) -> bool:
 def call_order(world: dict, guild: dict, d: date, states: dict[str, dict], order: list[str]) -> list[str]:
   """その日にもののふを進める順番（#404）。町にいて、その町の人望が first_call 以上で、その町の高札に入れる大物・主の依頼
   （受付中で、Lv が min_level 以上）があるもののふを先にする。ほかは order のまま（受ける条件は変えない。早い者勝ちの順だけ）。
-  人望のあるもののふのいる町は、ここで先にその日の高札にする。"""
-  towns = sorted(
-    {st["place"] for st in states.values() if st["place"] in world["towns"] and renowned(world, st, st["place"])}
-  )
-  if not towns:
+  人望のあるもののふのいる町は、ここで先にその日の高札にする。先にしたもののふと町は guild["called"] に入れる
+  （日誌の「先に声がかかった」に使う。その日だけで、保存しない）。"""
+  season = season_of(world, d)
+  # シーズンが変わった最初の日は、前のシーズンの人望を数えない（人望を 0 に戻すのは、そのもののふを進めるとき）
+  ready = {
+    hid: st
+    for hid, st in states.items()
+    if st.get("season") == season and st["place"] in world["towns"] and renowned(world, st, st["place"])
+  }
+  guild["called"] = {}
+  if not ready:
     return order
-  refresh_guild(world, guild, d, season_of(world, d), towns)
-
-  def first(hid: str) -> bool:
-    st = states[hid]
+  try:
+    refresh_guild(world, guild, d, season, sorted({st["place"] for st in ready.values()}))
+  except Exception:  # noqa: BLE001  高札を先に作れなくても、その日は順番を変えずに進める（失敗はもののふごとに扱う）
+    return order
+  for hid, st in ready.items():
     town = st["place"]
-    return (
-      town in towns
-      and renowned(world, st, town)
-      and any(
-        e.get("party", 1) > 1 and e["status"] == "open" and st["hero"]["level"] >= e.get("min_level", 0)
-        for e in guild["towns"].get(town, [])
-      )
-    )
-
-  return sorted(order, key=lambda hid: not first(hid))
+    if any(
+      e.get("party", 1) > 1 and e["status"] == "open" and st["hero"]["level"] >= e.get("min_level", 0)
+      for e in guild["towns"].get(town, [])
+    ):
+      guild["called"][hid] = town
+  return sorted(order, key=lambda hid: hid not in guild["called"])
 
 
 def renown_counts(world: dict, state: dict) -> list[str]:
@@ -1655,7 +1658,10 @@ class Day:
           keep.append(x)
         else:
           store.append(x)
-    offered = [x for x in store if self.offerable(x, keep + store)]
+    offered: list[dict] = []
+    for x in store:  # 1 つずつ決める（奉納すると決めた武具は、ほかの武具の「同じ属性の武器」に数えない）
+      if self.offerable(x, [y for y in keep + store if not any(y is o for o in offered)]):
+        offered.append(x)
     store = [x for x in store if not any(x is y for y in offered)]
     moved = len([x for x in store if any(x is y for y in carried(state))])
     state["inventory"], state["storage"] = keep, store
@@ -1921,7 +1927,8 @@ class Day:
         entry = min(entries, key=lambda e: tuple(f(e, level) for f in order))
       else:
         entry = self.rng.choice(entries)
-      called = entry.get("party", 1) > 1 and renowned(self.world, self.state, town)  # 人望で先に動いた（#404）
+      # 人望で、その日のうちで先に動いた（call_order。#404）
+      called = entry.get("party", 1) > 1 and (self.guild.get("called") or {}).get(self.state["id"]) == town
       if entry.get("party", 1) > 1:  # 何人かの依頼: 枠に入る（そろったら受注中）
         entry.setdefault("members", []).append(self.state["id"])
         if not entry.get("gather_until"):

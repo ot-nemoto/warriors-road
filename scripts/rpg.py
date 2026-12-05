@@ -95,6 +95,7 @@ def advance_heroes(world: dict, loaded: dict, today: date, actions: int | None, 
           others[h].update(st)
         others.pop(hid, None)  # 進められなかったもののふとは、もう一緒に戦わない
   guild.pop("levels", None)  # その日の朝の居場所と Lv は保存しない
+  guild.pop("called", None)  # その日に先に動いたもののふも保存しない（#404）
   return errors
 
 
