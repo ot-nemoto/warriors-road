@@ -1712,7 +1712,7 @@ def build_guide(world: dict) -> str:
     weights = dict(rank["item"])
     if weights.get("rare"):
       chance_ = weights["rare"] / sum(weights.values()) if rare_drops else 0
-      quest_loot.append((escape(rank["mark"]), percent(chance_), percent(1 - (1 - chance_) ** 2)))
+      quest_loot.append((escape(rank["mark"]), percent(chance_)))
   party = cfg["party"]
   stones, shards = cfg["party_stones"], cfg["shards"]
   party_loot = []
@@ -1761,8 +1761,8 @@ def build_guide(world: dict) -> str:
       )
       + "<p>宝箱を 1 つ開けたときの中身の割合（行ごとに合計 100%）。1 行動あたりの確率は、宝箱の確率 × 中身の割合。"
       "宝箱から出る★★武具と原石は散策した町、または出発した町で決まる。</p>"
-      + table(("通常依頼の達成報告1回", "★★武具", "★★武具（強運）"), quest_loot)
-      + "<p>依頼から出る★★武具は依頼元の町で決まる。強運は通常依頼の武具が外れたとき、もう1回引く。</p>"
+      + table(("通常依頼の達成報告1回", "★★武具"), quest_loot)
+      + "<p>依頼から出る★★武具は依頼元の町で決まる。特性「強運」のもののふは、外れたときにもう 1 回、同じ確率で引く。</p>"
       + table(("討伐成功1回", "一行の褒美", "各自の確率"), party_loot)
       + "<p>原石を受け取る人は参加者の中から均等に決める。原石の地方と武具の候補は依頼元の町で決まる。</p>"
       + '<h4 class="sub">原石のかけら</h4>'

@@ -799,6 +799,8 @@ class SiteTest(unittest.TestCase):
     self.assertIn("<td>散策の宝箱</td><td>20%</td><td>2%</td><td>25%</td><td>53%</td>", html)
     self.assertIn("<td>移動の宝箱</td><td>12.5%</td><td>1.25%</td><td>24%</td><td>62.25%</td>", html)
     self.assertIn("戦いでは武具・原石は出ない（経験値とお金だけ）", html)
+    self.assertIn(website.html_star_icons("<th>通常依頼の達成報告1回</th><th>★★武具</th></tr>"), html)  # 強運は別の判定
+    self.assertIn(website.html_star_icons("<td>★★</td><td>10%</td></tr>"), html)
 
   def test_guide_shows_loot_when_chests_or_rares_are_disabled(self):
     world = copy.deepcopy(WORLD)
@@ -814,7 +816,7 @@ class SiteTest(unittest.TestCase):
     self.assertIn(website.html_star_icons("今は★★以上の武具の配布を止めています"), html)
     self.assertIn("<td>散策の宝箱</td><td>0%</td><td>2%</td><td>25%</td><td>73%</td>", html)
     self.assertIn("<td>移動の宝箱</td><td>0%</td><td>1.25%</td><td>24%</td><td>74.75%</td>", html)
-    self.assertIn(website.html_star_icons("<td>★★★</td><td>0%</td><td>0%</td>"), html)
+    self.assertIn(website.html_star_icons("<td>★★★</td><td>0%</td></tr>"), html)
     self.assertIn("<td>大物</td><td>原石 1 個を 1 人に</td><td>原石 50%、武具 0%</td>", html)
     self.assertIn("<td>主</td><td>原石 3 個を 1 人に</td><td>原石 33.3333%、武具 0%</td>", html)
 
