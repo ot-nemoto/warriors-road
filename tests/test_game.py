@@ -1666,9 +1666,17 @@ class StateFileTest(unittest.TestCase):
       path = Path(d) / "h1.json"
       G.save_state(state, path)
       ss = G.load_state(WORLD, path)["season_stats"]
+      state["inbox"] = ["一緒に戦った", "雪女〔凶暴〕を倒した (+9EXP)"]  # まだ記録に届いていない、仲間と討った大物
+      state["journal"] = state["journal"][1:2]  # 前の日の記録は消えている（数えられない分は、どちらにも入れない）
+      G.save_state(state, path)
+      short = G.load_state(WORLD, path)["season_stats"]
     self.assertEqual(
       {k: ss[k] for k in ("kills", "elite_kills", "boss_kills", "quests_done", "hunts_done", "delivers_done")},
       {"kills": 9, "elite_kills": 1, "boss_kills": 1, "quests_done": 4, "hunts_done": 3, "delivers_done": 1},
+    )
+    self.assertEqual(
+      {k: short[k] for k in ("elite_kills", "boss_kills", "hunts_done", "delivers_done")},
+      {"elite_kills": 1, "boss_kills": 1, "hunts_done": 0, "delivers_done": 1},
     )
 
   def test_load_renews_quest_texts_with_old_monster_names(self):

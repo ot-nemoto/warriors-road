@@ -123,35 +123,40 @@ def new_season_stats() -> dict:
 
 
 KILLED = re.compile(r"(.+?)(?:〔[^〕]*〕)?を倒した")
-HUNT_DONE = re.compile(
-  r"^依頼達成！.*(体討伐|を討つ)）"
-)  # 討伐の依頼の文は「〜を N体討伐」「〜を討つ」（quest_detail。前の形式も同じ）
+# 討伐の依頼の文は「〜を N体討伐」「〜を討つ」、配達は「〜へ〇〇を届ける」（quest_detail。前の形式も同じ）
+HUNT_DONE = re.compile(r"^依頼達成！.*(体討伐|を討つ)）")
+DELIVER_DONE = re.compile(r"^依頼達成！.*を届ける）")
 
 
 def split_season_stats(world: dict, state: dict) -> None:
-  """#396 より前の状態には、大物・主を倒した数と、討伐・配達ごとの依頼達成がない。今シーズンの冒険の記録から数える
-  （記録は 30 日分あり、今シーズンの日は全部残っている）。依頼達成の配達は、合計から討伐を引いた数。"""
+  """#396 より前の状態には、大物・主を倒した数と、討伐・配達ごとの依頼達成がない。今シーズンの冒険の記録と、
+  まだ記録に届いていない出来事（inbox。一緒に戦った仲間の分など）から数える。記録は 30 日分（JOURNAL_DAYS）なので、
+  それより前の日の分は数えられない（どちらにも入れない）。#396 の時点では、どのもののふも今シーズンの日が全部残っている。"""
   ss = state["season_stats"]
   kinds = {
     m["name"]: "elite_kills" if m.get("elite") else "boss_kills"
     for m in world["monsters"].values()
     if m.get("elite") or m.get("boss")
   }
-  counts = {"elite_kills": 0, "boss_kills": 0}
-  hunts = 0
-  for entry in state.get("journal") or []:
-    if state["season"] is None or season_of(world, date.fromisoformat(entry["date"])) != state["season"]:
-      continue
-    for event in entry["text"].split(" / "):
-      killed = KILLED.match(event)
-      if killed and killed.group(1) in kinds:
-        counts[kinds[killed.group(1)]] += 1
-      if HUNT_DONE.match(event):
-        hunts += 1
+  counts = {"elite_kills": 0, "boss_kills": 0, "hunts_done": 0, "delivers_done": 0}
+  events = [
+    event
+    for entry in state.get("journal") or []
+    if state["season"] is not None and season_of(world, date.fromisoformat(entry["date"])) == state["season"]
+    for event in entry["text"].split(" / ")
+  ] + list(state.get("inbox") or [])
+  for event in events:
+    killed = KILLED.match(event)
+    if killed and killed.group(1) in kinds:
+      counts[kinds[killed.group(1)]] += 1
+    if HUNT_DONE.match(event):
+      counts["hunts_done"] += 1
+    elif DELIVER_DONE.match(event):
+      counts["delivers_done"] += 1
   ss["elite_kills"] = min(counts["elite_kills"], ss["kills"])
   ss["boss_kills"] = min(counts["boss_kills"], ss["kills"] - ss["elite_kills"])
-  ss["hunts_done"] = min(hunts, ss["quests_done"])
-  ss["delivers_done"] = ss["quests_done"] - ss["hunts_done"]
+  ss["hunts_done"] = min(counts["hunts_done"], ss["quests_done"])
+  ss["delivers_done"] = min(counts["delivers_done"], ss["quests_done"] - ss["hunts_done"])
 
 
 def start_town(world: dict, hero_id: str, season: int | None) -> str:
