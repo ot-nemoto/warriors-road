@@ -342,6 +342,7 @@ class QuestTest(unittest.TestCase):
       day_of(state).visit_town(TOWN)
     self.assertIsNone(state["quest"])
     self.assertEqual(state["season_stats"]["quests_done"], 1)
+    self.assertEqual((state["season_stats"]["hunts_done"], state["season_stats"]["delivers_done"]), (1, 0))  # #396
     self.assertGreaterEqual(state["hero"]["gold"], gold + quest["reward"]["gold"])
 
   def test_deliver_completes_on_arrival(self):
@@ -364,6 +365,7 @@ class QuestTest(unittest.TestCase):
     day_of(state).visit_town(to)
     self.assertIsNone(state["quest"])
     self.assertEqual(state["home_town"], to)
+    self.assertEqual((state["season_stats"]["hunts_done"], state["season_stats"]["delivers_done"]), (0, 1))  # #396
 
   def test_same_quest_is_not_taken_twice_a_day(self):
     state = play(1, actions=0)
@@ -1328,6 +1330,10 @@ class PartyQuestTest(unittest.TestCase):
       self.assertEqual(st["quest"]["progress"], 1)
     self.assertEqual(a["hero"]["gold"] - gold_a, self.world["monsters"]["yeti"]["gold"] // 2)
     self.assertTrue(any("雪女〔凶暴〕を倒した" in e for e in a["inbox"]))  # a の日誌には、次に進めるときに届く
+    for st in (a, b):  # 大物は討伐数の合計にも、大物の数にも入る（#396）
+      ss = st["season_stats"]
+      self.assertEqual((ss["elite_kills"], ss["boss_kills"]), (1, 0))
+      self.assertGreaterEqual(ss["kills"], 1)
 
   def test_party_rewards_go_to_different_members(self):
     for kind, size, stone_count in (("elite", 2, 1), ("boss", 3, 3)):
@@ -1625,6 +1631,53 @@ class StateFileTest(unittest.TestCase):
       path = Path(d) / "h1.json"
       G.save_state(state, path)
       self.assertEqual(G.load_state(WORLD, path), state)
+
+  def test_load_splits_old_season_stats_from_the_journal(self):
+    """#396 より前の状態は、今シーズンの冒険の記録から、大物・主を倒した数と討伐・配達の依頼達成を数える。"""
+    state = play(3)
+    for key in ("elite_kills", "boss_kills", "hunts_done", "delivers_done"):
+      del state["season_stats"][key]
+    state["season_stats"].update(kills=9, quests_done=4)
+    day = START.isoformat()
+    state["journal"] = [
+      {
+        "date": day,
+        "actions": 3,
+        "text": "雪女〔凶暴〕を倒した (+9EXP) / 野犬を倒した (+1EXP) / 依頼達成！★ 野犬の討伐（長野と甲府の間の道で野犬を1体討伐）（+24文）",
+      },
+      {
+        "date": day,
+        "actions": 3,
+        "text": "酒呑童子を倒した (+9EXP) / 依頼達成！★ 海苔の配達（甲府へ海苔を届ける）（+48文）",
+      },
+      {"date": day, "actions": 3, "text": "依頼達成！★★ 主の討伐（大江山の酒呑童子を討つ）（+320文）"},
+      {
+        "date": day,
+        "actions": 3,
+        "text": "依頼達成！★ 討伐（カルンとエクエスの間の道で野犬を3体討伐）（+40G）",
+      },  # 前の形式
+      {
+        "date": (START - timedelta(days=1)).isoformat(),
+        "actions": 3,
+        "text": "雪女を倒した / 依頼達成！★ 野犬の討伐（長野と甲府の間の道で野犬を1体討伐）",
+      },
+    ]  # 最後の日は前のシーズン（シーズン 0）なので数えない
+    with tempfile.TemporaryDirectory() as d:
+      path = Path(d) / "h1.json"
+      G.save_state(state, path)
+      ss = G.load_state(WORLD, path)["season_stats"]
+      state["inbox"] = ["一緒に戦った", "雪女〔凶暴〕を倒した (+9EXP)"]  # まだ記録に届いていない、仲間と討った大物
+      state["journal"] = state["journal"][1:2]  # 前の日の記録は消えている（数えられない分は、どちらにも入れない）
+      G.save_state(state, path)
+      short = G.load_state(WORLD, path)["season_stats"]
+    self.assertEqual(
+      {k: ss[k] for k in ("kills", "elite_kills", "boss_kills", "quests_done", "hunts_done", "delivers_done")},
+      {"kills": 9, "elite_kills": 1, "boss_kills": 1, "quests_done": 4, "hunts_done": 3, "delivers_done": 1},
+    )
+    self.assertEqual(
+      {k: short[k] for k in ("elite_kills", "boss_kills", "hunts_done", "delivers_done")},
+      {"elite_kills": 1, "boss_kills": 1, "hunts_done": 0, "delivers_done": 1},
+    )
 
   def test_load_renews_quest_texts_with_old_monster_names(self):
     """物の怪の名前を変える前（#253）に受けた依頼は、読み込むときに今の名前の文にする。"""

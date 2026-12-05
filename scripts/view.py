@@ -26,11 +26,26 @@ HIGHLIGHTS = (
 POTIONS_ONLY = re.compile(r"で丸薬\d+個を買った$")  # 丸薬だけを買った日は、目立つ出来事にしない（#382）
 TEASERS = ("新しい依頼を探している…", "次の町を目指している…", "腕が鳴る…")
 RANKING_TOP = 10  # 番付の順位表に出す人数（同じ順位でも 10 人で切る。並びは登録の早い順）
+
+
+def stat(key: str):
+  return lambda s: s["season_stats"][key]
+
+
+def monster_kills(s: dict) -> int:
+  """大物・主を除いて倒した物の怪の数。"""
+  ss = s["season_stats"]
+  return ss["kills"] - ss["elite_kills"] - ss["boss_kills"]
+
+
 RANKINGS = (  # (見出し, 並べる値, 表示する値, 単位)
   ("レベル", lambda s: s["hero"]["level"], lambda s: s["hero"]["level"], ""),
-  ("討伐数", lambda s: s["season_stats"]["kills"], lambda s: s["season_stats"]["kills"], "体"),
-  ("依頼達成", lambda s: s["season_stats"]["quests_done"], lambda s: s["season_stats"]["quests_done"], "件"),
-  ("珍しい武具", lambda s: len(s["season_stats"]["rares"]), lambda s: len(s["season_stats"]["rares"]), "個"),
+  # 討伐は物の怪・大物・主に、依頼達成は討伐・配達に分ける（#396）
+  ("物の怪討伐数", monster_kills, monster_kills, "体"),
+  ("大物討伐数", stat("elite_kills"), stat("elite_kills"), "体"),
+  ("主討伐数", stat("boss_kills"), stat("boss_kills"), "体"),
+  ("依頼達成（討伐）", stat("hunts_done"), stat("hunts_done"), "件"),
+  ("依頼達成（配達）", stat("delivers_done"), stat("delivers_done"), "件"),
 )
 
 
