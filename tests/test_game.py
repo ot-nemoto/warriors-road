@@ -3447,6 +3447,13 @@ class SkillTest(unittest.TestCase):
         self.assertLess(spd, 2 * half["spd"])
         self.assertEqual(day.ready(half, W.trait_effect(half))["hero_hits"], 2 if skill else 1)
 
+  def test_beast_hunt_traits_match_the_skill_text(self):
+    """狩人の守りが効く性質（BEAST_TRAITS）は、どれも物の怪の性質にあり、スキルのしくみの文に名前が出る（#412）。"""
+    logic = WORLD["skills"]["beast_hunt"]["logic"]
+    for t in G.BEAST_TRAITS:
+      self.assertIn(t, WORLD["traits"])
+      self.assertIn(WORLD["traits"][t]["name"], logic)
+
   def test_beast_hunt_boosts_damage_against_beast_traits(self):
     """狩人の守り: 性質が硬い・再生・群れ・凶暴・手負いの物の怪に、与えるダメージを value 倍にする（#412）。"""
     value = WORLD["skills"]["beast_hunt"]["value"]

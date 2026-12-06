@@ -31,7 +31,7 @@ def make_hero(
   state["personality"] = personality
   state["hero"]["level"] = level
   game.set_base_stats(world, state)  # レベルと特性で決まる能力（レベルアップを繰り返したのと同じ）
-  state["inventory"] = [{"id": g.split(":")[0], "skill": (g.split(":") + [None])[1]} for g in gear]
+  state["inventory"] = [{"id": g.partition(":")[0], "skill": g.partition(":")[2] or None} for g in gear]
   state["hero"].update(potions=potions, hp=game.stats(world, state)["max_hp"], exp=0)
   return state
 

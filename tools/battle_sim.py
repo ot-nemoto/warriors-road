@@ -193,8 +193,15 @@ def main() -> int:
     iid, _, skill = g.partition(":")
     if iid not in world["items"]:
       raise SystemExit(f"装備 {iid!r} がありません")
-    if skill and world["skills"].get(skill, {}).get("slot") != world["items"][iid]["slot"]:
-      raise SystemExit(f"スキル {skill!r} は、{world['items'][iid]['name']}の部位に付けられません")
+    item = world["items"][iid]
+    if not skill:
+      continue
+    if skill not in world["skills"]:
+      raise SystemExit(f"スキル {skill!r} がありません")
+    if world["skills"][skill]["slot"] != item["slot"] or skill == item.get("fixed_skill"):
+      raise SystemExit(f"スキル {skill!r} は、{item['name']}に付けられません（部位が違うか、固定のスキルと同じ）")
+    if item["rarity"] not in (world.get("skill_prices") or {}):
+      raise SystemExit(f"{item['name']}には、追加のスキルが付きません（鍛冶で付けられる珍しさではない）")
   if a.trait != "all" and a.trait not in world["season"]["hero_traits"]:
     raise SystemExit(f"特性 {a.trait!r} がありません（{'/'.join(sorted(world['season']['hero_traits']))}）")
   traits = sorted(world["season"]["hero_traits"]) if a.trait == "all" else [a.trait]

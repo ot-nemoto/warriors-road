@@ -30,6 +30,9 @@ class BattleSimTest(unittest.TestCase):
       state["inventory"], [{"id": "steel_sword", "skill": "crit_art"}, {"id": "tosei_gusoku", "skill": None}]
     )
     self.assertEqual(B.gear_name(WORLD, "steel_sword:crit_art"), "業物の太刀〔会心の心得〕")
+    self.assertEqual(
+      B.make_hero(WORLD, "lucky", 10, ["steel_sword:"], 3)["inventory"], [{"id": "steel_sword", "skill": None}]
+    )
 
   def test_boss_and_elites_need_a_party(self):
     # ふつう（能力の伸びない強運）・装備なし・丸薬 3 個、性格は 1 人ずつ順に（#72）:
