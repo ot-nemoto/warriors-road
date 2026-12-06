@@ -106,7 +106,7 @@ LEVEL_UP_KEYS = {
   "exp_base": (float, 0.01, BIG),
   "exp_power": (float, 0.01, 10),
 }
-POTION_KEYS = {"price": (int, 1, BIG), "heal_rate": (float, 0.01, 1), "keep": (int, 0, BIG)}
+POTION_KEYS = {"price": (int, 1, BIG), "heal_rate": (float, 0.01, 1), "keep": (int, 0, BIG), "buy": (int, 0, BIG)}
 # 何人かで受ける依頼（#72）: 大物・主の人数、集まるのを待つ日数、主が目覚めるまでに討つ大物の数
 PARTY_KEYS = {
   "elite": (int, 1, 10),
@@ -409,6 +409,10 @@ def _check_season(c: _Check):
       if not ok or isinstance(value, bool) or not low <= value <= high:
         name = "整数" if kind is int else "数"
         err(f"{where}: {key} は {low}〜{high} の{name}にしてください")
+  potion = season.get("potion")
+  if isinstance(potion, dict) and type(potion.get("buy")) is int and type(potion.get("keep")) is int:
+    if potion["buy"] > potion["keep"]:
+      err("season.json: potion の buy（店で買う丸薬の数）は keep（持てる数）以下にしてください")
   for key in ("rest", "scenery"):
     texts = season.get(key)
     if not isinstance(texts, list) or not texts or not all(isinstance(t, str) and t for t in texts):
@@ -426,10 +430,12 @@ def _check_season(c: _Check):
   shards = season.get("shards")
   if (
     not isinstance(shards, dict)
-    or set(shards) != {"rare", "epic", "per_stone"}
+    or set(shards) != {"rare", "epic", "per_stone", "price"}
     or not all(type(n) is int and n > 0 for n in shards.values())
   ):
-    err("season.json: shards の rare・epic・per_stone は、かけらの個数（正の整数）にしてください")
+    err(
+      "season.json: shards の rare・epic・per_stone（かけらの個数）と price（原石にする代金）は、正の整数にしてください"
+    )
   renown = season.get("renown")
   if (
     not isinstance(renown, dict)
@@ -864,9 +870,6 @@ def _check_personalities(c: _Check):
     for key in ("inn_below", "potion_below"):
       if not _rate_ok(p.get(key)):
         err(f"{where}: {key} は 0〜1 の数（HP の割合）にしてください")
-    first = p.get("potions_first")
-    if not isinstance(first, int) or isinstance(first, bool) or first < 0:
-      err(f"{where}: potions_first（装備より先に買う丸薬の数）は 0 以上の整数にしてください")
     quest = p.get("quest")
     lv = quest.get("levels") if isinstance(quest, dict) else None
     if (
@@ -891,13 +894,10 @@ def _check_personalities(c: _Check):
     sk = p.get("skill")
     rarities = c.raw.get("rarities") if isinstance(c.raw.get("rarities"), list) else []
     if not isinstance(sk, dict):
-      err(f"{where}: skill（スキルを付ける条件。from・margin・prefer）を書いてください")
+      err(f"{where}: skill（スキルを付ける条件。from・prefer）を書いてください")
     else:
       if sk.get("from") not in rarities or sk.get("from") == COMMON:
         err(f"{where}: skill.from は、スキルを付ける装備の珍しさの下限（common 以外）にしてください")
-      margin = sk.get("margin")
-      if not isinstance(margin, (int, float)) or isinstance(margin, bool) or margin < 1:
-        err(f"{where}: skill.margin は 1 以上の数（余裕の倍率）にしてください")
       prefer = sk.get("prefer")
       slots_of = {
         k.get("id"): k.get("slot") for k in (c.raw.get("skills") or []) if isinstance(k, dict) and k.get("id")
