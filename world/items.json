@@ -26,6 +26,7 @@
   {"id": "study", "name": "稽古", "slot": "helmet", "text": "経験を積みやすい", "logic": "物の怪の経験値 × value", "value": 1.1},
   {"id": "see_through", "name": "見破り", "slot": "helmet", "text": "幻を見破る", "logic": "性質「幻」で攻撃が外れる確率を 0% にする", "counter": {"trait": "phantom"}},
   {"id": "pathfinder", "name": "道しるべ", "slot": "helmet", "text": "化かされても道に迷わない", "logic": "性質「化かし」で道に迷う確率を 0% にする", "counter": {"trait": "trick"}},
+  {"id": "vital_eye", "name": "急所見", "slot": "helmet", "text": "硬い物の怪の急所を見抜く", "logic": "性質「硬い」の物の怪の守りを value 倍にして攻撃する", "value": 0.8, "counter": {"trait": "armored"}},
   {"id": "swarm_guard", "name": "群れ払い", "slot": "shield", "text": "群れの攻撃を減らす", "logic": "性質「群れ」の攻撃回数を 1 回減らす", "counter": {"trait": "swarm"}},
   {"id": "deflect", "name": "受け流し", "slot": "shield", "text": "凶暴な攻撃をいなす", "logic": "性質「凶暴」の攻撃の増え分を 0 にする", "counter": {"trait": "fierce"}},
   {"id": "counter", "name": "返し技", "slot": "shield", "text": "受けたらやり返す", "logic": "攻撃を受けたとき value の確率で、もののふが 1 回攻撃する", "value": 0.2},
@@ -38,6 +39,8 @@
   {"id": "hardship", "name": "耐えの修行", "slot": "shield", "text": "苦しい戦いから学ぶ", "logic": "HP を半分以上削られて勝った戦いは、経験値 × value", "value": 1.2},
   {"id": "calm_beast", "name": "鎮め", "slot": "shield", "text": "手負いの物の怪の荒れを鎮める", "logic": "性質「手負い」の攻撃の増え分を 0 にする", "counter": {"trait": "wounded"}},
   {"id": "seal_drain", "name": "精気封じ", "slot": "shield", "text": "精気を吸わせない", "logic": "性質「精気吸い」の物の怪が、攻撃で HP を戻さなくなる（受けたもののふが持っていれば効く）", "counter": {"trait": "drain"}},
+  {"id": "zanshin", "name": "残心", "slot": "shield", "text": "会心の一撃のあとも隙を見せない", "logic": "自分の番に会心の一撃が出たら、その直後の物の怪の番に受けるダメージを value 倍にする", "value": 0.5},
+  {"id": "light_step", "name": "身軽", "slot": "shield", "text": "軽い身のこなしで先に動く", "logic": "2 回攻撃できるかと、物の怪より先に攻撃するかを決めるときだけ、素早さを value 倍として比べる", "value": 1.05},
   {"id": "anti_theft", "name": "盗みよけ", "slot": "accessory", "text": "お金を盗まれない", "logic": "性質「盗み」で銭を盗まれる確率を 0% にする", "counter": {"trait": "thief"}},
   {"id": "first_move", "name": "先駆け", "slot": "accessory", "text": "最初に必ず攻撃する", "logic": "戦いの最初の番だけ、もののふが先に攻撃する"},
   {"id": "decoy", "name": "身代わり", "slot": "accessory", "text": "1 度だけ攻撃を肩代わりする", "logic": "1 日 1 回、受けたダメージを 0 にする"},
@@ -49,7 +52,8 @@
   {"id": "haggle", "name": "値切り", "slot": "accessory", "text": "店で安く買える", "logic": "店・旅籠・鍛冶屋の値段 × value（切り上げ）", "value": 0.9},
   {"id": "inspiration", "name": "悟り", "slot": "accessory", "text": "会心の一撃から学ぶ", "logic": "会心の一撃で倒したら、経験値 × value", "value": 1.5},
   {"id": "ward_bind", "name": "護符", "slot": "accessory", "text": "金縛りを寄せつけない", "logic": "性質「金縛り」で番を休む確率を 0% にする", "counter": {"trait": "bind"}},
-  {"id": "purify", "name": "お祓い", "slot": "accessory", "text": "祟りを祓う", "logic": "性質「祟り」で攻撃が下がらない（倒したときの御守に付いていれば効く）", "counter": {"trait": "curse"}}
+  {"id": "purify", "name": "お祓い", "slot": "accessory", "text": "祟りを祓う", "logic": "性質「祟り」で攻撃が下がらない（倒したときの御守に付いていれば効く）", "counter": {"trait": "curse"}},
+  {"id": "beast_hunt", "name": "狩人の守り", "slot": "accessory", "text": "獣を狩る者のお守り", "logic": "性質が硬い・再生・群れ・凶暴・手負いのどれかの物の怪に、与えるダメージを value 倍にする", "value": 1.05}
  ],
  "items": [
   {"id": "iron_sword", "name": "打刀", "slot": "weapon", "rarity": "common", "atk": 1, "price": 400, "text": "町の鍛冶屋が、ふつうに打った刀。ふつうがいちばん折れない、と鍛冶屋は言う"},

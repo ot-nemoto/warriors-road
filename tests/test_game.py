@@ -3136,7 +3136,12 @@ class SkillTest(unittest.TestCase):
     for sk in WORLD["skills"].values():
       by_slot.setdefault(sk["slot"], []).append(sk["id"])
     self.assertEqual(sorted(by_slot), sorted(W.SLOTS))
-    sizes = dict.fromkeys(("weapon", "helmet", "shield", "accessory"), 12)  # 対策を #362・#368・#370 で足した
+    sizes = {
+      "weapon": 12,
+      "helmet": 13,
+      "shield": 14,
+      "accessory": 13,
+    }  # 対策を #362・#368・#370、流派の分を #412 で足した
     for slot, ids in by_slot.items():
       self.assertEqual(len(ids), sizes[slot], slot)
     self.assertFalse([sk["id"] for sk in WORLD["skills"].values() if "kind" in sk])  # 系統はなくした（#366）
@@ -3405,6 +3410,98 @@ class SkillTest(unittest.TestCase):
     damage.assert_called_once()
     self.assertEqual(damage.call_args.args[1], 41)
     self.assertIsNone(day.ready(dict(armored, trait=None), body)["pierce"])
+
+  def test_vital_eye_lowers_the_guard_of_armored_monsters(self):
+    """急所見: 性質「硬い」の物の怪の守りを value 倍にして攻撃する（#412）。"""
+    value = WORLD["skills"]["vital_eye"]["value"]
+    armored = dict(WORLD["monsters"]["wild_dog"], trait="armored", hp=22, spd=6, **{"def": 20})
+    body = W.trait_effect(armored)
+    for skill, guard in ((None, body["guard"]), ("vital_eye", W.half_up(body["guard"] * value))):
+      with self.subTest(skill=skill):
+        state = with_personality("brave")
+        state["inventory"] = gear(("iron_sword", None), ("wooden_helm", skill))
+        self.assertEqual(day_of(state).ready(armored, body)["guard"], guard)
+    state = with_personality("brave")
+    state["inventory"] = gear(("iron_sword", None), ("wooden_helm", "vital_eye"))
+    plain = dict(armored, trait=None)
+    self.assertEqual(day_of(state).ready(plain, W.trait_effect(plain))["guard"], W.trait_effect(plain)["guard"])
+    self.assertEqual(WORLD["skills"]["vital_eye"]["counter"], {"trait": "armored"})  # 依頼に効けば付け直さない
+
+  def test_light_step_counts_speed_higher_for_turn_order_and_double_attacks(self):
+    """身軽: 2 回攻撃と、先に攻撃するかの判定だけ、素早さを value 倍として比べる（#412）。"""
+    value = WORLD["skills"]["light_step"]["value"]
+    for skill in (None, "light_step"):
+      with self.subTest(skill=skill):
+        state = with_personality("brave")
+        state["inventory"] = gear(("iron_sword", None), ("wooden_shield", skill))
+        state["hero"]["level"] = 15
+        G.set_base_stats(WORLD, state)
+        day = day_of(state)
+        spd = G.stats(WORLD, state)["spd"]
+        quick = (spd + spd * value) / 2  # 自分より速いが、身軽なら追いつく速さ
+        faster = dict(WORLD["monsters"]["wild_dog"], trait=None, spd=quick)
+        ready = day.ready(faster, W.trait_effect(faster))
+        self.assertEqual(ready["first"], bool(skill))
+        self.assertEqual(ready["spd"], spd)  # 受け太刀などに使う素早さは、そのまま
+        half = dict(faster, spd=quick / 2)  # 2 回攻撃には相手の 2 倍の素早さがいる
+        self.assertLess(spd, 2 * half["spd"])
+        self.assertEqual(day.ready(half, W.trait_effect(half))["hero_hits"], 2 if skill else 1)
+
+  def test_beast_hunt_traits_match_the_skill_text(self):
+    """狩人の守りが効く性質（BEAST_TRAITS）は、どれも物の怪の性質にあり、スキルのしくみの文に名前が出る（#412）。"""
+    logic = WORLD["skills"]["beast_hunt"]["logic"]
+    for t in G.BEAST_TRAITS:
+      self.assertIn(t, WORLD["traits"])
+      self.assertIn(WORLD["traits"][t]["name"], logic)
+
+  def test_beast_hunt_boosts_damage_against_beast_traits(self):
+    """狩人の守り: 性質が硬い・再生・群れ・凶暴・手負いの物の怪に、与えるダメージを value 倍にする（#412）。"""
+    value = WORLD["skills"]["beast_hunt"]["value"]
+    state = with_personality("brave")
+    state["inventory"] = gear(("iron_sword", None), ("soaring_leaf_charm", "beast_hunt"))
+    day = day_of(state)
+    for trait in G.BEAST_TRAITS:
+      monster = dict(WORLD["monsters"]["wild_dog"], trait=trait)
+      self.assertEqual(day.ready(monster, W.trait_effect(monster))["beast_hunt"], value, trait)
+    for trait in (None, "poison", "phantom"):
+      monster = dict(WORLD["monsters"]["wild_dog"], trait=trait)
+      self.assertIsNone(day.ready(monster, W.trait_effect(monster))["beast_hunt"], trait)
+    hp = W.half_up(20 * value)  # 20 × value なら 1 回で倒せる
+    for skill, once in (("beast_hunt", True), (None, False)):
+      with self.subTest(skill=skill):
+        state = with_personality("brave")
+        state["inventory"] = gear(("iron_sword", None), ("soaring_leaf_charm", skill))
+        state["hero"]["hp"] = 10_000
+        day = day_of(state)
+        fierce = dict(WORLD["monsters"]["wild_dog"], trait="fierce", hp=hp, spd=G.stats(WORLD, state)["spd"])
+        with mock.patch.object(day, "damage", return_value=20) as damage:
+          self.assertTrue(day.battle(fierce))
+        self.assertEqual(damage.call_count == 1, once)
+
+  def test_zanshin_halves_damage_right_after_a_critical_hit(self):
+    """残心: 自分の番に会心の一撃が出たら、その直後の物の怪の番に受けるダメージを value 倍にする（#412）。"""
+    value = WORLD["skills"]["zanshin"]["value"]
+    for skill, crit, lost in (("zanshin", True, W.half_up(10 * value)), ("zanshin", False, 10), (None, True, 10)):
+      with self.subTest(skill=skill, crit=crit):
+        state = with_personality("brave")
+        state["inventory"] = gear(("iron_sword", None), ("wooden_shield", skill))
+        state["hero"]["hp"] = hp = 1_000
+        day = day_of(state)
+        monster = dict(WORLD["monsters"]["wild_dog"], trait=None, hp=2, spd=G.stats(WORLD, state)["spd"])
+        calls = []
+
+        def damage(*args, calls=calls, day=day, crit=crit, **kwargs):
+          calls.append(args)
+          if len(calls) == 1:  # 1 回目はもののふの攻撃（会心かどうか）、2 回目は物の怪の攻撃、3 回目でもののふが倒す
+            day.crit = crit
+            return 1
+          day.crit = False
+          return 1 if len(calls) == 3 else 10
+
+        with mock.patch.object(day, "damage", side_effect=damage):
+          self.assertTrue(day.battle(monster))
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(hp - state["hero"]["hp"], lost)
 
   def test_weapons_with_pierce_are_compared_by_damage(self):
     state = with_personality("brave")
