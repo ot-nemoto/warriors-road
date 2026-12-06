@@ -497,7 +497,8 @@ def build_heroes(world: dict, entries: list[tuple[dict, dict]], today: date) -> 
       f"<div>HP {hero['hp']}/{st['max_hp']}　攻{st['atk']} 防{st['def']} 速{st['spd']} 器{st['dex']}　{hero['gold']}文</div>"
       f"<div>"
       f"特性: {escape(game.hero_trait(world, s).get('name', '-'))}　"
-      f"性格: {escape(game.personality(world, s).get('name', '-'))}</div>"
+      f"性格: {escape(game.personality(world, s).get('name', '-'))}　"
+      f"流派: {escape(game.style(world, s).get('name', '-'))}</div>"
       f"<div>装備: {escape(view.gear_text(world, s))}</div>"
       f'<div class="note">今日: {escape("、".join(events) or "—")}</div></div>' + ("</div>" if por else "")
     )
@@ -1163,7 +1164,7 @@ ORDER_NAMES = {
 GEAR_NAMES = {
   "grow": "伸ばす（特性の得意な能力が上がるもの）",
   "cover": "補う（特性の不得意な能力が上がるもの）",
-  "balance": "偏りを避ける（能力の下がらないもの → 安いもの）",
+  "balance": "無難（能力の下がらないもの → 安いもの）",
 }
 
 
@@ -1256,7 +1257,7 @@ def skill_cards(world: dict, table) -> list[tuple[str, str]]:
             ("1", "依頼の物の怪の性質に効く対策スキル（固定・追加）がある（依頼を受けているときだけ）"),
             ("2", "依頼の物の怪の弱点を突ける属性（依頼を受けているときだけ）"),
             ("3", "装備の強さ（★ の多さ → 点数 → 性格で重んじる能力）"),
-            ("4", "性格の優先スキルがある（優先の高いスキルが先）"),
+            ("4", "流派の優先スキルがある（優先の高いスキルが先）"),
             ("5", "固定スキルと追加スキルの両方がある"),
           ],
         )
@@ -1286,7 +1287,7 @@ def skill_cards(world: dict, table) -> list[tuple[str, str]]:
     f"<p>追加スキルは {escape(game.rarity_mark(world, next(iter(prices), 'rare')))} 以上の装備に、町の鍛冶屋で付けられる"
     f"（代金 {escape(price_text)}。1 日 1 回まで、行動力は使わない。代金を払っても旅籠 1 泊分が残るときに付ける）。"
     "部位ごとのスキルのうち、抽選で 1 つが付き、"
-    "持っている装備を ★ の多い順に見て、追加枠が空か、追加枠に性格の優先スキルがない装備に付ける。"
+    "持っている装備を ★ の多い順に見て、追加枠が空か、追加枠に流派の優先スキルがない装備に付ける。付けるのは、性格で決まる ★ の数以上の装備だけ。"
     "優先スキルや依頼に効く対策スキルが追加枠に付いていると、その枠を維持する。スキルは点数（武具の強さ）には入らない。"
     "★★★ 武具の固定スキルは武具一覧に載っている。固定スキルと追加スキルは同時に効き、"
     "追加スキルはその武具の固定スキルを除いて抽選する。主の武具には入手時から追加スキルが付いている。</p>"
@@ -1303,7 +1304,7 @@ def skill_cards(world: dict, table) -> list[tuple[str, str]]:
 
 
 def personality_table(world: dict, table) -> str:
-  """手引きの「もののふの性格」: 性格ごとの動き（旅籠・丸薬・買い物・依頼・残りの行動）を、性格を列にした表で。"""
+  """手引きの「もののふの性格」: 性格ごとの動き（旅籠・丸薬・依頼・残りの行動・装備・鍛冶）を、性格を行にした表で（#414）。"""
   ps = list((world["season"].get("personalities") or {}).values())
   if not ps:
     return '<p class="note">性格はない</p>'
@@ -1321,54 +1322,68 @@ def personality_table(world: dict, table) -> str:
       text += f"。溜まりきったら{SPARE_NAMES[p.get('when_full', 'stroll')]}"
     return text
 
+  def smith(p):
+    if "skill" not in p:
+      return "—"
+    return game.rarity_mark(world, p["skill"]["from"]) + (
+      " だけ" if p["skill"]["from"] == world["rarities"][-1] else " 以上"
+    )
+
   rows = [
-    ("旅籠に泊まる", [f"HP {p['inn_below']:.0%} 未満" for p in ps]),
-    ("丸薬を使う", [f"HP {p['potion_below']:.0%} 未満" for p in ps]),
     (
-      "選ぶ依頼（Lv は自分との差）",
-      [levels(p) + "。" + ("、".join(ORDER_NAMES[o] for o in p["quest"]["order"]) or "高札の上から") for p in ps],
-    ),
-    ("その日の残りの行動", [spare(p) for p in ps]),
-    ("同じ点数の装備", [GEAR_NAMES.get(p.get("gear", "balance"), "") for p in ps]),
-    *(
-      [
-        (
-          "スキルを付ける装備",
-          [
-            game.rarity_mark(world, p["skill"]["from"])
-            + (" だけ" if p["skill"]["from"] == world["rarities"][-1] else " 以上")
-            for p in ps
-          ],
-        ),
-        *(
-          (
-            f"優先スキル（{W.SLOT_NAMES[slot]}）",
-            [
-              "".join(
-                skill_tag(world["skills"][i]["name"])
-                for i in p["skill"]["prefer"][slot]
-                if i in world.get("skills", {})
-              )
-              for p in ps
-            ],
-          )
-          for slot in W.SLOTS
-        ),
-      ]
-      if all("skill" in p for p in ps)
-      else []
-    ),
+      p["name"],
+      f"HP {p['inn_below']:.0%} 未満",
+      f"HP {p['potion_below']:.0%} 未満",
+      levels(p) + "。" + ("、".join(ORDER_NAMES[o] for o in p["quest"]["order"]) or "高札の上から"),
+      spare(p),
+      GEAR_NAMES.get(p.get("gear", "balance"), "").split("（")[0],
+      smith(p),
+    )
+    for p in ps
   ]
   return (
     table(
-      ("項目", *(p["name"] for p in ps)),
-      [(escape(k), *(v if k.startswith("優先スキル") else escape(v) for v in vs)) for k, vs in rows],  # 札は HTML
+      (
+        "性格",
+        "旅籠に泊まる",
+        "丸薬を使う",
+        "選ぶ依頼（Lv は自分との差）",
+        "その日の残りの行動",
+        "同じ点数の装備",
+        "スキルを付ける装備",
+      ),
+      [tuple(escape(v) for v in r) for r in rows],
     )
     + "".join(f'<p class="note">{escape(p["name"])}: {escape(p["text"])}</p>' for p in ps)
-    + '<p class="note">旅立ちのときに抽選で決まり、シーズンが変わっても変わらない。'
+    + '<p class="note">同じ点数の装備: '
+    + "。".join(escape(v) for v in GEAR_NAMES.values())
+    + "</p>"
+    + '<p class="note">もののふごとに決まっていて、シーズンが変わっても変わらない。'
     "選ぶ依頼の Lv は討伐だけで見る（配達は Lv を見ず、どの性格の範囲にも入る。Lv を比べるときは自分と同じ Lv として数える）。"
     "選ぶ依頼が同じ条件で並んだら、高札の上のものを選ぶ。Lv の範囲に合う依頼がなければ、範囲より弱い依頼のうち、"
     "範囲にいちばん近い Lv の依頼を受ける（範囲より強い依頼は受けない）。大物の依頼は、どの性格も大物の Lv 以上になってから受ける</p>"
+  )
+
+
+def style_table(world: dict, table) -> str:
+  """手引きの「もののふの流派」: 流派ごとの戦い方と、部位ごとの優先スキル（#414）。"""
+  styles = world["season"].get("styles") or {}
+  if not styles:
+    return '<p class="note">流派はない</p>'
+  skills = world.get("skills", {})
+  rows = [
+    (
+      escape(W.STYLE_KINDS.get(st["kind"], "")),
+      f"{escape(st['name'])}<br><small>{escape(st['reading'])}</small>",
+      escape(st["text"]),
+      *("".join(skill_tag(skills[i]["name"]) for i in st["prefer"][slot] if i in skills) for slot in W.SLOTS),
+    )
+    for st in styles.values()
+  ]
+  return (
+    table(("種類", "流派", "戦い方", *(f"優先スキル（{W.SLOT_NAMES[slot]}）" for slot in W.SLOTS)), rows)
+    + '<p class="note">流派は、鍛冶で追加スキルを残したいかどうか（優先スキル）を決める。'
+    "優先スキルは左のものほど優先が高い。もののふごとに決まっていて、シーズンが変わっても変わらない（性格とは別に決まる）</p>"
   )
 
 
@@ -1565,6 +1580,7 @@ def build_guide(world: dict) -> str:
       "得意・不得意は、同じ点数の装備のどれを選ぶかに使う（伸ばすか補うかは性格で決まる）</p>",
     ),
     ("もののふの性格", personality_table(world, table)),
+    ("もののふの流派", style_table(world, table)),
     *skill_cards(world, table),
     (
       "物の怪の性質",
@@ -1903,6 +1919,7 @@ def hero_head(world: dict, hero: dict, state: dict) -> str:
     + f'<span class="hp-chip">通算 {state["day"]}日</span>'
     + f'<span class="hp-chip">特性: {escape(trait.get("name", "-"))}</span>'
     + f'<span class="hp-chip">性格: {escape(pers.get("name", "-"))}</span>'
+    + f'<span class="hp-chip">流派: {escape(game.style(world, state).get("name", "-"))}</span>'
     + "</div>"
     + f'<div class="hp-loc">{escape(view.location(world, state))}</div>'
     + hp_meter("HP", h["hp"], st["max_hp"], "low" if h["hp"] * 3 < st["max_hp"] else "")
@@ -1967,10 +1984,11 @@ def hero_stats(world: dict, state: dict) -> str:
     else:
       note = f'<div class="d">基本 {base[key]}</div>'
     tiles.append(f'<div class="hp-stat"><div class="k">{name}</div><div class="v">{st[key]}</div>{note}</div>')
-  trait, pers = game.hero_trait(world, state), game.personality(world, state)
+  trait, pers, style = game.hero_trait(world, state), game.personality(world, state), game.style(world, state)
   about = (
     f'<p class="hp-about">特性「{escape(trait.get("name", "-"))}」: {escape(trait.get("text", ""))}<br>'
-    f"性格「{escape(pers.get('name', '-'))}」: {escape(pers.get('text', ''))}</p>"
+    f"性格「{escape(pers.get('name', '-'))}」: {escape(pers.get('text', ''))}<br>"
+    f"流派「{escape(style.get('name', '-'))}」: {escape(style.get('text', ''))}</p>"
   )
   return '<section class="hp-sec"><h3>能力</h3><div class="hp-stats">' + "".join(tiles) + f"</div>{about}</section>"
 
