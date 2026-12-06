@@ -1253,7 +1253,8 @@ class Day:
     return (w["id"] if w else None), rate, s, (acc["id"] if acc else None)
 
   def pick_gear(self, monster: dict, guard: int) -> tuple[dict | None, float, dict[str, int], dict | None]:
-    """この物の怪に、1 回の攻撃の番でいちばんダメージの大きい武器（持ち物から持ち替える）と、属性の倍率と、
+    """この物の怪に、1 回の攻撃の番でいちばんダメージの大きい武器（持ち物の武器か、持たないか。持ち物は部位ごとに
+    carry の数までなので、今は持ち替えはなく、外すかどうかだけ。#405）と、属性の倍率と、
     その武器を持ったときの能力（stats。攻撃・素早さだけでなく、武器の HP・防御・器用さも持ち替えたものになる）と、
     その戦いで着ける御守。ダメージは、物の怪の守り（性質で変わったあと）・属性・2 回攻撃・会心の平均まで考える
     （武器のスキルの鎧通し・弱点突き・二の太刀・会心の心得も入れる）。
@@ -1307,7 +1308,7 @@ class Day:
     """勝てば True。丸薬が尽きて HP が 0 になったら False（1 人で戦う。何人かで戦うのは party_battle）。
     物の怪の性質（trait）・属性の相性（武器の属性と物の怪の属性）・素早さで戦い方が変わる。
     素早いほうが先に攻撃し、相手の 2 倍以上素早ければ 2 回攻撃する（性質「先手」は、素早さに関係なく物の怪が先）。
-    もののふは戦いのたびに、持ち物の中からいちばん効く武器に持ち替える（能力は、持ち替えた武器のもの）。
+    武器と御守は、持ち物の中からその戦いでいちばん効くものを選ぶ（苦手な属性なら外す。能力は、選んだ武器のもの）。
     装備のスキル（#233）: 武器と御守はその戦いで選んだもの、頭と胴はふだんのもので効く。"""
     return party_battle([self], monster)
 
@@ -1555,6 +1556,7 @@ class Day:
     before = equipment(self.world, self.state)[item["slot"]]
     instance = {"id": iid, "skill": skill}
     carried(self.state).append(instance)
+    self.trim(item["slot"])
     mark = rarity_mark(self.world, item["rarity"])
     if item["rarity"] != "common":
       self.state["season_stats"]["rares"].append(iid)
@@ -1563,6 +1565,19 @@ class Day:
       text += "（装備した）"
     text += equipment_skill_note(self.world, instance)
     self.log(text + ("！" if item["rarity"] != W.COMMON else ""))
+
+  def trim(self, slot: str) -> None:
+    """持ち物がその部位の持てる数（carry）を超えたら、持つ順（carry_key）の低いものを蔵に回す（#405）。
+    町の外で武具を手に入れたときも、部位ごとに持てる数のまま戦う。手放すかどうかは、次に寄る町の口入れ屋で決める。"""
+    items, state = self.world["items"], self.state
+    mine = [x for x in carried(state) if items[x["id"]]["slot"] == slot]
+    n = carry_limit(self.world, slot)
+    if len(mine) <= n:
+      return
+    foes = self.quest_foes(state.get("quest"))
+    extra = sorted(mine, key=lambda x: self.carry_key(x, foes), reverse=True)[n:]
+    state["inventory"] = [x for x in carried(state) if not any(x is y for y in extra)]
+    stored(state).extend(extra)
 
   def obtain_stones(self, town: str, count: int, source: str) -> None:
     area = self.world["places"][town].get("area") or ""
@@ -1701,7 +1716,7 @@ class Day:
     return any(better(y) for y in before) or any(better(y) for y in mine if y is not x and not plain(y))
 
   def offer(self, town: str, xs: list[dict]) -> None:
-    """着けなくなった ★ の武具を、町の社に奉納して、その町の人望を上げる（#404）。"""
+    """口入れ屋で手放す ★ の武具を、町の社に奉納して、その町の人望を上げる（#404・#405）。"""
     gain = self.cfg["renown"]["offer"] * len(xs)
     renown = self.state.setdefault("renown", {})
     renown[town] = renown.get(town, 0) + gain
@@ -1858,9 +1873,13 @@ class Day:
       item, cur = items[iid], best_owned[items[iid]["slot"]]
       # 安さは、同じ強さの品をどれから見るかだけに使う。買い替えるのは、安さを除いて強いときだけ（同じ強さは買い直さない）
       better = cur is None or key(iid)[:-1] > key(cur)[:-1]
-      # まだ持っていない属性の武器も買う（属性の弱点を突くために、戦いのたびに持ち替える）
-      elements = {items[x["id"]].get("element") for x in owned(self.state) if items[x["id"]]["slot"] == "weapon"}
-      better = better or (item["slot"] == "weapon" and item.get("element") and item["element"] not in elements)
+      # まだ持っていない属性の武器も買う（依頼の物の怪の弱点を突けるように、蔵に置いて依頼に合わせて持つ）。
+      # ただし、蔵の上限（storage_cap）を超えて口入れ屋で手放すことになるときは買わない（#405）
+      weapons = [x for x in owned(self.state) if items[x["id"]]["slot"] == "weapon"]
+      elements = {items[x["id"]].get("element") for x in weapons}
+      legendary = sum(items[x["id"]]["rarity"] == "legendary" for x in weapons)  # ★★★★ は先に持ち、蔵の上限に数えない
+      room = len(weapons) - legendary - max(0, carry_limit(self.world, "weapon") - legendary) < self.cfg["storage_cap"]
+      better = better or (item["slot"] == "weapon" and item.get("element") and item["element"] not in elements and room)
       if better and not owns(self.state, iid) and hero["gold"] >= self.price(item["price"]) + reserve:
         hero["gold"] -= self.price(item["price"])
         carried(self.state).append({"id": iid, "skill": None})

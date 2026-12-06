@@ -2322,6 +2322,30 @@ class BattleDepthTest(unittest.TestCase):
     state["inventory"] = {"x_heavy": 1}
     day_of(state).shop("odawara")  # 騎兵の槍（雷）は大剣より弱いが、雷の武器を持っていないので買う
     self.assertIn("x_lance", ids(state))
+    # 蔵がいっぱいで、口入れ屋で手放すことになるときは買わない（買っては手放すのを繰り返さない。#405）
+    for legendary in (0, 1):
+      with self.subTest(legendary=legendary):
+        state = self.hero_state(gold=10000)
+        cap = WORLD["season"]["storage_cap"] + WORLD["season"]["carry"]["weapon"]
+        state["inventory"] = G.instances({"x_heavy": cap, **({"gengaku_odachi": 1} if legendary else {})})
+        day_of(state).shop("odawara")
+        self.assertNotIn("x_lance", ids(state))
+        state["inventory"] = G.instances({"x_heavy": cap - 1, **({"gengaku_odachi": 1} if legendary else {})})
+        day_of(state).shop("odawara")
+        self.assertEqual("x_lance" in ids(state), legendary == 0)  # ★★★★ を持つと、x_heavy はみな蔵に入り、空きがない
+
+  def test_obtained_gear_beyond_the_carry_limit_goes_to_storage(self):
+    """町の外で武具を手に入れても、部位ごとに持てる数のまま戦う。超えた分は蔵に回す（手放すのは口入れ屋。#405）。"""
+    state = with_personality("diligent")
+    state["inventory"] = gear(("iron_sword", None))
+    day = day_of(state)
+    day.obtain("steel_sword", "宝箱から")
+    self.assertEqual([x["id"] for x in G.carried(state)], ["steel_sword"])
+    self.assertEqual([x["id"] for x in G.stored(state)], ["iron_sword"])
+    self.assertIn("（装備した）", day.events[-1])
+    day.obtain("iron_axe", "宝箱から")
+    self.assertEqual([x["id"] for x in G.carried(state)], ["steel_sword"])
+    self.assertEqual(sorted(x["id"] for x in G.stored(state)), ["iron_axe", "iron_sword"])
 
   def test_same_element_is_neutral(self):
     self.assertEqual(G.element_rate(WORLD, "flame", "flame"), 1.0)
