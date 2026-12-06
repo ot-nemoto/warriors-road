@@ -2363,6 +2363,15 @@ class BattleDepthTest(unittest.TestCase):
     self.assertTrue(day.battle(dict(dog)))
     self.assertEqual(got, [dog["exp"]])
 
+  def test_exp_need_gets_steeper_from_steep_from(self):
+    w = copy.deepcopy(WORLD)
+    w["season"]["level_up"].update(exp_base=10, exp_power=1.5, steep_from=11, steep_rate=1.05)
+    self.assertEqual(G.exp_need(w, 10), round(10 * 10**1.5))  # steep_from の手前は式のまま（316）
+    self.assertEqual(G.exp_need(w, 11), round(10 * 11**1.5 * 1.05))  # Lv11 から 1.05 倍（383）
+    self.assertEqual(G.exp_need(w, 13), round(10 * 13**1.5 * 1.05**3))  # 1 Lv ごとに重ねる
+    w["season"]["level_up"]["steep_rate"] = 1
+    self.assertEqual(G.exp_need(w, 19), round(10 * 19**1.5))  # 倍率 1 なら重くならない
+
   def test_exp_stops_at_max_level(self):
     state = G.new_state(WORLD)
     day = day_of(state)
