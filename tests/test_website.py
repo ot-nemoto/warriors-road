@@ -471,6 +471,7 @@ class SiteTest(unittest.TestCase):
     self.assertIn('<a href="ranking.html">番付</a><a href="heroes.html" class="on">もののふ</a>', html)
     for h, _ in entries:  # もののふの一覧（詳細のページへのリンク）
       self.assertIn(f'<a href="heroes/{h["id"]}.html">{h["name"]}</a>', html)
+    self.assertIn("流派: ", html)  # 性格と並べて流派も出す（#414）
     self.assertNotIn("<h2>もののふたち</h2>", website.build_ranking(WORLD, entries, today))  # 番付からは移した
     self.assertIn("まだもののふがいません", website.build_heroes(WORLD, [], today))
 
@@ -679,7 +680,18 @@ class SiteTest(unittest.TestCase):
     self.assertNotIn("スキルを付ける余裕", html)  # 余裕の倍率はなくした（#408）
     self.assertNotIn("装備より先に買う丸薬", html)
     self.assertIn("代金を払っても旅籠 1 泊分が残るときに付ける", html)
-    self.assertIn("追加枠に性格の優先スキルがない装備", html)
+    self.assertIn("追加枠に流派の優先スキルがない装備", html)
+    # 性格は行の表（15 種類でも横に伸びない）、流派の表は部位ごとの優先スキル（#414）
+    self.assertIn("<h3>もののふの性格</h3>", html)
+    self.assertIn("<th>性格</th><th>旅籠に泊まる</th>", html)
+    self.assertIn("<h3>もののふの流派</h3>", html)
+    self.assertIn("<th>種類</th><th>流派</th><th>戦い方</th><th>優先スキル（武器）</th>", html)
+    for p in WORLD["season"]["personalities"].values():
+      self.assertIn(f"<td>{escape(p['name'])}</td>", html)
+    for st in WORLD["season"]["styles"].values():
+      self.assertIn(f"{escape(st['name'])}<br><small>{escape(st['reading'])}</small>", html)
+    self.assertIn("無難（能力の下がらないもの → 安いもの）", html)
+    self.assertNotIn("偏りを避ける", html)
     for name in ("残心", "身軽", "急所見", "狩人の守り"):  # 流派に合うスキル（#412）
       self.assertIn(name, html)
     self.assertIn(website.html_star_icons("★★ 500文"), html)
@@ -994,6 +1006,9 @@ class SiteTest(unittest.TestCase):
       website.html_star_icons(escape(trait["text"])), html
     )  # 特性・性格の説明は文章でも出す（スマートフォンでも読める）
     self.assertIn(website.html_star_icons(escape(pers["text"])), html)
+    style = game.style(WORLD, state)  # 流派も出す（#414）
+    self.assertIn(f'<span class="hp-chip">流派: {escape(style["name"])}</span>', html)
+    self.assertIn(f"流派「{escape(style['name'])}」: {website.html_star_icons(escape(style['text']))}", html)
     per = WORLD["season"]["shards"]["per_stone"]
     self.assertIn(f"{escape(game.stone_name(WORLD, 'bando'))}: 2個（かけら 3/{per}）", html)  # #401
     self.assertIn(

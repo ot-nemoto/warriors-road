@@ -90,6 +90,7 @@
   "last_date": "2027-04-09",
   "trait": "swift",
   "personality": "careful",
+  "style": "hayate",
   "hero": {"level": 12, "exp": 120, "max_hp": 118, "hp": 117, "base_atk": 24, "base_def": 15, "base_spd": 25, "base_dex": 20,
            "gold": 1587, "potions": 3, "stored": 2},
   "inventory": [{"id": "steel_sword", "skill": "pierce"}, {"id": "iron_sword", "skill": null}, {"id": "iron_shield", "skill": null}],
@@ -125,6 +126,7 @@
 | `trait` | 特性の ID（season.json の `hero_traits`）。名簿のもの（読むたびに名簿に合わせ、能力も合わせる） |
 | `stay` | 今の町に着いた日 `{"town": 町, "since": 日付}`（最後に別の町に着いた日。討伐で同じ町に戻っても変わらない）。着いた日から `stay_days_max` 日たったら（着いた日を 0 日目として数える）旅に出る。シーズンが変わると `null` |
 | `personality` | 性格の ID（season.json の `personalities`）。名簿のもの（読むたびに名簿に合わせる） |
+| `style` | 流派の ID（season.json の `styles`。#414）。名簿のもの（読むたびに名簿に合わせる）。部位ごとの優先スキルを決める |
 | `road` | 道を進んでいる途中なら `{"to": 行き先の町, "left": 残りの行動回数}`、町にいれば `null` |
 | `quest` | 受けている依頼（なければ `null`）。`type` は `hunt`（討伐）/ `deliver`（配達）/ `patrol`（となりの町への旅。報酬なし）。`place` が目的地（討伐は依頼の道の向こうの町）、`report` が報告する町（旅は `null`）、`progress` / `count` が進み具合、`cost` が必要な行動力、`steps` が討伐の残りの段取り（`[["go"/"hunt"/"back", 残りの行動力], ...]`）、`away` が討伐で町から何行動ぶん離れているか、`deadline` は使わない（`null`。期限はない）、`level` が依頼の Lv（討伐は狙う物の怪の Lv。配達は Lv を持たず `null`。旅は持たない）、`rank` がレアリティ（1〜4。★ の数）、`name` が依頼の名前、`text` が口入れ屋の言葉（町の依頼だけ）。大物・主の討伐は `party`（何人で受けるか）と `min_level`（受けられる Lv）を持ち、主の討伐の `place` は霊場。流れた依頼は `flowed` が true（戻ったら報告せずに終える） |
 | `inbox` | ほかのもののふの番で起きた出来事（一緒に戦った、など）。次に進めるときに、その日の出来事の最初に入れて消す |

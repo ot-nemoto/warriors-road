@@ -79,10 +79,11 @@ def trait_text(world: dict, state: dict) -> str:
 
 
 def personality_text(world: dict, state: dict) -> str:
-  """性格（もののふを作るときにランダムで決まる）と、溜めた行動力。"""
-  p = game.personality(world, state)
+  """性格と流派（もののふごとに決まる。#414）と、溜めた行動力。"""
+  p, st = game.personality(world, state), game.style(world, state)
   stored = f"  溜めた行動力: {state['hero'].get('stored', 0)}/{game.stored_max(world)}"
-  return f"性格: {p.get('name', '-')}（{p.get('text', '')}）" + stored if p else "性格: -" + stored
+  text = f"性格: {p.get('name', '-')}（{p.get('text', '')}）" if p else "性格: -"
+  return text + f"  流派: {st.get('name', '-')}" + stored
 
 
 def item_power(item: dict, world: dict | None = None) -> str:
