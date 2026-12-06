@@ -235,6 +235,18 @@ def pick_personality(world: dict, hero_id: str) -> str | None:
   return random.Random(f"personality-{hero_id}").choice(sorted(table)) if table else None
 
 
+def pick_style(world: dict, hero_id: str) -> str | None:
+  """もののふを作るときにランダムで付ける流派（season.json の styles。#414）。もののふの ID で決まる。"""
+  table = world["season"].get("styles") or {}
+  return random.Random(f"style-{hero_id}").choice(sorted(table)) if table else None
+
+
+def style(world: dict, state: dict) -> dict:
+  """もののふの流派（season.json の styles。戦い方と、部位ごとの優先スキル。#414）。
+  流派のないもののふ（シミュレーターなど）は空の dict（優先スキルなし）。"""
+  return (world["season"].get("styles") or {}).get(state.get("style"), {})
+
+
 def personality(world: dict, state: dict) -> dict:
   """もののふの性格（season.json の personalities）。性格のないもののふ（シミュレーターなど）は空の dict（今までの動き。
   ただし配達は、性格のないもののふも Lv を見ない。配達の Lv はいつも仮の値なので、前から Lv で外れることはなかった）。"""
@@ -254,6 +266,7 @@ def new_state(world: dict, hero_id: str = "h1", name: str = "もののふ") -> d
     "name": name,
     "trait": pick_trait(world, hero_id),
     "personality": pick_personality(world, hero_id),
+    "style": pick_style(world, hero_id),
     "season": None,
     "season_day": 0,
     "day": 0,
@@ -294,6 +307,8 @@ def load_state(world: dict, path: Path, hero_id: str = "h1", name: str = "もの
     state["trait"] = pick_trait(world, state["id"])
   if state.get("personality") not in (world["season"].get("personalities") or {}):  # 前の形式・消えた性格は付け直す
     state["personality"] = pick_personality(world, state["id"])
+  if state.get("style") not in (world["season"].get("styles") or {}):  # 前の形式・消えた流派は付け直す（#414）
+    state["style"] = pick_style(world, state["id"])
   hero = state["hero"]
   if not isinstance(hero.get("stored"), int) or isinstance(hero["stored"], bool):
     hero["stored"] = 0
@@ -596,7 +611,7 @@ def gear_key(world: dict, item: dict, state: dict | None = None) -> tuple:
 
 def worn(world: dict, state: dict) -> dict[str, dict | None]:
   """部位ごとに、ふだん着ける装備（なければ None）。★ の多いもの → 点数の高いもの（gear_key）、すべて同じなら
-  性格の優先スキルの付いたもの → ID の順。戦いの武器と御守は、戦いごとに選び直す（pick_gear）。"""
+  流派の優先スキルの付いたもの → ID の順。戦いの武器と御守は、戦いごとに選び直す（pick_gear）。"""
   best: dict[str, dict | None] = {slot: None for slot in W.SLOTS}
   best_key: dict[str, tuple] = {}
   for x in sorted(carried(state), key=lambda x: (x["id"], x.get("skill") or "")):
@@ -1150,9 +1165,9 @@ def counters_monster(sk: dict | None, monster: dict) -> bool:
 
 
 def prefer_index(world: dict, state: dict, x: dict) -> int:
-  """装備 x のスキルが、性格の優先スキル（skill.prefer の部位の一覧）の何番目か（0 が一番）。優先スキルでなければ 99。"""
+  """装備 x のスキルが、流派の優先スキル（prefer の部位の一覧。#414）の何番目か（0 が一番）。優先スキルでなければ 99。"""
   slot = world["items"][x["id"]]["slot"]
-  prefer = personality(world, state).get("skill", {}).get("prefer", {}).get(slot, [])
+  prefer = style(world, state).get("prefer", {}).get(slot, [])
   _, extra = equipment_skills(world, x)
   return prefer.index(extra) if extra in prefer else 99
 
@@ -1684,7 +1699,7 @@ class Day:
 
   def arrange(self, town: str, quest: dict | None = None) -> None:
     """町の口入れ屋で、持ち物と蔵を入れ替える（部位ごとに carry の数まで持ち、残りは蔵。#232・#234・#405）。
-    持つ順は carry_key（依頼の物の怪に効く対策スキル → 依頼の物の怪の弱点を突ける属性 → 装備の強さ → 性格の優先スキル）。
+    持つ順は carry_key（依頼の物の怪に効く対策スキル → 依頼の物の怪の弱点を突ける属性 → 装備の強さ → 流派の優先スキル）。
     余った装備は、次の順で処分する（#405）。★ は社に奉納し（#404）、★★・★★★ は原石のかけらにする（#401）。★★★★ は処分しない。
     1. 同じ装備の重なり（追加スキルなし）の 2 つ目から
     2. 固定スキル・追加スキル・属性のどれもなく、同じ部位に ★ の数と点数が同じか上の装備があるもの（上位の装備がある）
@@ -1763,7 +1778,7 @@ class Day:
   def carry_key(self, x: dict, foes: list[dict] | None = None) -> tuple:
     """持つ装備の順（大きいほうを先に持つ。#405）: 依頼の物の怪（foes）に効く対策スキルの割合 → 依頼の物の怪の弱点を突ける
     属性の割合（この 2 つは依頼があるときだけ）→ 装備の優先順（gear_key: ★ の多さ → 点数 → 性格で重んじる能力…）
-    → 性格の優先スキル（prefer の前のほうが先）→ 固定スキルと追加スキルの両方があるか → ID。"""
+    → 流派の優先スキル（prefer の前のほうが先）→ 固定スキルと追加スキルの両方があるか → ID。"""
     hit = sum(self.counters(x, m) for m in foes) / len(foes) if foes else 0.0
     element = self.world["items"][x["id"]].get("element")
     weak = (
@@ -1801,7 +1816,7 @@ class Day:
 
   def smith(self, town: str) -> None:
     """町の鍛冶屋で、装備にスキルを付ける（1 日 1 回。行動力は使わない。#233・#235・#237）。
-    性格の skill（from: 付ける装備の珍しさの下限、prefer: 部位ごとの優先スキル）で決める。
+    付ける装備の珍しさの下限は性格の skill.from、優先スキルは流派の prefer（部位ごと。#414）で決める。
     持っている装備を優先順（★ の多いもの → 点数の高いもの）に見て、追加枠に優先スキルのない最初の装備に付ける。
     付けるスキルは武具の固定スキルを除く同部位の候補からランダム。
     払うのは、代金を払っても旅籠 1 泊分が残るとき（#408）。"""

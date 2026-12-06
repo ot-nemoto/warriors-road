@@ -27,7 +27,7 @@ HERO_ID = re.compile(r"h[1-9][0-9]*")
 IMG_DIR = common.ROOT / "assets" / "img"
 PORTRAIT_WIDTHS = (176, 352)
 IMG_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-ROSTER_KEYS = {"id", "name", "title", "trait", "personality", "portrait", "background"}
+ROSTER_KEYS = {"id", "name", "title", "trait", "personality", "style", "portrait", "background"}
 NAME_MARKS = (
   "・",
   "/",
@@ -47,10 +47,11 @@ def roster_errors(world: dict, data) -> list[str]:
   """名簿の誤りの一覧（空なら問題なし）。"""
   rows = data.get("heroes") if isinstance(data, dict) else None
   if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
-    return ['roster.json は {"heroes": [{id, name, title, trait, personality}, ...]} の形にしてください']
+    return ['roster.json は {"heroes": [{id, name, title, trait, personality, style}, ...]} の形にしてください']
   errors = []
   traits = world["season"]["hero_traits"]
   personalities = world["season"].get("personalities") or {}
+  styles = world["season"].get("styles") or {}
   ids, names, portraits = set(), set(), set()
   for i, row in enumerate(rows, 1):
     hid = row.get("id")
@@ -86,6 +87,8 @@ def roster_errors(world: dict, data) -> list[str]:
       errors.append(f"{where}: trait は {'/'.join(traits)} のどれかにしてください")
     if not isinstance(row.get("personality"), str) or row["personality"] not in personalities:
       errors.append(f"{where}: personality は {'/'.join(personalities)} のどれかにしてください")
+    if not isinstance(row.get("style"), str) or row["style"] not in styles:
+      errors.append(f"{where}: style（流派）は {'/'.join(styles)} のどれかにしてください")
     errors += image_errors(where, row, portraits)
   if len(rows) > MAX_HEROES:
     errors.append(f"roster.json: もののふは {MAX_HEROES} 人までです（今は {len(rows)} 人）")
@@ -219,9 +222,9 @@ def renamer(members: dict[str, list[str]], roster: list[dict]):
 
 
 def apply_roster(world: dict, row: dict, state: dict, rename=None) -> None:
-  """名簿の名前・特性・性格を状態に移す。rename（renamer の関数）があれば、日誌などに残る前の名前も今の名前にする
+  """名簿の名前・特性・性格・流派を状態に移す。rename（renamer の関数）があれば、日誌などに残る前の名前も今の名前にする
   （何人かで戦った日誌には、ほかのもののふの名前も入るので、全員に当てる）。"""
-  state.update(name=row["name"], trait=row["trait"], personality=row["personality"])
+  state.update(name=row["name"], trait=row["trait"], personality=row["personality"], style=row["style"])
   game.set_base_stats(world, state)  # 能力は特性とレベルで決まるので、特性が変わればすぐに合う
   state["hero"]["hp"] = min(state["hero"]["hp"], state["hero"]["max_hp"])
   if rename:
