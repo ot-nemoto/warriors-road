@@ -580,7 +580,7 @@ class RosterTest(unittest.TestCase):
     self.assertTrue(store.foreground_file("01-pine-crane").is_file())  # 背景と組のオブジェクト（#399）
     with mock.patch.object(store, "foreground_file", lambda name: store.IMG_DIR / "nope.webp"):
       self.assertTrue(errors(a))  # オブジェクトの絵がなければ使えない
-    self.assertEqual(len(list((store.IMG_DIR / "portraits").glob("male-*-352.webp"))), 90)  # 男性 90 種・女性 30 種
+    self.assertEqual(len(list((store.IMG_DIR / "portraits").glob("male-*-352.webp"))), 120)  # 男性 120 種・女性 30 種
     self.assertEqual(len(list((store.IMG_DIR / "portraits").glob("female-*-352.webp"))), 30)
 
   def test_full_name(self):
