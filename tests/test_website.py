@@ -683,14 +683,21 @@ class SiteTest(unittest.TestCase):
     self.assertIn("追加枠に流派の優先スキルがない装備", html)
     # 性格は行の表（15 種類でも横に伸びない）、流派の表は部位ごとの優先スキル（#414）
     self.assertIn("<h3>もののふの性格</h3>", html)
-    self.assertIn("<th>性格</th><th>旅籠に泊まる</th>", html)
+    self.assertIn(
+      "<th>性格</th><th>身支度</th><th>依頼</th><th>余った行動</th><th>装備の選び方</th><th>鍛冶</th>", html
+    )
+    for t in ("用心", "安全", "見極め", "数こなし"):  # 型の名前と中身の表（#423）
+      self.assertIn(f"<td>{t}</td>", html)
+    self.assertIn('<td><span class="nw">薬頼み</span></td>', html)  # 性格の表の型は折り返さない
+    self.assertIn("選ぶ依頼の Lv は討伐だけで見る", html)
+    self.assertIn("<th>型</th><th>旅籠に泊まる</th><th>丸薬を使う</th>", html)
     self.assertIn("<h3>もののふの流派</h3>", html)
     self.assertIn("<th>種類</th><th>流派</th><th>戦い方</th><th>優先スキル（武器）</th>", html)
     for p in WORLD["season"]["personalities"].values():
-      self.assertIn(f"<td>{escape(p['name'])}</td>", html)
+      self.assertIn(f'<td><span class="tag">{escape(p["name"])}</span></td>', html)  # 特性と同じ枠（#423）
     for st in WORLD["season"]["styles"].values():
       self.assertIn(f"{escape(st['name'])}<br><small>{escape(st['reading'])}</small>", html)
-    self.assertIn("無難（能力の下がらないもの → 安いもの）", html)
+    self.assertIn("<td>無難</td><td>能力の下がらないもの → 安いもの</td>", html)  # 装備の選び方の型（#423）
     self.assertNotIn("偏りを避ける", html)
     for name in ("残心", "身軽", "急所見", "狩人の守り"):  # 流派に合うスキル（#412）
       self.assertIn(name, html)
