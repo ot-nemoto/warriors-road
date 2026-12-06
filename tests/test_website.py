@@ -424,7 +424,7 @@ class SiteTest(unittest.TestCase):
     shards = WORLD["season"]["shards"]
     self.assertIn(  # 手放した★★・★★★はかけらになる（#401）
       website.html_star_icons(
-        f"手放した★★は {shards['rare']} 個、★★★は {shards['epic']} 個の、その町の地方の原石のかけらになり、"
+        f"★★は {shards['rare']} 個、★★★は {shards['epic']} 個の、その町の地方の原石のかけらになり、"
         f"かけら {shards['per_stone']} 個で原石 1 個になる。"
       ),
       html,
@@ -787,11 +787,16 @@ class SiteTest(unittest.TestCase):
     """手引きは、1 行動で宝箱が出る確率と、宝箱の中身の割合を別の表に出す（#405）。"""
     html = website.build_guide(WORLD)
     self.assertIn("<th>行動</th><th>戦い</th><th>強い物の怪</th><th>宝箱</th><th>何もなし</th>", html)
-    self.assertIn("<td>散策1行動</td><td>30%</td><td>5%</td><td>15%</td><td>50%</td>", html)
-    self.assertIn("<td>移動1行動</td><td>40%</td><td>—</td><td>8%</td><td>52%</td>", html)
-    self.assertIn("<td>散策の宝箱</td><td>20%</td><td>2%</td><td>25%</td><td>53%</td>", html)
-    self.assertIn("<td>移動の宝箱</td><td>12.5%</td><td>1.25%</td><td>24%</td><td>62.25%</td>", html)
+    self.assertIn("<td>散策1行動</td><td>40%</td><td>5%</td><td>35%</td><td>20%</td>", html)
+    self.assertIn("<td>移動1行動</td><td>40%</td><td>—</td><td>10%</td><td>50%</td>", html)
+    self.assertIn(website.html_star_icons("<th>宝箱の中身</th><th>★武具</th><th>★★武具</th><th>原石1個</th>"), html)
+    self.assertIn("<td>散策の宝箱</td><td>40%</td><td>20%</td><td>0%</td><td>20%</td><td>20%</td>", html)
+    self.assertIn("<td>移動の宝箱</td><td>30%</td><td>10%</td><td>0%</td><td>30%</td><td>30%</td>", html)
     self.assertIn("戦いでは武具・原石は出ない（経験値とお金だけ）", html)
+    self.assertIn(
+      "<td>1</td><td>依頼の物の怪の性質に効く対策スキル（固定・追加）がある（依頼を受けているときだけ）</td>", html
+    )
+    self.assertIn(f"部位ごとに蔵に置けるのは {WORLD['season']['storage_cap']} つまで", html)
     self.assertIn(website.html_star_icons("<th>通常依頼の達成報告1回</th><th>★★武具</th></tr>"), html)  # 強運は別の判定
     self.assertIn(website.html_star_icons("<td>★★</td><td>10%</td></tr>"), html)
 
@@ -800,15 +805,16 @@ class SiteTest(unittest.TestCase):
     for key in ("stroll_events", "road_events"):
       world["season"][key].pop("treasure")
     html = website.build_guide(world)
-    self.assertIn("<td>散策1行動</td><td>35.2941%</td><td>5.8824%</td><td>0%</td><td>58.8235%</td>", html)
-    self.assertIn("<td>移動1行動</td><td>43.4783%</td><td>—</td><td>0%</td><td>56.5217%</td>", html)
+    self.assertIn("<td>散策1行動</td><td>61.5385%</td><td>7.6923%</td><td>0%</td><td>30.7692%</td>", html)
+    self.assertIn("<td>移動1行動</td><td>44.4444%</td><td>—</td><td>0%</td><td>55.5556%</td>", html)
 
     world = copy.deepcopy(WORLD)
     world["season"]["rare_drops"] = False
     html = website.build_guide(world)
     self.assertIn(website.html_star_icons("今は★★以上の武具の配布を止めています"), html)
-    self.assertIn("<td>散策の宝箱</td><td>0%</td><td>2%</td><td>25%</td><td>73%</td>", html)
-    self.assertIn("<td>移動の宝箱</td><td>0%</td><td>1.25%</td><td>24%</td><td>74.75%</td>", html)
+    # ★★ の分はお金になる（★ は出る）
+    self.assertIn("<td>散策の宝箱</td><td>40%</td><td>0%</td><td>0%</td><td>20%</td><td>40%</td>", html)
+    self.assertIn("<td>移動の宝箱</td><td>30%</td><td>0%</td><td>0%</td><td>30%</td><td>40%</td>", html)
     self.assertIn(website.html_star_icons("<td>★★★</td><td>0%</td></tr>"), html)
     self.assertIn("<td>大物</td><td>原石 1 個を 1 人に</td><td>原石 50%、武具 0%</td>", html)
     self.assertIn("<td>主</td><td>原石 3 個を 1 人に</td><td>原石 33.3333%、武具 0%</td>", html)
