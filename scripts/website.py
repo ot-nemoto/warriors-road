@@ -1973,7 +1973,7 @@ def hero_quest(world: dict, state: dict) -> str:
 
 
 def hero_stats(world: dict, state: dict) -> str:
-  """能力（装備込みの値と、基本の値）と、特性・性格の説明。"""
+  """能力（装備込みの値と、基本の値）と、特性・性格・流派の説明。"""
   h, st = state["hero"], game.stats(world, state)
   base = {"atk": h["base_atk"], "def": h["base_def"], "max_hp": h["max_hp"], "spd": h["base_spd"], "dex": h["base_dex"]}
   tiles = []

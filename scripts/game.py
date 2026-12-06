@@ -592,7 +592,7 @@ def equipment_skill_note(world: dict, instance: dict) -> str:
 
 def gear_stat(world: dict, state: dict | None) -> str | None:
   """同じ点数の装備を選ぶときに重んじる能力（#244）。特性の得意（strong_stat）・不得意（weak_stat）を、
-  性格の扱い方（gear: grow＝伸ばす・cover＝補う・balance＝バランス）で選ぶ。なければ None（バランス）。"""
+  性格の扱い方（gear: grow＝伸ばす・cover＝補う・balance＝無難）で選ぶ。なければ None（無難）。"""
   if not state:
     return None
   trait = hero_trait(world, state)

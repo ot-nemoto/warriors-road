@@ -29,6 +29,7 @@ def make_hero(
   state = game.new_state(world, "sim", "試し")
   state["trait"] = trait
   state["personality"] = personality
+  state["style"] = None  # 流派のないもののふ（優先スキルなし。#414）
   state["hero"]["level"] = level
   game.set_base_stats(world, state)  # レベルと特性で決まる能力（レベルアップを繰り返したのと同じ）
   state["inventory"] = [{"id": g.partition(":")[0], "skill": g.partition(":")[2] or None} for g in gear]

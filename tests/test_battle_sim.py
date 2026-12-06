@@ -29,6 +29,7 @@ class BattleSimTest(unittest.TestCase):
     self.assertEqual(
       state["inventory"], [{"id": "steel_sword", "skill": "crit_art"}, {"id": "tosei_gusoku", "skill": None}]
     )
+    self.assertIsNone(state["style"])  # 試しのもののふには流派（優先スキル）がない（#414）
     self.assertEqual(B.gear_name(WORLD, "steel_sword:crit_art"), "業物の太刀〔会心の心得〕")
     self.assertEqual(
       B.make_hero(WORLD, "lucky", 10, ["steel_sword:"], 3)["inventory"], [{"id": "steel_sword", "skill": None}]
