@@ -400,13 +400,19 @@ class SiteTest(unittest.TestCase):
     self.assertIn('href="towns.html#odawara"', html)
 
   def test_guide_and_shop_tell_the_potion_cap(self):
-    """丸薬は持てる数（keep）までで、拾って持ちきれなければ使うか捨てる（#382）。"""
-    keep = WORLD["season"]["potion"]["keep"]
+    """丸薬は持てる数（keep）までで、拾って持ちきれなければ使うか捨てる（#382）。店では buy 個まで買う（#408）。"""
+    keep, buy = WORLD["season"]["potion"]["keep"], WORLD["season"]["potion"]["buy"]
+    html = website.build_guide(WORLD)
+    self.assertIn(f"持てるのは {keep} 個まで。町の店では {buy} 個になるまで買い、それより多くは買わない", html)
+    self.assertIn("宝箱で拾って持ちきれないときは", html)
+    self.assertIn(f"持てるのは {keep} 個まで。町では {buy} 個になるまで買う", website.build_towns(WORLD))
+    # お金の使い方の順（#408）
     self.assertIn(
-      f"持てるのは {keep} 個までで、町の店でここまで買い足す。宝箱で拾って持ちきれないときは",
-      website.build_guide(WORLD),
+      website.html_star_icons(
+        f"丸薬（{buy} 個まで）→ 原石のかけらを原石にする → ★★★★武具の生成 → 店の武具 → 鍛冶屋で追加スキルを付ける"
+      ),
+      html,
     )
-    self.assertIn(f"持てるのは {keep} 個までで、町でここまで買い足す", website.build_towns(WORLD))
 
   def test_guide_lists_legendary_forge_probability(self):
     html = website.build_guide(WORLD)
@@ -425,7 +431,7 @@ class SiteTest(unittest.TestCase):
     self.assertIn(  # 手放した★★・★★★はかけらになる（#401）
       website.html_star_icons(
         f"★★は {shards['rare']} 個、★★★は {shards['epic']} 個の、その町の地方の原石のかけらになり、"
-        f"かけら {shards['per_stone']} 個で原石 1 個になる。"
+        f"町の鍛冶屋で、かけら {shards['per_stone']} 個と {shards['price']:,} 文で原石 1 個にする"
       ),
       html,
     )
@@ -669,7 +675,10 @@ class SiteTest(unittest.TestCase):
     self.assertIn("鎧通し", html)
     self.assertIn("会心の倍率を 4 倍にする", html)  # しくみの value は値に置き換える
     self.assertIn("最大 HP の 5% 回復", html)  # HP の割合は %
-    self.assertIn("スキルを付ける余裕", html)  # 性格の表にスキルの行
+    self.assertIn("スキルを付ける装備", html)  # 性格の表にスキルの行
+    self.assertNotIn("スキルを付ける余裕", html)  # 余裕の倍率はなくした（#408）
+    self.assertNotIn("装備より先に買う丸薬", html)
+    self.assertIn("代金を払っても旅籠 1 泊分が残るときに付ける", html)
     self.assertIn("追加枠に性格の優先スキルがない装備", html)
     self.assertIn(website.html_star_icons("★★ 500文"), html)
     items = website.build_items(WORLD)

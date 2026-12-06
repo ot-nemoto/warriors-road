@@ -2810,22 +2810,50 @@ class PersonalityTest(unittest.TestCase):
     self.assertEqual(state["shards"], {area: 2 * world["season"]["shards"]["rare"]})
 
   def test_shards_become_a_stone(self):
+    """かけらは自動では原石にならず、町の鍛冶屋で per_stone 個と代金を払って原石にする（1 日 1 回。#408）。"""
     state = with_personality("diligent")
     area = WORLD["places"][state["place"]]["area"]
-    per = WORLD["season"]["shards"]["per_stone"]
+    cfg, inn = WORLD["season"]["shards"], WORLD["season"]["inn"]["price"]
+    per = cfg["per_stone"]
     state.update(shards={area: per - 1}, stones={area: 2})
     state["inventory"] = G.instances({"sasaho_spear": 2})
+    state["hero"]["gold"] = cfg["price"] + inn - 1  # 旅籠代を残すと 1 文足りない
     day = day_of(state)
     day.arrange(state["place"])
+    self.assertEqual(state["shards"], {area: per})  # 手放しただけでは原石にならない
+    self.assertEqual(state["stones"], {area: 2})
+    day.refine("odawara")
+    self.assertEqual(state["shards"], {area: per})  # 払えないので、かけらのまま
+    state["shards"][area] = per * 2 + 1  # 10 個を超えても貯まる
+    state["hero"]["gold"] += 1
+    day.refine("odawara")  # 地方に関係なく、どの町の鍛冶屋でもできる
     self.assertEqual(state["stones"], {area: 3})
-    self.assertEqual(state["shards"], {})  # ちょうど使い切ったら消す
-    self.assertEqual(day.events[-1], f"かけらが集まり、{G.stone_name(WORLD, area)}を 1 つ手に入れた")
+    self.assertEqual(state["shards"], {area: per + 1})
+    self.assertEqual(state["hero"]["gold"], inn)
+    self.assertEqual(
+      day.events[-1],
+      f"小田原の鍛冶屋で{G.shard_name(WORLD, area)}を {per} 個打ち直し、{G.stone_name(WORLD, area)}を 1 つ作った"
+      f"（-{cfg['price']}文）",
+    )
+    state["hero"]["gold"] = 10**6
+    day.refine("odawara")  # 1 日 1 回まで
+    self.assertEqual(state["stones"], {area: 3})
+    day_of(state).refine("odawara")  # 同じ日に、もう一度町に着いても作らない
+    self.assertEqual(state["stones"], {area: 3})
+    state["shards"] = {area: per, "tokai": per + 3}
+    G.Day(WORLD, state, START + timedelta(days=1), random.Random(0)).refine("odawara")  # 次の日。いちばん多い地方から
+    self.assertEqual(state["stones"], {area: 3, "tokai": 1})
+    self.assertEqual(state["shards"], {area: per, "tokai": 3})
+    state.update(shards={}, stones={area: 3})
     self.assertEqual(G.stone_counts(WORLD, state), [f"{G.stone_name(WORLD, area)}: 3個"])
     state["shards"] = {area: 4, "tokai": 1}
     self.assertEqual(
       G.stone_counts(WORLD, state),
       [f"{G.stone_name(WORLD, area)}: 3個（かけら 4/{per}）", f"{G.stone_name(WORLD, 'tokai')}: 0個（かけら 1/{per}）"],
     )
+    state["shards"] = {area: per + 2}  # 原石にできる数あれば、数だけ出す（#408）
+    self.assertEqual(G.stone_counts(WORLD, state), [f"{G.stone_name(WORLD, area)}: 3個（かけら {per + 2}個）"])
+    state["shards"] = {area: 4, "tokai": 1}
     G.start_season(WORLD, state, 2)
     self.assertEqual(state["shards"], {area: 4, "tokai": 1})  # かけらもシーズンをまたいで残る
 
@@ -2938,9 +2966,12 @@ class PersonalityTest(unittest.TestCase):
     state = G.new_state(WORLD, "h1")
     state["personality"] = None
     price = WORLD["season"]["potion"]["price"]
-    state["hero"].update(potions=0, gold=price * 3)
+    state["hero"].update(potions=0, gold=price * 2)
     day_of(state).shop(state["place"])
-    self.assertEqual(state["hero"]["potions"], 3)  # 丸薬の分のお金を二重に残さない
+    self.assertEqual(
+      state["hero"]["potions"], 2
+    )  # 性格がなくても、丸薬は buy 個まで買う（旅籠に泊まらないので、旅籠代は残さない）
+    self.assertEqual(state["hero"]["gold"], 0)
 
   def test_stored_actions_reset_each_season(self):
     state = with_personality("careful")
@@ -3013,34 +3044,46 @@ class PersonalityTest(unittest.TestCase):
     self.assertEqual(day.events[-1], "宝箱から原石を 1 つ手に入れた")
 
   def test_shop_buys_potions_first_and_keeps_inn_money(self):
-    state = with_personality("careful")  # 先に 3 個、旅籠は HP 70% 未満
-    state["hero"].update(potions=0, gold=WORLD["season"]["potion"]["price"] * 3 + WORLD["season"]["inn"]["price"], hp=1)
-    day = day_of(state)
-    day.shop(state["place"])
-    self.assertEqual(state["hero"]["potions"], 3)
-    self.assertEqual(state["hero"]["gold"], WORLD["season"]["inn"]["price"])  # 旅籠代は残す
-    brave = with_personality("brave")  # 先に買う丸薬は 0 個（装備を先に買う）
-    brave["hero"].update(potions=0, gold=10_000)
-    day_of(brave).shop(brave["place"])
-    self.assertTrue(brave["inventory"])
+    """丸薬は buy 個になるまで、武具より先に買う。どの性格も同じで、旅籠代は残す（HP が減っていなくても。#408）。"""
+    buy, price, inn = (
+      WORLD["season"]["potion"]["buy"],
+      WORLD["season"]["potion"]["price"],
+      WORLD["season"]["inn"]["price"],
+    )
+    for name in ("careful", "brave"):
+      with self.subTest(name=name):
+        state = with_personality(name)
+        state["hero"].update(potions=0, gold=price * buy + inn + 100)  # 武具は買えない
+        day_of(state).shop(state["place"])
+        self.assertEqual(state["hero"]["potions"], buy)
+        self.assertEqual(state["hero"]["gold"], inn + 100)
+    poor = with_personality("brave")
+    poor["hero"].update(potions=0, gold=price + inn)
+    day_of(poor).shop(poor["place"])
+    self.assertEqual((poor["hero"]["potions"], poor["hero"]["gold"]), (1, inn))  # 旅籠代は残す
+    rich = with_personality("brave")
+    rich["hero"].update(potions=0, gold=10_000)
+    day_of(rich).shop(rich["place"])
+    self.assertEqual(rich["hero"]["potions"], buy)  # 持てる数（keep）まで買い足さない
+    self.assertTrue(rich["inventory"])
 
   def test_shop_logs_bought_potions(self):
     """丸薬を買ったら、装備と同じ行に買った数を残す（#382）。"""
     price, town = WORLD["season"]["potion"]["price"], WORLD["places"][TOWN]["name"]
     state = with_personality("careful")
-    state["hero"].update(potions=1, gold=price * 2)  # 装備は買えない
+    state["hero"].update(potions=0, gold=price * 2 + WORLD["season"]["inn"]["price"])  # 装備は買えない
     day = day_of(state)
     day.shop(TOWN)
-    self.assertEqual(state["hero"]["potions"], 3)
+    self.assertEqual(state["hero"]["potions"], 2)
     self.assertEqual(day.events[-1], f"{town}で丸薬2個を買った")
     brave = with_personality("brave")  # 装備も買う
     brave["hero"].update(potions=0, gold=10_000)
     day = day_of(brave)
     day.shop(TOWN)
     self.assertTrue(brave["inventory"])
-    self.assertRegex(day.events[-1], rf"^{town}で.+と丸薬3個を買った$")
-    full = with_personality("careful")  # もう 3 個あれば買わず、丸薬の行も出ない
-    full["hero"].update(potions=3, gold=price * 2)
+    self.assertRegex(day.events[-1], rf"^{town}で.+と丸薬2個を買った$")
+    full = with_personality("careful")  # もう 2 個あれば買わず、丸薬の行も出ない
+    full["hero"].update(potions=2, gold=price * 2)
     day = day_of(full)
     day.shop(TOWN)
     self.assertFalse([e for e in day.events if "丸薬" in e])
@@ -3101,7 +3144,7 @@ class SkillTest(unittest.TestCase):
 
   def test_smith_follows_the_personality(self):
     price = WORLD["skill_prices"]["rare"]
-    brave = with_personality("brave")  # ★★ 以上・余裕 1 倍・付け替える
+    brave = with_personality("brave")  # ★★ 以上・付け替える
     brave["inventory"] = gear(("steel_sword", None))
     brave["hero"]["gold"] = 10_000
     day = day_of(brave)
@@ -3111,11 +3154,14 @@ class SkillTest(unittest.TestCase):
     self.assertIn("鍛冶屋", day.events[-1])
     day.smith(brave["place"])  # 1 日 1 回まで
     self.assertEqual(brave["hero"]["gold"], 10_000 - price)
-    poor = with_personality("brave")
-    poor["inventory"] = gear(("steel_sword", None))
-    poor["hero"]["gold"] = price  # 旅籠代・丸薬の分を残すと足りない
-    day_of(poor).smith(poor["place"])
-    self.assertIsNone(G.carried(poor)[0]["skill"])
+    inn = WORLD["season"]["inn"]["price"]
+    for gold, done in ((price + inn - 1, False), (price + inn, True)):  # 旅籠代だけ残す（余裕の倍率はない。#408）
+      with self.subTest(gold=gold):
+        poor = with_personality("brave")
+        poor["inventory"] = gear(("steel_sword", None))
+        poor["hero"]["gold"] = gold
+        day_of(poor).smith(poor["place"])
+        self.assertEqual(G.carried(poor)[0]["skill"] is not None, done)
     careful = with_personality("careful")  # ★★★ 以上なので、★★ には付けない
     careful["inventory"] = gear(("steel_sword", None))
     careful["hero"]["gold"] = 10_000
@@ -3131,7 +3177,7 @@ class SkillTest(unittest.TestCase):
     state = G.new_state(WORLD, "forge-test")
     state["place"] = state["home_town"] = "odawara"
     state["stones"] = {"bando": 20}
-    reserve = WORLD["season"]["inn"]["price"] + WORLD["season"]["potion"]["price"] * WORLD["season"]["potion"]["keep"]
+    reserve = WORLD["season"]["inn"]["price"]  # 旅籠 1 泊分だけ残す（#408）
     state["hero"]["gold"] = 20_000 + reserve
     day = day_of(state)
     day.forge_legendary("odawara")
@@ -3147,6 +3193,26 @@ class SkillTest(unittest.TestCase):
     self.assertEqual(len(G.carried(state)), 1)
     self.assertEqual(state["stones"], {"bando": 10})
     self.assertEqual(state["hero"]["gold"], 10_000 + reserve)
+
+  def test_town_spends_money_in_the_priority_order(self):
+    """町に着いたら、丸薬 → かけらを原石に → ★★★★ の生成 → 店の武具 → 鍛冶 の順で払う（旅籠代は残す。#408）。"""
+    cfg = WORLD["season"]
+    per, inn = cfg["shards"]["per_stone"], cfg["inn"]["price"]
+    potions = cfg["potion"]["price"] * cfg["potion"]["buy"]
+    state = with_personality("brave")
+    state["place"] = state["home_town"] = "odawara"
+    state.update(stones={"bando": 9}, shards={"bando": per}, inventory=[])
+    state["hero"].update(potions=0, gold=potions + cfg["shards"]["price"] + 10_000 + inn + 100)
+    day = day_of(state)
+    day.visit_town("odawara")
+    self.assertEqual(state["hero"]["potions"], cfg["potion"]["buy"])
+    self.assertEqual(state["stones"], {})  # かけらで 10 個にして、そのまま生成に使った
+    self.assertEqual(state["shards"], {})
+    owned = [WORLD["items"][x["id"]]["rarity"] for x in G.owned(state)]
+    self.assertEqual(owned, ["legendary"])  # 店の武具は買えない（100 文しか残らない）
+    self.assertEqual(state["hero"]["gold"], inn + 100)
+    text = "\n".join(day.events)
+    self.assertLess(text.index("打ち直し"), text.index("を 10 個使った"))
 
   def test_tokai_legendary_forge_in_hamamatsu_uses_tokai_stones(self):
     """東海の名工の鍛冶屋は浜松。潮風銀 10 個で、東海の ★★★★ 武具を作る（坂東の原石は使わない。#336）。"""

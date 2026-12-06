@@ -713,7 +713,7 @@ def build_towns(world: dict) -> str:
   p = world["season"]["potion"]  # 丸薬はどの町の店でも売る（装備のあとに出す）
   potion = (
     f'丸薬<span class="note">（{p["price"]}文。戦いで HP が減ったときに使い（使う早さは性格で決まる）、最大 HP の {p["heal_rate"]:.0%} ぶん回復。'
-    f"持てるのは {p['keep']} 個までで、町でここまで買い足す）</span>"
+    f"持てるのは {p['keep']} 個まで。町では {p['buy']} 個になるまで買う）</span>"
   )
 
   def rows_of(town: str) -> list[tuple[str, str]]:
@@ -1284,7 +1284,8 @@ def skill_cards(world: dict, table) -> list[tuple[str, str]]:
   price_text = "・".join(f"{game.rarity_mark(world, r)} {p}文" for r, p in prices.items())
   body = (
     f"<p>追加スキルは {escape(game.rarity_mark(world, next(iter(prices), 'rare')))} 以上の装備に、町の鍛冶屋で付けられる"
-    f"（代金 {escape(price_text)}。1 日 1 回まで、行動力は使わない）。部位ごとのスキルのうち、抽選で 1 つが付き、"
+    f"（代金 {escape(price_text)}。1 日 1 回まで、行動力は使わない。代金を払っても旅籠 1 泊分が残るときに付ける）。"
+    "部位ごとのスキルのうち、抽選で 1 つが付き、"
     "持っている装備を ★ の多い順に見て、追加枠が空か、追加枠に性格の優先スキルがない装備に付ける。"
     "優先スキルや依頼に効く対策スキルが追加枠に付いていると、その枠を維持する。スキルは点数（武具の強さ）には入らない。"
     "★★★ 武具の固定スキルは武具一覧に載っている。固定スキルと追加スキルは同時に効き、"
@@ -1323,7 +1324,6 @@ def personality_table(world: dict, table) -> str:
   rows = [
     ("旅籠に泊まる", [f"HP {p['inn_below']:.0%} 未満" for p in ps]),
     ("丸薬を使う", [f"HP {p['potion_below']:.0%} 未満" for p in ps]),
-    ("装備より先に買う丸薬", [f"{p['potions_first']} 個" for p in ps]),
     (
       "選ぶ依頼（Lv は自分との差）",
       [levels(p) + "。" + ("、".join(ORDER_NAMES[o] for o in p["quest"]["order"]) or "高札の上から") for p in ps],
@@ -1339,10 +1339,6 @@ def personality_table(world: dict, table) -> str:
             + (" だけ" if p["skill"]["from"] == world["rarities"][-1] else " 以上")
             for p in ps
           ],
-        ),
-        (
-          "スキルを付ける余裕",
-          [("余裕があれば" if p["skill"]["margin"] <= 1 else f"代金の {p['skill']['margin']} 倍以上") for p in ps],
         ),
         *(
           (
@@ -1450,8 +1446,15 @@ def build_guide(world: dict) -> str:
       "丸薬",
       f"HP が性格で決まった割合を下回ったら、自動で使う。最大 HP の {potion['heal_rate']:.0%} ぶん回復する"
       "（最大 HP は超えない）。HP が 0 になったら、丸薬があっても力尽きる。"
-      f"持てるのは {potion['keep']} 個までで、町の店でここまで買い足す。宝箱で拾って持ちきれないときは、"
+      f"持てるのは {potion['keep']} 個まで。町の店では {potion['buy']} 個になるまで買い、それより多くは買わない"
+      "（宝箱で拾えば、持てる数まで持つ）。宝箱で拾って持ちきれないときは、"
       "HP が減っていればその場で使い、減っていなければ捨てる",
+    ),
+    (
+      "お金の使い方",
+      f"町に着いたら、次の順で払えるものを払う（どれも旅籠 1 泊分の {cfg['inn']['price']}文は残す）: "
+      f"丸薬（{potion['buy']} 個まで）→ 原石のかけらを原石にする → ★★★★武具の生成 → 店の武具 → 鍛冶屋で追加スキルを付ける。"
+      "旅籠は、HP が減っていて依頼のないときに泊まる",
     ),
     (
       "武器の持ち替え",
@@ -1780,13 +1783,15 @@ def build_guide(world: dict) -> str:
       + '<h4 class="sub">原石のかけら</h4>'
       + "<p>町の口入れ屋で手放す★★・★★★の武具（「持てる数と蔵」の処分の決まり）は、"
       + f"★★は {shards['rare']} 個、★★★は {shards['epic']} 個の、その町の地方の原石のかけらになり、"
-      + f"かけら {shards['per_stone']} 個で原石 1 個になる。★は店で買えるので、かけらにならない。</p>"
+      + f"町の鍛冶屋で、かけら {shards['per_stone']} 個と {shards['price']:,} 文で原石 1 個にする（どの町の鍛冶屋でもでき、"
+      + "1 日 1 回まで。かけらのいちばん多い地方から作る。旅籠 1 泊分のお金は残し、払えないときはかけらのまま貯める）。"
+      + "★は店で買えるので、かけらにならない。</p>"
       + '<h4 class="sub">地方の原石</h4>'
       + "<p>原石の性質は、将来その地方で作る武具の意匠と能力を考える手がかり。性質そのものに数値効果はなく、武具ごとの能力で決まる。</p>"
       + table(("地方", "原石", "素材の性質"), ore_rows)
       + '<h4 class="sub">★★★★武具の生成</h4>'
       + "<p>地方ごとの名工の鍛冶屋で、その地方の原石を 10 個と 10,000 文使うと、4 部位の★★★★武具から均等に 1 つ生成する。"
-      + "1 日 1 回まで。行動回数は使わず、町での買い物時に行う。旅籠 1 泊分と丸薬の買い足し分のお金は残す。</p>"
+      + "1 日 1 回まで。行動回数は使わず、町での買い物時に行う。旅籠 1 泊分のお金は残す。</p>"
       + table(("町", "生成される武具", "確率"), forge_rows)
       + "<p>現在は"
       + "・".join(

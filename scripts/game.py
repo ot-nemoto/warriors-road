@@ -152,14 +152,16 @@ def renown_counts(world: dict, state: dict) -> list[str]:
 
 
 def stone_counts(world: dict, state: dict) -> list[str]:
-  """地方ごとの原石とかけらの数の札（原石もかけらもない地方は出さない）。例:「玄岳鋼: 2個（かけら 3/10）」。"""
+  """地方ごとの原石とかけらの数の札（原石もかけらもない地方は出さない）。例:「玄岳鋼: 2個（かけら 3/10）」。
+  かけらが per_stone 個以上あれば（鍛冶屋で原石にできる。#408）、「（かけら 12個）」と数だけ出す。"""
   stones, shards = state.get("stones") or {}, state.get("shards") or {}
   per = world["season"]["shards"]["per_stone"]
   out = []
   for area in sorted(set(stones) | set(shards)):
     n, k = stones.get(area, 0), shards.get(area, 0)
     if n or k:
-      out.append(f"{stone_name(world, area)}: {n}個" + (f"（かけら {k}/{per}）" if k else ""))
+      note = "" if not k else f"（かけら {k}/{per}）" if k < per else f"（かけら {k}個）"
+      out.append(f"{stone_name(world, area)}: {n}個" + note)
   return out
 
 
@@ -258,7 +260,7 @@ def new_state(world: dict, hero_id: str = "h1", name: str = "もののふ") -> d
     "hero": new_hero(world),
     "inventory": [],  # 持っている装備（1 つずつ {"id": 武具, "skill": スキル}。部位ごとに carry の数まで）
     "stones": {},  # 地方ごとの原石の個数
-    "shards": {},  # 地方ごとの原石のかけらの個数（per_stone 個たまると原石 1 個。#401）
+    "shards": {},  # 地方ごとの原石のかけらの個数（鍛冶屋で per_stone 個と代金を払うと原石 1 個。#401・#408）
     "renown": {},  # 町ごとの人望（社に ★ の武具を奉納するとたまる。シーズンが変わると 0。#404）
     "storage": [],  # 蔵（どの町の口入れ屋でも出し入れできる。持てる数を超えた分）
     "place": town,
@@ -1190,6 +1192,7 @@ class Day:
     self.hunting = False  # 討伐の連戦の途中か（スキルの息継ぎ）
     self.smithed = False  # 今日、鍛冶屋でスキルを付けたか（1 日 1 回）
     self.forged = bool(same_day and used.get("forged"))  # 今日、★★★★武具を生成したか（1 日 1 回）
+    self.refined = bool(same_day and used.get("refined"))  # 今日、かけらを原石にしたか（1 日 1 回。#408）
     self.rested = False
     self.guild = guild if guild is not None else new_guild()  # 全員で共有する高札（None なら、このもののふだけの高札）
     self.others = others or {}  # ほかのもののふの状態（ID → 状態。何人かで受ける依頼で、一緒に戦う。#72）
@@ -1586,16 +1589,37 @@ class Day:
     self.log(f"{source}{stone_name(self.world, area)}を {count} つ手に入れた")
 
   def obtain_shards(self, town: str, count: int) -> None:
-    """手放した ★★・★★★ の武具を、町の地方の原石のかけらにする（per_stone 個たまるごとに原石 1 個。#401）。"""
+    """手放した ★★・★★★ の武具を、町の地方の原石のかけらにする（#401）。原石にするのは鍛冶屋（refine。#408）。"""
     area = self.world["places"][town].get("area") or ""
     shards = self.state.setdefault("shards", {})
-    total = shards.get(area, 0) + count
-    made, shards[area] = divmod(total, self.cfg["shards"]["per_stone"])
+    shards[area] = shards.get(area, 0) + count
+    self.log(f"手放した武具を打ち直し、{shard_name(self.world, area)}を {count} つ手に入れた")
+
+  def refine(self, town: str) -> None:
+    """町の鍛冶屋で、原石のかけら per_stone 個と代金（shards の price）で、原石を 1 個作る（1 日 1 回。どの町でもできる。#408）。
+    かけらのいちばん多い地方から作る。旅籠 1 泊分は残し、払えなければ、かけらのまま貯めておく。"""
+    cfg, shards = self.cfg["shards"], self.state.get("shards") or {}
+    ready = sorted(area for area, n in shards.items() if n >= cfg["per_stone"])
+    cost = self.price(cfg["price"])
+    if self.refined or not ready or self.hero["gold"] < cost + self.inn_reserve():
+      return
+    area = max(ready, key=lambda a: shards[a])
+    shards[area] -= cfg["per_stone"]
     if not shards[area]:
       del shards[area]
-    self.log(f"手放した武具を打ち直し、{shard_name(self.world, area)}を {count} つ手に入れた")
-    if made:
-      self.obtain_stones(town, made, "かけらが集まり、")
+    stones = self.state.setdefault("stones", {})
+    stones[area] = stones.get(area, 0) + 1
+    self.hero["gold"] -= cost
+    self.refined = True
+    self.remember("refined")
+    self.log(
+      f"{self.world['places'][town]['name']}の鍛冶屋で{shard_name(self.world, area)}を {cfg['per_stone']} 個打ち直し、"
+      f"{stone_name(self.world, area)}を 1 つ作った（-{cost}文）"
+    )
+
+  def inn_reserve(self) -> int:
+    """お金を使うときに残す、旅籠 1 泊分（#408）。性格のないもののふ（シミュレーター）は旅籠に泊まらないので 0。"""
+    return self.price(self.cfg["inn"]["price"]) if personality(self.world, self.state) else 0
 
   # 町 --------------------------------------------------------------------------------
   def visit_town(self, town: str) -> None:
@@ -1610,10 +1634,14 @@ class Day:
       self.report(quest)
     if not personality(self.world, state):  # 性格のないもののふだけ、町に着くと全回復する（性格があれば旅籠で休憩する）
       hero["hp"] = self.stats["max_hp"]
-    self.shop(town)
+    # お金の優先順（#408）: 旅籠代を残す → 丸薬（buy 個まで）→ かけらを原石に → ★★★★ の生成 → 店の武具 → 鍛冶
+    potions_before = hero["potions"]
+    self.buy_potions()
+    self.refine(town)
+    self.forge_legendary(town)
+    self.shop(town, potions_before)
     self.arrange(town, state["quest"])
     self.smith(town)
-    self.forge_legendary(town)
     self.arrange(town, state["quest"])
 
   def forge_legendary(self, town: str) -> None:
@@ -1630,9 +1658,7 @@ class Day:
     if len(pool) != 4 or stones.get(area, 0) < 10:
       return
     cost = self.price(10_000)
-    potion, inn = self.cfg["potion"], self.price(self.cfg["inn"]["price"])
-    reserve = inn + self.price(potion["price"]) * potion["keep"]
-    if self.hero["gold"] < cost + reserve:
+    if self.hero["gold"] < cost + self.inn_reserve():  # 旅籠 1 泊分は残す（#408）
       return
     iid = self.rng.choice(pool)
     stones[area] -= 10
@@ -1764,10 +1790,10 @@ class Day:
 
   def smith(self, town: str) -> None:
     """町の鍛冶屋で、装備にスキルを付ける（1 日 1 回。行動力は使わない。#233・#235・#237）。
-    性格の skill（from: 付ける装備の珍しさの下限、margin: 余裕の倍率、prefer: 部位ごとの優先スキル）で決める。
+    性格の skill（from: 付ける装備の珍しさの下限、prefer: 部位ごとの優先スキル）で決める。
     持っている装備を優先順（★ の多いもの → 点数の高いもの）に見て、追加枠に優先スキルのない最初の装備に付ける。
     付けるスキルは武具の固定スキルを除く同部位の候補からランダム。
-    余裕 = 手元のお金 − 旅籠代 − 丸薬 keep 個分 が、代金の margin 倍以上あるとき。"""
+    払うのは、代金を払っても旅籠 1 泊分が残るとき（#408）。"""
     cfg = personality(self.world, self.state).get("skill")
     prices, skills = self.world.get("skill_prices") or {}, self.world.get("skills") or {}
     if not cfg or self.smithed or not skills:
@@ -1793,9 +1819,7 @@ class Day:
     if target is None:
       return
     cost = self.price(prices[items[target["id"]]["rarity"]])
-    potion = self.cfg["potion"]
-    spare = self.hero["gold"] - self.price(self.cfg["inn"]["price"]) - self.price(potion["price"]) * potion["keep"]
-    if spare < cost * cfg["margin"]:
+    if self.hero["gold"] < cost + self.inn_reserve():
       return
     extra = self.random_item_skill(target["id"])
     if extra is None:
@@ -1846,22 +1870,23 @@ class Day:
       self.obtain(iid, "報酬で")
     self.gain_exp(reward["exp"])
 
-  def shop(self, town: str) -> None:
+  def buy_potions(self) -> None:
+    """町の店で、丸薬を buy 個になるまで買う（それより多くは買わない。旅籠 1 泊分は残す。#408）。"""
+    hero, potion = self.hero, self.cfg["potion"]
+    while (
+      hero["potions"] < min(potion["buy"], potion["keep"])
+      and hero["gold"] >= self.price(potion["price"]) + self.inn_reserve()
+    ):
+      hero["gold"] -= self.price(potion["price"])
+      hero["potions"] += 1
+
+  def shop(self, town: str, potions_before: int | None = None) -> None:
+    """町の店で、丸薬（buy_potions）と、今より強い武具を買う（旅籠 1 泊分は残す。#408）。
+    potions_before: 丸薬を先に買ったときの、買う前の数（丸薬も武具と同じ行に、買った数を残す。#382）。"""
     hero, items, bought = self.hero, self.world["items"], []
-    potions_before = hero["potions"]
-    potion, me = self.cfg["potion"], personality(self.world, self.state)
-    if me:
-      # 性格の順: 旅籠（泊まるなら、その分のお金を残す）→ 丸薬を potions_first 個まで → 装備 → 丸薬を keep 個まで
-      inn = self.price(self.cfg["inn"]["price"]) if self.wants_inn() else 0
-      while (
-        hero["potions"] < min(me["potions_first"], potion["keep"]) and hero["gold"] >= self.price(potion["price"]) + inn
-      ):
-        hero["gold"] -= self.price(potion["price"])
-        hero["potions"] += 1
-      reserve = keep_after = inn
-    else:
-      reserve = potion["price"] * max(0, potion["keep"] - hero["potions"])  # 丸薬の分は残して装備を買う
-      keep_after = 0
+    potions_before = hero["potions"] if potions_before is None else potions_before
+    self.buy_potions()
+    reserve = self.inn_reserve()
     key = lambda i: gear_key(self.world, items[i], self.state)  # noqa: E731  装備を選ぶとき（worn）と同じ比べ方（★ → 点数）
     best_owned: dict[str, str | None] = {slot: None for slot in W.SLOTS}  # 蔵も含めて、部位ごとにいちばん強い品
     for x in owned(self.state):
@@ -1885,9 +1910,6 @@ class Day:
         carried(self.state).append({"id": iid, "skill": None})
         best_owned[item["slot"]] = iid
         bought.append(item["name"])
-    while hero["potions"] < potion["keep"] and hero["gold"] >= self.price(potion["price"]) + keep_after:  # 旅籠代は残す
-      hero["gold"] -= self.price(potion["price"])
-      hero["potions"] += 1
     if hero["potions"] > potions_before:  # 丸薬も、装備と同じ行に買った数を残す（#382）
       bought.append(f"丸薬{hero['potions'] - potions_before}個")
     name = self.world["places"][town]["name"]
