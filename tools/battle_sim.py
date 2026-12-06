@@ -7,6 +7,7 @@
 使い方:
   python tools/battle_sim.py                          # 酒呑童子に、Lv15・装備なし・丸薬 3 個で、特性ごとの勝率
   python tools/battle_sim.py --level 16 --gear steel_sword,cavalry_lance
+  python tools/battle_sim.py --level 10 --gear steel_sword:crit_art,steel_shield:zanshin   # 追加スキル付き（#412）
   python tools/battle_sim.py --reach                  # 特性ごとに、勝率 50% に届くレベル（とレベルごとの勝率）
   python tools/battle_sim.py --strength               # 特性ごとに、五分（勝率 50%）で戦える主の強さ（HP と攻撃の倍率）
   python tools/battle_sim.py --monster wild_dog --level 1 --potions 0 --hp-loss  # 勝ったときに減る HP（道の物の怪の調整）
@@ -43,6 +44,12 @@ def win_rate(
 ) -> float:
   """n 回戦って、勝った割合。"""
   return fight(world, monster, trait, level, gear, potions, n, party, personalities)[0]
+
+
+def gear_name(world: dict, g: str) -> str:
+  """「装備の ID:スキルの ID」を「装備の名前〔スキルの名前〕」にする。"""
+  iid, _, skill = g.partition(":")
+  return world["items"][iid]["name"] + (f"〔{world['skills'][skill]['name']}〕" if skill else "")
 
 
 def scaled(monster: dict, factor: float) -> dict:
@@ -144,7 +151,7 @@ def main() -> int:
   )
   ap.add_argument("--level", type=int, help="もののふのレベル（既定: 15。--fit-hp-loss では物の怪のレベル）")
   ap.add_argument("--trait", help="特性の ID（既定: 全部の特性）")
-  ap.add_argument("--gear", default="", help="装備の ID を , でつなぐ（既定: 装備なし）")
+  ap.add_argument("--gear", default="", help="装備の ID（追加スキルは「ID:スキル」）を , でつなぐ（既定: 装備なし）")
   ap.add_argument("--potions", type=int, help="丸薬の数（既定: 3）")
   ap.add_argument("-n", type=int, default=2000, help="戦う回数（既定: 2000）")
   ap.add_argument("--party", type=int, default=1, help="何人で力を合わせて戦うか（既定: 1）")
@@ -183,8 +190,11 @@ def main() -> int:
     raise SystemExit(f"物の怪 {a.monster!r} がいません")
   gear = [g for g in a.gear.split(",") if g]
   for g in gear:
-    if g not in world["items"]:
-      raise SystemExit(f"装備 {g!r} がありません")
+    iid, _, skill = g.partition(":")
+    if iid not in world["items"]:
+      raise SystemExit(f"装備 {iid!r} がありません")
+    if skill and world["skills"].get(skill, {}).get("slot") != world["items"][iid]["slot"]:
+      raise SystemExit(f"スキル {skill!r} は、{world['items'][iid]['name']}の部位に付けられません")
   if a.trait != "all" and a.trait not in world["season"]["hero_traits"]:
     raise SystemExit(f"特性 {a.trait!r} がありません（{'/'.join(sorted(world['season']['hero_traits']))}）")
   traits = sorted(world["season"]["hero_traits"]) if a.trait == "all" else [a.trait]
@@ -203,7 +213,7 @@ def main() -> int:
   monster = world["monsters"][a.monster]
   names = world["season"]["hero_traits"]
   print(
-    f"{monster['name']} と戦う（装備: {'・'.join(world['items'][g]['name'] for g in gear) or 'なし'}、"
+    f"{monster['name']} と戦う（装備: {'・'.join(gear_name(world, g) for g in gear) or 'なし'}、"
     f"丸薬 {a.potions} 個、{a.party} 人、性格 {a.personality}、{a.n} 回ずつ）"
   )
   if a.strength:
