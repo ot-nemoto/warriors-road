@@ -645,7 +645,7 @@ class SiteTest(unittest.TestCase):
     self.assertIn("江戸〜小田原（2）", roads)  # 道の名前（行動回数）
     self.assertIn('<span class="tdot" style="background:var(--t-plain)"></span>草原 88%</li>', roads)
     self.assertIn('<span class="tdot" style="background:var(--t-snow)"></span>雪原 21%</li>', roads)
-    self.assertLess(south.index("<td>送り犬</td>"), south.index("<td>猪笹王</td>"))  # Lv の順
+    self.assertLess(south.index("<td>送り犬</td>"), south.index("<td>鎧猪</td>"))  # Lv の順
     self.assertIn('<td class="icon"><span class="tag">群れ</span></td>', south)  # 性質は名前だけの枠の札
     self.assertNotIn("数が多く", south)  # 性質の説明は出さない
     self.assertIn('<th class="icon">属性</th><th class="num">HP</th>', html)
