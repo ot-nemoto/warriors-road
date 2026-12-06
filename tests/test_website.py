@@ -697,7 +697,7 @@ class SiteTest(unittest.TestCase):
       self.assertIn(f'<td><span class="tag">{escape(p["name"])}</span></td>', html)  # 特性と同じ枠（#423）
     for st in WORLD["season"]["styles"].values():
       self.assertIn(f"{escape(st['name'])}<br><small>{escape(st['reading'])}</small>", html)
-    self.assertIn("<td>無難</td><td>能力の下がらないもの → 安いもの</td>", html)  # 装備の選び方の型（#423）
+    self.assertIn("<td>無難</td><td>能力の下がらないもの</td>", html)  # 装備の選び方の型（#423）
     self.assertNotIn("偏りを避ける", html)
     for name in ("残心", "身軽", "急所見", "狩人の守り"):  # 流派に合うスキル（#412）
       self.assertIn(name, html)
