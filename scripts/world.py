@@ -66,7 +66,7 @@ REWARD_STATS = ("hp", "atk", "def", "spd", "dex")  # 物の怪の強さ点に使
 QUEST_TYPES = ("hunt", "deliver")
 ROAD_EVENTS = ("battle", "treasure", "nothing")
 STROLL_EVENTS = ("battle", "strong_battle", "treasure", "nothing")
-TREASURE_KINDS = ("item", "stone", "potion", "gold")
+TREASURE_KINDS = ("common", "rare", "stone", "potion", "gold")  # 宝箱の中身（★ 武具・★★ 武具・原石・丸薬・お金。#405）
 PERSONALITY_SPARE = (
   "rest",
   "stroll",
@@ -838,6 +838,9 @@ def _check_personalities(c: _Check):
     or set(carry) != set(SLOTS)
   ):
     err(f"season.json: carry（部位ごとに持てる数）は {'/'.join(SLOTS)} それぞれに 1 以上の整数を書いてください")
+  cap = season.get("storage_cap")
+  if not isinstance(cap, int) or isinstance(cap, bool) or cap < 0:
+    err("season.json: storage_cap（部位ごとに蔵に置ける数。★★★★ は数えない）は 0 以上の整数にしてください")
   stay = season.get("stay_days_max")
   if not isinstance(stay, int) or isinstance(stay, bool) or stay < 0:
     err("season.json: stay_days_max（同じ町にいられる日数。0 なら旅に出さない）は 0 以上の整数にしてください")

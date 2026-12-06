@@ -2697,39 +2697,93 @@ class PersonalityTest(unittest.TestCase):
       state.update(personality=pid, trait=trait, inventory=[dict(x) for x in charms])
       self.assertEqual(G.equipment(WORLD, state)["accessory"], want, (pid, trait))
 
-  def test_carry_limit_and_storage(self):
-    state = with_personality("diligent")  # バランス: 同じ点数なら、マイナスのない安いもの
-    state["trait"] = "lucky"
-    state["inventory"] = G.instances({"iron_sword": 1, "iron_axe": 1, "wooden_helm": 1, "iron_helm": 1})
-    G.carried(state).extend({"id": "iron_sword", "skill": None} for _ in range(3))  # 剣を 4 本・斧を 1 本
-    day = day_of(state)
-    day.arrange(state["place"])
-    self.assertEqual([i for i in ids(state) if WORLD["items"][i]["slot"] == "weapon"], ["iron_axe", "iron_sword"])
-    self.assertEqual(
-      [i for i in ids(state) if WORLD["items"][i]["slot"] == "helmet"], ["wooden_helm"]
-    )  # 選ぶほうを持つ
-    self.assertEqual([x["id"] for x in G.stored(state)], ["iron_helm"])  # 残りは蔵
-    self.assertIn("同じ装備を 3 つ手放した", day.events)  # スキルなしの同じ剣は、2 本目から手放す
-    self.assertTrue(G.owns(state, "iron_helm"))  # 蔵にあっても自分のもの（店で買い直さない）
-    G.start_season(WORLD, state, 2)
-    self.assertEqual(len(G.owned(state)), 4)  # 持ち物と蔵はシーズンをまたいで残る
-
-  def test_dropped_rare_gear_turns_into_shards(self):
-    """★★・★★★ の同じ装備を手放すと、町の地方の原石のかけらになる。★ はならない（#401）。"""
+  def test_carry_one_per_slot_and_dispose_the_rest(self):
+    """どの部位も 1 つだけ持ち、残りは蔵。余った装備は処分する（#405）: 同じ装備の重なりと、固定スキル・追加スキル・属性が
+    なく上位の装備があるもの。★ は社に奉納し、★★・★★★ はかけらにする。"""
+    world = copy.deepcopy(WORLD)
+    world["items"]["x_fire"] = {
+      "id": "x_fire",
+      "name": "炎の試し",
+      "slot": "weapon",
+      "rarity": "rare",
+      "atk": 0,
+      "element": "flame",
+    }
     state = with_personality("diligent")
-    area = WORLD["places"][state["place"]]["area"]
-    state["inventory"] = G.instances({"sasaho_spear": 3, "cross_spear": 2, "iron_sword": 2})
-    day = day_of(state)
-    day.arrange(state["place"])
-    self.assertIn("同じ装備を 4 つ手放した", day.events)
-    shards = WORLD["season"]["shards"]
-    self.assertEqual(
-      state["shards"], {area: shards["rare"] * 2 + shards["epic"]}
-    )  # ★★ 2 つ・★★★ 1 つ。★ の打刀は数えない
-    self.assertIn(
-      f"手放した武具を打ち直し、{G.shard_name(WORLD, area)}を {state['shards'][area]} つ手に入れた", day.events
+    town = state["place"]
+    area = world["places"][town]["area"]
+    state["inventory"] = gear(
+      ("steel_sword", None),
+      ("steel_sword", None),
+      ("x_fire", None),
+      ("sasaho_spear", "combo"),
+      ("iron_sword", None),
+      ("iron_axe", None),
+      ("wooden_helm", None),
+      ("steel_helm", None),
     )
-    self.assertEqual(state["stones"], {})
+    day = G.Day(world, state, START, random.Random(0))
+    day.arrange(town)
+    # 部位ごとに 1 つ。追加スキル付きの笹穂の槍は、★ と点数が同じでスキルのない鋼の刀より上位
+    self.assertEqual(sorted(x["id"] for x in G.carried(state)), ["sasaho_spear", "steel_helm"])
+    self.assertEqual([x["id"] for x in G.stored(state)], ["x_fire"])  # 属性付きは蔵
+    self.assertEqual(state["renown"], {town: 3})  # 打刀・鉞・編笠は、上位の装備があるので奉納
+    self.assertIn(f"{world['places'][town]['name']}の社に", " ".join(day.events))
+    self.assertIn("業物の太刀・業物の太刀を手放した", day.events)  # 重なりと、上位の装備がある ★★ は、かけらにする
+    self.assertEqual(state["shards"], {area: 2 * world["season"]["shards"]["rare"]})
+    self.assertTrue(G.owns(state, "x_fire"))  # 蔵にあっても自分のもの（店で買い直さない）
+    G.start_season(world, state, 2)
+    self.assertEqual(len(G.owned(state)), 3)  # 持ち物と蔵はシーズンをまたいで残る
+
+  def test_quest_picks_the_gear_that_fits(self):
+    """依頼があるときは、依頼の物の怪に効く対策スキル → 弱点を突ける属性 → 強さの順で持つ。依頼がなければ強さの順（#405）。"""
+    world = copy.deepcopy(WORLD)
+    ice = next(el for el in ("flame", "ice", "thunder") if G.element_rate(world, el, "flame") > 1)
+    world["items"]["x_ice"] = {
+      "id": "x_ice",
+      "name": "試し",
+      "slot": "weapon",
+      "rarity": "rare",
+      "atk": 1,
+      "element": ice,
+    }
+    state = with_personality("brave")
+    state["inventory"] = gear(("cross_spear", None), ("x_ice", None))
+    day = G.Day(world, state, START, random.Random(0))
+    day.arrange(state["place"])
+    self.assertEqual([x["id"] for x in G.carried(state)], ["cross_spear"])
+    day.quest_foes = lambda q: [{"element": "flame", "trait": None}]  # 炎の物の怪の依頼
+    day.arrange(state["place"], {"type": "hunt"})
+    self.assertEqual([x["id"] for x in G.carried(state)], ["x_ice"])  # 弱点を突ける属性の武器に持ち替える
+    day.quest_foes = lambda q: [
+      {"element": "flame", "trait": "armored"}
+    ]  # 硬い物の怪には、鎧通し（十文字槍の固定スキル）
+    day.arrange(state["place"], {"type": "hunt"})
+    self.assertEqual([x["id"] for x in G.carried(state)], ["cross_spear"])
+
+  def test_storage_cap_and_legendary_gear(self):
+    """部位ごとの蔵の上限を超えた分は、持つ順の低いものから処分する。★★★★ は処分せず、上限にも数えない（#405）。"""
+    world = copy.deepcopy(WORLD)
+    world["season"]["storage_cap"] = 2
+    for i in range(4):
+      world["items"][f"x_s{i}"] = {
+        "id": f"x_s{i}",
+        "name": f"試し{i}",
+        "slot": "weapon",
+        "rarity": "rare",
+        "atk": 1 + i % 2,
+      }
+    state = with_personality("diligent")
+    area = world["places"][state["place"]]["area"]
+    state["inventory"] = gear(
+      ("gengaku_odachi", None), ("gengaku_odachi", None), *((f"x_s{i}", "combo") for i in range(4))
+    )
+    day = G.Day(world, state, START, random.Random(0))
+    day.arrange(state["place"])
+    self.assertEqual([x["id"] for x in G.carried(state)], ["gengaku_odachi"])
+    stored = sorted(x["id"] for x in G.stored(state))
+    self.assertEqual(stored, ["gengaku_odachi", "x_s1", "x_s3"])  # ★★★★ の 2 つ目は残し、スキル付きは強い 2 つまで
+    self.assertEqual(state["shards"], {area: 2 * world["season"]["shards"]["rare"]})
 
   def test_shards_become_a_stone(self):
     state = with_personality("diligent")
@@ -2751,8 +2805,8 @@ class PersonalityTest(unittest.TestCase):
     G.start_season(WORLD, state, 2)
     self.assertEqual(state["shards"], {area: 4, "tokai": 1})  # かけらもシーズンをまたいで残る
 
-  def test_outgrown_common_gear_is_offered_at_the_shrine(self):
-    """着けなくなった ★（同じ部位に ★★ 以上がある）は、蔵に入れずに町の社に奉納し、その町の人望が上がる（#404）。"""
+  def test_offering_raises_renown_until_the_season_ends(self):
+    """余った ★ を社に奉納すると、その町の人望が上がる。シーズンが変わると 0 に戻る（#404）。"""
     state = with_personality("diligent")
     town = state["place"]
     state["inventory"] = G.instances({"wooden_helm": 1, "iron_helm": 1, "steel_helm": 1})
@@ -2769,34 +2823,7 @@ class PersonalityTest(unittest.TestCase):
     self.assertTrue(line.endswith(f"を奉納した（人望 +{offer * 2}）"), line)
     self.assertEqual(G.renown_counts(WORLD, state), [f"{WORLD['places'][town]['name']}: {offer * 2}"])
     G.start_season(WORLD, state, 2)
-    self.assertEqual(state["renown"], {})  # シーズンが変わると 0 に戻る
-
-  def test_offering_keeps_skilled_and_lone_element_gear(self):
-    world = copy.deepcopy(WORLD)
-    for iid, el in (("x_fire", "flame"), ("x_fire2", "flame")):
-      world["items"][iid] = {"id": iid, "name": iid, "slot": "weapon", "rarity": "common", "atk": 1, "element": el}
-    state = with_personality("diligent")
-    day = G.Day(world, state, START, random.Random(0))
-    fire, fire2, big = (
-      {"id": "x_fire", "skill": None},
-      {"id": "x_fire2", "skill": None},
-      {"id": "steel_sword", "skill": None},
-    )
-    self.assertFalse(day.offerable(fire, [fire, big]))  # 同じ属性の武器がほかにない（店で買い直さないように）
-    self.assertTrue(day.offerable(fire, [fire, fire2, big]))
-    state["inventory"] = [fire, fire2, big, {"id": "sasaho_spear", "skill": None}, {"id": "x_big", "skill": None}]
-    world["items"]["x_big"] = {"id": "x_big", "name": "大槍", "slot": "weapon", "rarity": "rare", "atk": 3}
-    day.region_foes = lambda: []  # 弱点を突ける相手がいない（属性の武器も、強さの順で蔵に回る）
-    day.arrange(state["place"])
-    self.assertEqual(len(G.carried(state)), 3)
-    elements = [world["items"][x["id"]].get("element") for x in G.owned(state)]
-    self.assertEqual(elements.count("flame"), 1)  # 同じ属性の 2 本を、互いを理由に両方は奉納しない
-    helm, steel = {"id": "iron_helm", "skill": "focus"}, {"id": "steel_helm", "skill": None}
-    self.assertFalse(day.offerable(helm, [helm, steel]))  # 追加スキル付きは奉納しない
-    plain = {"id": "iron_helm", "skill": None}
-    self.assertTrue(day.offerable(plain, [plain, steel]))
-    self.assertFalse(day.offerable(plain, [plain, {"id": "wooden_helm", "skill": None}]))  # ★ どうしなら蔵に残す
-    self.assertFalse(day.offerable(steel, [plain, steel]))  # ★★ は奉納しない
+    self.assertEqual(state["renown"], {})
 
   def test_old_inventory_format_is_read(self):
     with tempfile.TemporaryDirectory() as d:
@@ -3104,7 +3131,7 @@ class SkillTest(unittest.TestCase):
     forged = [x for x in G.owned(state) if WORLD["items"][x["id"]]["rarity"] == "legendary"]
     self.assertEqual(len(forged), 1)
     self.assertEqual(sum(state["stones"].values()), 0)
-    self.assertIn("玄岳鋼を 10 個使った", state["last"]["events"][-2])
+    self.assertTrue(any("玄岳鋼を 10 個使った" in e for e in state["last"]["events"]))
 
   def test_bando_legendary_forge_requires_materials_money_and_local_smithy(self):
     for town, stones, gold in (("odawara", 9, 20_000), ("odawara", 10, 10_000), ("edo", 10, 20_000)):
@@ -3239,28 +3266,6 @@ class SkillTest(unittest.TestCase):
       hard["hero"]["potions"] = 3
       day.battle(foe)
     self.assertIn("+12EXP", " ".join(day.events))  # 10 × 1.2
-
-  def test_arrange_keeps_element_weapons(self):
-    world = copy.deepcopy(WORLD)
-    for i, el in enumerate(("flame", "ice", "thunder")):
-      world["items"][f"x_e{i}"] = {
-        "id": f"x_e{i}",
-        "name": f"試し{i}",
-        "slot": "weapon",
-        "rarity": "rare",
-        "atk": 1,
-        "element": el,
-      }
-    world["items"]["x_big"] = {"id": "x_big", "name": "大剣", "slot": "weapon", "rarity": "rare", "atk": 2}
-    state = with_personality("brave")
-    ice = next(f"x_e{i}" for i, el in enumerate(("flame", "ice", "thunder")) if G.element_rate(world, el, "flame") > 1)
-    state["inventory"] = gear(("x_big", None), ("iron_sword", None), ("iron_axe", None), (ice, None))  # 武器 4 本
-    day = G.Day(world, state, START, random.Random(0))
-    day.quest_foes = lambda q: [{"element": "flame", "trait": None}]  # 炎の物の怪の依頼
-    day.arrange(state["place"], {"type": "hunt"})
-    self.assertIn(ice, {x["id"] for x in G.carried(state)})  # 弱点を突ける属性の武器は、蔵にしまわない
-    self.assertEqual(len(G.carried(state)), 3)
-    self.assertEqual(len(G.stored(state)) + sum("の社に" in e for e in day.events), 1)  # 余った ★ は蔵か社（#404）
 
   def test_battle_skills(self):
     state = with_personality("brave")

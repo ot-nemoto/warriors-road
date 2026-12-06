@@ -1631,66 +1631,74 @@ class Day:
     self.log(f"{stone}を 10 個使った（-{cost}文）")
 
   def arrange(self, town: str, quest: dict | None = None) -> None:
-    """町の口入れ屋で、持ち物と蔵を入れ替える（部位ごとに carry の数まで持ち、残りは蔵。#232・#234）。
-    持つ順は carry_key（依頼の物の怪に効く対策スキル → 性格の欲しいスキル → 装備の強さ）。
-    2 つ以上持てる部位（武器・御守）は、いちばん強い装備（ふだん着けるもの）を必ず持つ。"""
+    """町の口入れ屋で、持ち物と蔵を入れ替える（部位ごとに carry の数まで持ち、残りは蔵。#232・#234・#405）。
+    持つ順は carry_key（依頼の物の怪に効く対策スキル → 依頼の物の怪の弱点を突ける属性 → 装備の強さ → 性格の優先スキル）。
+    余った装備は、次の順で処分する（#405）。★ は社に奉納し（#404）、★★・★★★ は原石のかけらにする（#401）。★★★★ は処分しない。
+    1. 同じ装備の重なり（追加スキルなし）の 2 つ目から
+    2. 固定スキル・追加スキル・属性のどれもなく、同じ部位に ★ の数と点数が同じか上の装備があるもの（上位の装備がある）
+    3. 部位ごとに、蔵の上限（storage_cap）を超えた分を、持つ順の低いものから"""
     state, items = self.state, self.world["items"]
     foes = self.quest_foes(quest)
-    pool = owned(state)
-    keep, store, dropped, shards = [], [], 0, 0
+    rank = {r: i for i, r in enumerate(self.world["rarities"])}
+    keep: list[dict] = []
+    store: list[dict] = []
+    gone: list[dict] = []  # 処分する装備
     for slot in W.SLOTS:
       mine = sorted(
-        (x for x in pool if items[x["id"]]["slot"] == slot), key=lambda x: self.carry_key(x, foes), reverse=True
+        (x for x in owned(state) if items[x["id"]]["slot"] == slot),
+        key=lambda x: self.carry_key(x, foes),
+        reverse=True,
       )
-      n = carry_limit(self.world, slot)
-      if n > 1 and mine:  # ふだん着ける装備（★ の多いもの）は必ず持つ
-        strongest = max(mine, key=lambda x: (gear_key(self.world, items[x["id"]], state), x["id"]))
-        mine = [strongest] + [x for x in mine if x is not strongest]
-      for x in mine:  # 同じ装備のスキルなしは、2 つ目から手放す（持ち物・蔵が増え続けないように）
-        if (
-          self.world["items"][x["id"]]["rarity"] != "legendary"
-          and not equipment_skills(self.world, x)[1]
-          and any(y["id"] == x["id"] and not equipment_skills(self.world, y)[1] for y in keep + store)
-        ):
-          dropped += 1
-          shards += self.cfg["shards"].get(self.world["items"][x["id"]]["rarity"], 0)  # ★★・★★★ はかけらになる（#401）
-        elif sum(items[y["id"]]["slot"] == slot for y in keep) < n:
-          keep.append(x)
+      kept: list[dict] = []
+      for x in mine:
+        if items[x["id"]]["rarity"] != "legendary" and (self.duplicate(x, kept) or self.outclassed(x, mine, rank)):
+          gone.append(x)
         else:
-          store.append(x)
-    offered: list[dict] = []
-    for x in store:  # 1 つずつ決める（奉納すると決めた武具は、ほかの武具の「同じ属性の武器」に数えない）
-      if self.offerable(x, [y for y in keep + store if not any(y is o for o in offered)]):
-        offered.append(x)
-    store = [x for x in store if not any(x is y for y in offered)]
+          kept.append(x)
+      n = carry_limit(self.world, slot)
+      keep += kept[:n]
+      spare = kept[n:]
+      cap = self.cfg["storage_cap"]
+      over = [x for x in spare if items[x["id"]]["rarity"] != "legendary"][cap:]  # ★★★★ は上限に数えない
+      store += [x for x in spare if not any(x is y for y in over)]
+      gone += over
     moved = len([x for x in store if any(x is y for y in carried(state))])
     state["inventory"], state["storage"] = keep, store
     if moved:
       self.log(f"{self.world['places'][town]['name']}の口入れ屋の蔵に、装備を {moved} つ預けた")
-    if dropped:
-      self.log(f"同じ装備を {dropped} つ手放した")
-    if shards:
-      self.obtain_shards(town, shards)
+    offered = [x for x in gone if items[x["id"]]["rarity"] == W.COMMON]
     if offered:
       self.offer(town, offered)
+    melted = [x for x in gone if items[x["id"]]["rarity"] != W.COMMON]
+    if melted:
+      self.log(f"{'・'.join(items[x['id']]['name'] for x in melted)}を手放した")
+      self.obtain_shards(town, sum(self.cfg["shards"].get(items[x["id"]]["rarity"], 0) for x in melted))
 
-  def offerable(self, x: dict, mine: list[dict]) -> bool:
-    """蔵に入る装備 x を、社に奉納するか（#404）。着けなくなった ★ の武具だけ: 同じ部位に ★★ 以上の武具を持っているときの、
-    追加スキルのない ★。属性の武器は、同じ属性の武器をほかに持っているときだけ（店で同じ属性の武器を買い直さないように）。"""
+  def duplicate(self, x: dict, kept: list[dict]) -> bool:
+    """同じ装備（追加スキルなし）を、もう持つと決めているか（処分の 1。#405）。"""
+    plain = lambda y: not equipment_skills(self.world, y)[1]  # noqa: E731
+    return plain(x) and any(y["id"] == x["id"] and plain(y) for y in kept)
+
+  def outclassed(self, x: dict, mine: list[dict], rank: dict) -> bool:
+    """上位の装備がある（処分の 2。#405）: x に固定スキル・追加スキル・属性のどれもなく、同じ部位に ★ の数と点数が同じか上の
+    装備がほかにあるか。どちらも当てはまる 2 つは、持つ順の高いほう（先に見たほう）を残す（互いを理由に両方を処分しない）。"""
     items = self.world["items"]
+
+    def plain(y: dict) -> bool:
+      return not any(equipment_skills(self.world, y)) and not items[y["id"]].get("element")
+
+    if not plain(x):
+      return False
     item = items[x["id"]]
-    if item["rarity"] != W.COMMON or equipment_skills(self.world, x)[1]:
-      return False
-    if not any(items[y["id"]]["slot"] == item["slot"] and items[y["id"]]["rarity"] != W.COMMON for y in mine):
-      return False
-    element = item.get("element")
-    return not (
-      item["slot"] == "weapon"
-      and element
-      and not any(
-        y is not x and items[y["id"]]["slot"] == "weapon" and items[y["id"]].get("element") == element for y in mine
-      )
-    )
+    score = item_score(self.world, item)
+
+    def better(y: dict) -> bool:
+      other = items[y["id"]]
+      return rank[other["rarity"]] >= rank[item["rarity"]] and item_score(self.world, other) >= score
+
+    before = mine[: next(i for i, y in enumerate(mine) if y is x)]
+    # x より持つ順の低い plain な装備は、x を処分する理由にしない（そちらが x を理由に処分される）
+    return any(better(y) for y in before) or any(better(y) for y in mine if y is not x and not plain(y))
 
   def offer(self, town: str, xs: list[dict]) -> None:
     """着けなくなった ★ の武具を、町の社に奉納して、その町の人望を上げる（#404）。"""
@@ -1701,32 +1709,25 @@ class Day:
     self.log(f"{self.world['places'][town]['name']}の社に{names}を奉納した（人望 +{gain}）")
 
   def carry_key(self, x: dict, foes: list[dict] | None = None) -> tuple:
-    """持っておく装備の順（大きいほうを先に持つ）: 依頼の物の怪（foes）に効く対策スキルの割合（依頼があるときだけ）
-    → 弱点を突ける属性の割合（依頼がなければ開放した道の物の怪で見る）（属性の武器・御守を蔵にしまい込まない）→ 性格の優先スキル
-    （prefer の前のほうが先）→ 装備の優先順（gear_key）→ ID。"""
+    """持つ装備の順（大きいほうを先に持つ。#405）: 依頼の物の怪（foes）に効く対策スキルの割合 → 依頼の物の怪の弱点を突ける
+    属性の割合（この 2 つは依頼があるときだけ）→ 装備の優先順（gear_key: ★ の多さ → 点数 → 性格で重んじる能力…）
+    → 性格の優先スキル（prefer の前のほうが先）→ 固定スキルと追加スキルの両方があるか → ID。"""
     hit = sum(self.counters(x, m) for m in foes) / len(foes) if foes else 0.0
     element = self.world["items"][x["id"]].get("element")
-    area = foes or self.region_foes()  # 属性は、依頼がなければ開放した道の物の怪で見る（属性の武器をしまい込まない）
     weak = (
-      sum(element_rate(self.world, element, m.get("element")) > 1 for m in area) / len(area)
-      if area and element
+      sum(element_rate(self.world, element, m.get("element")) > 1 for m in foes) / len(foes)
+      if foes and element
       else 0.0
     )
-    want = -prefer_index(self.world, self.state, x)
     fixed, extra = equipment_skills(self.world, x)
     return (
       hit,
       weak,
-      want,
       gear_key(self.world, self.world["items"][x["id"]], self.state),
+      -prefer_index(self.world, self.state, x),
       bool(fixed and extra),
       x["id"],
     )
-
-  def region_foes(self) -> list[dict]:
-    """開放した道に出る物の怪（依頼のないときの入れ替えに使う）。"""
-    monsters = self.world["monsters"]
-    return [monsters[mid] for info in self.world["road_info"].values() for mid, _ in info["monsters"]]
 
   def quest_foes(self, quest: dict | None) -> list[dict]:
     """依頼で戦う物の怪（討伐はその物の怪、配達は通る道の物の怪）。入れ替えでスキルを選ぶのに使う（#234）。"""
@@ -2031,7 +2032,7 @@ class Day:
     elif kind == "treasure":
       chances = self.cfg["stroll_treasure" if stroll else "road_treasure"]
       found = self.rng.choices(list(chances), list(chances.values()))[0]
-      iid = self.draw_once([["rare", 1]], a) if found == "item" else None
+      iid = self.draw_once([[found, 1]], a) if found in (W.COMMON, "rare") else None  # ★・★★ の武具（#405）
       if iid:
         self.obtain(iid, "宝箱から")
       elif found == "stone":
