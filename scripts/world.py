@@ -156,6 +156,7 @@ def load_raw(directory: Path | None = None) -> dict:
     "monsters": _need(monsters, "monsters", "monsters.json"),
     "traits": monsters.get("traits", {}),
     "elements": monsters.get("elements", {}),
+    "monster_drafts": monsters.get("drafts", []),  # 出番待ちの大物・主（#421。ゲームには出さない）
     "rarities": _need(items, "rarities", "items.json"),
     "items": _need(items, "items", "items.json"),
     "skills": items.get("skills", []),
@@ -1037,6 +1038,73 @@ def _check_monster_traits(c: _Check):
         err(f"monsters.json の traits の {key}: logic に {name} を使うので、{name} を書いてください")
 
 
+DRAFT_KINDS = ("elite", "boss")
+
+
+def _check_monster_drafts(c: _Check, area_ids: set | None):
+  """monsters.json の drafts（出番待ちの大物・主。#421）。伝説の名前を取っておく一覧で、world の monsters には入れない
+  （道・依頼・霊場・サイトに出ない）。能力は仮。出すときに monsters へ移し、能力・依頼・霊場を決める。"""
+  err, places, monsters, elements = c.err, c.places, c.monsters, c.elements
+  drafts = c.raw.get("monster_drafts", [])
+  if not isinstance(drafts, list):
+    err("monsters.json: drafts は、辞書の一覧にしてください")
+    return
+  homes = (area_ids or set()) | (c.sea_ids or set())
+  names = {m.get("name") for m in monsters.values()}
+  seen: set = set()
+  for i, d in enumerate(drafts):
+    if not isinstance(d, dict):
+      err(f"monsters.json の drafts[{i}]: 辞書にしてください")
+      continue
+    did = d.get("id")
+    where = f"monsters.json の drafts の {did}" if isinstance(did, str) and did else f"monsters.json の drafts[{i}]"
+    if not isinstance(did, str) or not did or did in monsters or did in seen:
+      err(f"{where}: id は、monsters・drafts のほかの物の怪と重ならない文字列にしてください")
+    if not isinstance(d.get("name"), str) or not d["name"] or d["name"] in names:
+      err(f"{where}: name は、ほかの物の怪と重ならない名前にしてください")
+    seen.add(did if _hashable(did) else None)
+    names.add(d.get("name") if _hashable(d.get("name")) else None)
+    if d.get("kind") not in DRAFT_KINDS:
+      err(f"{where}: kind は elite（大物）か boss（主）にしてください")
+    home = d.get("home") if _hashable(d.get("home")) else None
+    if area_ids is not None and home not in homes:  # 地方のない世界では、地方を調べない（monsters と同じ）
+      err(f"{where}: home（もとの地方・海域）は map.json の areas か seas の ID にしてください")
+    elif home is not None and (home in (c.sea_ids or set())) != (d.get("terrain") == "sea"):
+      err(f"{where}: terrain は、home が海域なら sea、地方なら sea 以外にしてください（monsters と同じ。#347）")
+    dungeon = d.get("dungeon") if _hashable(d.get("dungeon")) else None
+    if "dungeon" in d and (d.get("kind") != "boss" or places.get(dungeon, {}).get("type") != "dungeon"):
+      err(f"{where}: dungeon は主（kind が boss）だけに、霊場の ID で書いてください")
+    if d.get("terrain") not in TERRAINS:
+      err(f"{where}: terrain は {'/'.join(TERRAINS)} のどれかにしてください")
+    for key, low in (("level", 1), ("hp", 1), ("atk", 0), ("def", 0), ("spd", 1), ("dex", 0)):
+      if not isinstance(d.get(key), int) or isinstance(d.get(key), bool) or d[key] < low:
+        err(f"{where}: {key} は {low} 以上の整数にしてください")
+    if "trait" in d and d["trait"] not in TRAITS:
+      err(f"{where}: trait は {'/'.join(TRAITS)} のどれかにしてください")
+    if "element" in d and (not _hashable(d["element"]) or d["element"] not in elements):
+      err(f"{where}: element は monsters.json の elements の ID にしてください")
+    for key in sorted(
+      set(d)
+      - {
+        "id",
+        "name",
+        "kind",
+        "home",
+        "dungeon",
+        "level",
+        "hp",
+        "atk",
+        "def",
+        "spd",
+        "dex",
+        "terrain",
+        "trait",
+        "element",
+      }
+    ):
+      err(f"{where}: {key} は書けません")
+
+
 def _check_monsters(c: _Check, area_ids: set | None):
   """monsters.json の物の怪（能力・地形・地方・性質・属性・主・大物）。area_ids が None（map.json に areas がない）なら、
   地方は調べない（道の物の怪は、地方のない町どうしの道に、地方のない物の怪として出る）。"""
@@ -1439,6 +1507,7 @@ def validate(raw: dict) -> list[str]:
   _run(c, _check_monster_reward)
   _run(c, _check_monster_traits)
   _run(c, _check_monsters, area_ids)
+  _run(c, _check_monster_drafts, area_ids)
   _run(c, _check_items)
   _run(c, _check_lowest_rare)
   ranks = _run(c, _check_quest_ranks) or []
