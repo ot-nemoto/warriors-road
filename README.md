@@ -74,7 +74,7 @@ MAP の上でもののふたちが毎日それぞれ動き、町の口入れ屋�
 | `trait` | 特性（`season.json` の `hero_traits` の ID） |
 | `personality` | 性格（`season.json` の `personalities` の ID） |
 | `style` | 流派（`season.json` の `styles` の ID。#414） |
-| `portrait` | 立ち絵（`assets/img/portraits/` の名前。例: `male-01-matsu`。上半身の絵で、男性 90 種・女性 30 種。#399）。サイトのもののふ一覧と、もののふのページに出す。書かなければ出さない |
+| `portrait` | 立ち絵（`assets/img/portraits/` の名前。例: `male-01-matsu`。上半身の絵で、男性 120 種・女性 30 種。#399・#419）。サイトのもののふ一覧と、もののふのページに出す。書かなければ出さない |
 | `background` | 背景（`assets/img/backgrounds/` と `assets/img/foregrounds/` の名前。例: `01-pine-crane`）。背景 → 立ち絵 → オブジェクト（手前の草花など）の順に重ねて出す（#399）。書かなければ出さない（`portrait` を書いた行にだけ書ける） |
 
 - 名前・二つ名・特性・性格・流派は、名簿を直せば、次の毎日の実行（とサイトの書き出し）から変わる。能力は特性とレベルで毎回決まるので、特性を変えてもすぐに合う。名前を変えると、日誌に残る前の名前も今の名前になる（これまでの名前は状態の `members.json`）
