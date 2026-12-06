@@ -2379,6 +2379,14 @@ class BattleDepthTest(unittest.TestCase):
     day.gain_exp(500)
     self.assertEqual((state["hero"]["level"], state["hero"]["exp"]), (WORLD["season"]["max_level"], 0))
 
+  def test_old_names_are_not_current_names(self):
+    """前の名前（OLD_NAMES）は、今の物の怪の名前ではない（出番待ちを monsters に移したら、その行を消す。#421）。
+    置き換えた先は、今いる物の怪の名前を含む。"""
+    names = {m["name"] for m in WORLD["monsters"].values()}
+    self.assertFalse(set(G.OLD_NAMES) & names)
+    for new in G.OLD_NAMES.values():
+      self.assertTrue(any(n in new for n in names), new)
+
   def test_trait_is_random_and_kept(self):
     traits = {G.pick_trait(WORLD, f"h{i}") for i in range(40)}
     self.assertGreater(len(traits), 2)

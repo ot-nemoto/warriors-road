@@ -1066,9 +1066,13 @@ def _check_monster_drafts(c: _Check, area_ids: set | None):
     names.add(d.get("name") if _hashable(d.get("name")) else None)
     if d.get("kind") not in DRAFT_KINDS:
       err(f"{where}: kind は elite（大物）か boss（主）にしてください")
-    if area_ids is not None and d.get("home") not in homes:  # 地方のない世界では、地方を調べない（monsters と同じ）
+    home = d.get("home") if _hashable(d.get("home")) else None
+    if area_ids is not None and home not in homes:  # 地方のない世界では、地方を調べない（monsters と同じ）
       err(f"{where}: home（もとの地方・海域）は map.json の areas か seas の ID にしてください")
-    if "dungeon" in d and (d.get("kind") != "boss" or places.get(d["dungeon"], {}).get("type") != "dungeon"):
+    elif home is not None and (home in (c.sea_ids or set())) != (d.get("terrain") == "sea"):
+      err(f"{where}: terrain は、home が海域なら sea、地方なら sea 以外にしてください（monsters と同じ。#347）")
+    dungeon = d.get("dungeon") if _hashable(d.get("dungeon")) else None
+    if "dungeon" in d and (d.get("kind") != "boss" or places.get(dungeon, {}).get("type") != "dungeon"):
       err(f"{where}: dungeon は主（kind が boss）だけに、霊場の ID で書いてください")
     if d.get("terrain") not in TERRAINS:
       err(f"{where}: terrain は {'/'.join(TERRAINS)} のどれかにしてください")

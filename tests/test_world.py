@@ -466,6 +466,12 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["monster_drafts"][0].update(home="moon"), ["drafts", "home"])
     self.assertError(lambda r: r["monster_drafts"][0].update(kind="elite", dungeon="fuji"), ["drafts", "dungeon"])
     self.assertError(lambda r: r["monster_drafts"][0].update(kind="boss", dungeon="edo"), ["drafts", "dungeon"])
+    self.assertError(lambda r: r["monster_drafts"][0].update(kind="boss", dungeon=["fuji"]), ["drafts", "dungeon"])
+    self.assertError(lambda r: r["monster_drafts"][0].update(home=["ou"]), ["drafts", "home"])
+    self.assertError(
+      lambda r: r["monster_drafts"][0].update(home="sea_of_japan", terrain="forest"), ["drafts", "terrain"]
+    )
+    self.assertError(lambda r: r["monster_drafts"][0].update(home="ou", terrain="sea"), ["drafts", "terrain"])
     self.assertError(lambda r: r["monster_drafts"][0].update(hp=0), ["drafts", "hp"])
     self.assertError(lambda r: r["monster_drafts"][0].update(trait="laser"), ["drafts", "trait"])
     self.assertError(lambda r: r["monster_drafts"][0].update(boss="fuji"), ["drafts", "boss", "書けません"])
