@@ -850,20 +850,24 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"]["styles"]["issen"].pop("reading"), ["issen", "reading"])
     self.assertError(lambda r: r["season"].update(styles={}), ["styles"])
     self.assertError(lambda r: r["season"].update(personalities={}), ["personalities"])
-    self.assertError(lambda r: r["season"]["personalities"]["careful"].update(inn_below=2), ["careful", "inn_below"])
+    types = lambda r: r["season"]["personality_types"]  # noqa: E731
+    self.assertError(lambda r: types(r)["prep"]["careful"].update(inn_below=2), ["prep", "careful", "inn_below"])
+    self.assertError(lambda r: types(r)["quest"]["safe"].update(levels=[1, 0]), ["quest", "safe", "levels"])
+    self.assertError(lambda r: types(r)["quest"]["safe"].update(order=["fast"]), ["quest", "safe", "order"])
+    self.assertError(lambda r: types(r)["spare"]["rest"].update(spare="sleep"), ["spare", "rest", "spare"])
+    self.assertError(lambda r: types(r)["spare"]["rest"].update(when_full="rest"), ["spare", "rest", "when_full"])
+    self.assertError(lambda r: types(r)["spare"]["judge"].update(stroll_hp=2), ["spare", "judge", "stroll_hp"])
+    self.assertError(lambda r: types(r)["prep"]["normal"].pop("name"), ["prep", "normal", "name"])
+    self.assertError(lambda r: types(r).pop("spare"), ["personality_types"])
+    self.assertError(lambda r: r["season"].pop("personality_types"), ["personality_types"])
     self.assertError(
-      lambda r: r["season"]["personalities"]["careful"]["quest"].update(levels=[1, 0]), ["careful", "quest.levels"]
+      lambda r: r["season"]["personalities"]["brave"]["types"].update(quest="x"), ["brave", "types", "quest"]
     )
-    self.assertError(
-      lambda r: r["season"]["personalities"]["careful"]["quest"].update(order=["fast"]), ["careful", "quest.order"]
-    )
-    self.assertError(lambda r: r["season"]["personalities"]["brave"].update(spare="sleep"), ["brave", "spare"])
+    self.assertError(lambda r: r["season"]["personalities"]["brave"]["types"].pop("prep"), ["brave", "types"])
+    self.assertError(lambda r: r["season"]["personalities"]["brave"].update(inn_below=0.5), ["brave", "inn_below"])
     self.assertError(lambda r: r["season"]["personalities"]["brave"].update(gear="x"), ["brave", "gear"])
     self.assertError(
       lambda r: r["season"]["hero_traits"]["strong"].update(strong_stat="luck"), ["strong", "strong_stat"]
-    )
-    self.assertError(
-      lambda r: r["season"]["personalities"]["careful"].update(when_full="rest"), ["careful", "when_full"]
     )
 
     def bad_hero(r):

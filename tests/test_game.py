@@ -2605,7 +2605,7 @@ class PersonalityTest(unittest.TestCase):
 
   def test_take_quest_follows_the_order(self):
     guild = G.new_guild()
-    state = with_personality("careful")
+    state = with_personality("brave")  # 挑戦: 下限なし〜Lv +3。Lv の高いもの → ★の多いもの（#423）
     town = state["place"]
     state["hero"]["level"] = 5
     G.refresh_guild(WORLD, guild, START, 1)
@@ -2615,11 +2615,11 @@ class PersonalityTest(unittest.TestCase):
     )  # 討伐 4 件の高札にする（配達は Lv を見ないので）
     entries[:] = [dict(copy.deepcopy(hunt), id=f"{hunt['id']}-{i}") for i in range(4)]
     for i, e in enumerate(entries):  # Lv と ★ を作り直して、選び方だけを見る
-      e.update(level=[[5, 5], [4, 4], [5, 5], [6, 6]][i % 4], rank=[2, 1, 1, 1][i % 4], min_level=0)
+      e.update(level=[[5, 5], [5, 5], [4, 4], [5, 5]][i % 4], rank=[1, 2, 2, 2][i % 4], min_level=0)
     G.Day(WORLD, state, START, random.Random(0), guild).take_quest(town)
     picked = next(e for e in entries if e["status"] == "held")  # 受けた依頼（もののふの写しは、Lv を作り直す）
-    self.assertEqual((picked["level"][0], picked["rank"]), (5, 1))  # Lv の高いもの（自分以下）、★の少ないもの
-    first = next(e for e in entries if e["level"][0] == 5 and e["rank"] == 1)
+    self.assertEqual((picked["level"][0], picked["rank"]), (5, 2))  # Lv の高いもの、★の多いもの
+    first = next(e for e in entries if e["level"][0] == 5 and e["rank"] == 2)
     self.assertIs(picked, first)  # 同じ条件なら高札の上のもの
 
   def test_take_quest_falls_back_to_the_nearest_level(self):
