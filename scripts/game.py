@@ -152,14 +152,16 @@ def renown_counts(world: dict, state: dict) -> list[str]:
 
 
 def stone_counts(world: dict, state: dict) -> list[str]:
-  """地方ごとの原石とかけらの数の札（原石もかけらもない地方は出さない）。例:「玄岳鋼: 2個（かけら 3/10）」。"""
+  """地方ごとの原石とかけらの数の札（原石もかけらもない地方は出さない）。例:「玄岳鋼: 2個（かけら 3/10）」。
+  かけらが per_stone 個以上あれば（鍛冶屋で原石にできる。#408）、「（かけら 12個）」と数だけ出す。"""
   stones, shards = state.get("stones") or {}, state.get("shards") or {}
   per = world["season"]["shards"]["per_stone"]
   out = []
   for area in sorted(set(stones) | set(shards)):
     n, k = stones.get(area, 0), shards.get(area, 0)
     if n or k:
-      out.append(f"{stone_name(world, area)}: {n}個" + (f"（かけら {k}/{per}）" if k else ""))
+      note = "" if not k else f"（かけら {k}/{per}）" if k < per else f"（かけら {k}個）"
+      out.append(f"{stone_name(world, area)}: {n}個" + note)
   return out
 
 
@@ -258,7 +260,7 @@ def new_state(world: dict, hero_id: str = "h1", name: str = "もののふ") -> d
     "hero": new_hero(world),
     "inventory": [],  # 持っている装備（1 つずつ {"id": 武具, "skill": スキル}。部位ごとに carry の数まで）
     "stones": {},  # 地方ごとの原石の個数
-    "shards": {},  # 地方ごとの原石のかけらの個数（per_stone 個たまると原石 1 個。#401）
+    "shards": {},  # 地方ごとの原石のかけらの個数（鍛冶屋で per_stone 個と代金を払うと原石 1 個。#401・#408）
     "renown": {},  # 町ごとの人望（社に ★ の武具を奉納するとたまる。シーズンが変わると 0。#404）
     "storage": [],  # 蔵（どの町の口入れ屋でも出し入れできる。持てる数を超えた分）
     "place": town,
@@ -1616,8 +1618,8 @@ class Day:
     )
 
   def inn_reserve(self) -> int:
-    """お金を使うときに残す、旅籠 1 泊分（#408）。"""
-    return self.price(self.cfg["inn"]["price"])
+    """お金を使うときに残す、旅籠 1 泊分（#408）。性格のないもののふ（シミュレーター）は旅籠に泊まらないので 0。"""
+    return self.price(self.cfg["inn"]["price"]) if personality(self.world, self.state) else 0
 
   # 町 --------------------------------------------------------------------------------
   def visit_town(self, town: str) -> None:

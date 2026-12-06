@@ -40,7 +40,7 @@
     "lucky": {"name": "強運", "text": "通常の依頼の達成報告で★★武具が出なかったとき、もう 1 度だけ引き直す（能力は伸びない）", "luck": true}
   },
   "personalities": {
-    "careful": {"name": "慎重", "text": "危ないことをしない。旅籠に早めに泊まり、丸薬を多めに持つ。自分より弱い依頼を選び、残りの行動は溜めておく",
+    "careful": {"name": "慎重", "text": "危ないことをしない。旅籠に早めに泊まり、丸薬も早めに使う。自分より弱い依頼を選び、残りの行動は溜めておく",
       "inn_below": 0.7, "potion_below": 0.5,
       "gear": "cover", "skill": {"from": "epic", "prefer": {"weapon": ["parry", "lifesteal"], "helmet": ["calm", "alert", "breath"], "shield": ["endure", "crit_guard", "sturdy"], "accessory": ["decoy", "revive_art", "camper"]}},
       "quest": {"levels": [null, 0], "order": ["level_high", "rank_low"]}, "spare": "rest", "when_full": "stroll"},

@@ -2851,6 +2851,9 @@ class PersonalityTest(unittest.TestCase):
       G.stone_counts(WORLD, state),
       [f"{G.stone_name(WORLD, area)}: 3個（かけら 4/{per}）", f"{G.stone_name(WORLD, 'tokai')}: 0個（かけら 1/{per}）"],
     )
+    state["shards"] = {area: per + 2}  # 原石にできる数あれば、数だけ出す（#408）
+    self.assertEqual(G.stone_counts(WORLD, state), [f"{G.stone_name(WORLD, area)}: 3個（かけら {per + 2}個）"])
+    state["shards"] = {area: 4, "tokai": 1}
     G.start_season(WORLD, state, 2)
     self.assertEqual(state["shards"], {area: 4, "tokai": 1})  # かけらもシーズンをまたいで残る
 
@@ -2963,9 +2966,12 @@ class PersonalityTest(unittest.TestCase):
     state = G.new_state(WORLD, "h1")
     state["personality"] = None
     price = WORLD["season"]["potion"]["price"]
-    state["hero"].update(potions=0, gold=price * 2 + WORLD["season"]["inn"]["price"])
+    state["hero"].update(potions=0, gold=price * 2)
     day_of(state).shop(state["place"])
-    self.assertEqual(state["hero"]["potions"], 2)  # 性格がなくても、丸薬は buy 個まで買う
+    self.assertEqual(
+      state["hero"]["potions"], 2
+    )  # 性格がなくても、丸薬は buy 個まで買う（旅籠に泊まらないので、旅籠代は残さない）
+    self.assertEqual(state["hero"]["gold"], 0)
 
   def test_stored_actions_reset_each_season(self):
     state = with_personality("careful")
