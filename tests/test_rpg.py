@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
@@ -139,16 +140,18 @@ class DisplayTest(unittest.TestCase):
 
 TRAITS = sorted(WORLD["season"]["hero_traits"])
 PERSONALITIES = sorted(WORLD["season"]["personalities"])
+STYLES = sorted(WORLD["season"]["styles"])
 
 
-def row(n, name, title="", trait=None, personality=None):
-  """名簿の 1 行（特性・性格は、指定しなければ順に割り当てる）。"""
+def row(n, name, title="", trait=None, personality=None, style=None):
+  """名簿の 1 行（特性・性格・流派は、指定しなければ順に割り当てる）。"""
   return {
     "id": f"h{n}",
     "name": name,
     "title": title,
     "trait": trait or TRAITS[(n - 1) % len(TRAITS)],
     "personality": personality or PERSONALITIES[(n - 1) % len(PERSONALITIES)],
+    "style": style or STYLES[(n - 1) % len(STYLES)],
   }
 
 
@@ -219,9 +222,6 @@ class HeroesTest(unittest.TestCase):
     game.advance(world, state, DAY)
     head = view.build_text(world, state).splitlines()[0]
     self.assertEqual(head, f"⚔️ {name} Lv.{state['hero']['level']}  S{state['season']} {state['season_day']}日目")
-    hero = {"id": "h1", "name": name}
-    news = view.news([(hero, state)], DAY)
-    self.assertTrue(news[0].startswith(name + ": "), news)
 
   def test_daily_advances_the_roster(self):
     self.new_game("アリス", title="鉄壁の")
@@ -525,12 +525,15 @@ class RosterTest(unittest.TestCase):
   def test_the_roster_is_valid_and_balanced(self):
     rows = store.load_roster(WORLD)
     self.assertEqual(len(rows), store.MAX_HEROES)
+    counts = {key: Counter(r[key] for r in rows) for key in ("trait", "personality", "style")}
     for key in ("trait", "personality"):  # 特性と性格は、どれも同じ人数
-      counts = {}
-      for r in rows:
-        counts[r[key]] = counts.get(r[key], 0) + 1
-      self.assertEqual(len(set(counts.values())), 1, (key, counts))
-    self.assertEqual(len({(r["trait"], r["personality"]) for r in rows}), len(rows))  # 同じ組み合わせの人はいない
+      self.assertEqual(len(set(counts[key].values())), 1, (key, counts[key]))
+    self.assertEqual(set(counts["personality"]), set(PERSONALITIES))  # どの性格もいる
+    self.assertEqual(set(counts["style"]), set(STYLES))  # 流派は 3〜4 人ずつ（#414）
+    self.assertLessEqual(max(counts["style"].values()) - min(counts["style"].values()), 1, counts["style"])
+    for p in PERSONALITIES:  # 同じ性格のもののふは、流派が違う（#414）
+      styles = [r["style"] for r in rows if r["personality"] == p]
+      self.assertEqual(len(styles), len(set(styles)), p)
 
   def test_errors(self):
     def errors(*rows):
@@ -546,6 +549,8 @@ class RosterTest(unittest.TestCase):
     self.assertTrue(errors({**row(1, "アリス"), "title": None}))
     self.assertTrue(errors(row(1, "アリス", trait="nope")))
     self.assertTrue(errors(row(1, "アリス", personality="nope")))
+    self.assertTrue(errors(row(1, "アリス", style="nope")))
+    self.assertTrue(errors({k: v for k, v in row(1, "アリス").items() if k != "style"}))  # 流派は要る
     self.assertTrue(errors({**row(1, "アリス"), "active": True}))  # 知らない項目
     self.assertTrue(errors(*(row(i, f"も{i}") for i in range(1, store.MAX_HEROES + 2))))
     self.assertTrue(store.roster_errors(WORLD, []))
@@ -572,6 +577,11 @@ class RosterTest(unittest.TestCase):
       self.assertTrue(errors({**a, "background": bad}), bad)
     self.assertTrue(errors({**a, "background": "female-01-matsu"}))  # 立ち絵の名前は背景にならない
     self.assertTrue(errors({**row(1, "アリス"), "background": "01-pine-crane"}))  # 背景だけでは出せない
+    self.assertTrue(store.foreground_file("01-pine-crane").is_file())  # 背景と組のオブジェクト（#399）
+    with mock.patch.object(store, "foreground_file", lambda name: store.IMG_DIR / "nope.webp"):
+      self.assertTrue(errors(a))  # オブジェクトの絵がなければ使えない
+    self.assertEqual(len(list((store.IMG_DIR / "portraits").glob("male-*-352.webp"))), 90)  # 男性 90 種・女性 30 種
+    self.assertEqual(len(list((store.IMG_DIR / "portraits").glob("female-*-352.webp"))), 30)
 
   def test_full_name(self):
     self.assertEqual(store.full_name(row(1, "権六", "金剛の")), "金剛の権六")

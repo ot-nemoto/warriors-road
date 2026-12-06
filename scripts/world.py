@@ -66,13 +66,14 @@ REWARD_STATS = ("hp", "atk", "def", "spd", "dex")  # 物の怪の強さ点に使
 QUEST_TYPES = ("hunt", "deliver")
 ROAD_EVENTS = ("battle", "treasure", "nothing")
 STROLL_EVENTS = ("battle", "strong_battle", "treasure", "nothing")
-TREASURE_KINDS = ("item", "stone", "potion", "gold")
+TREASURE_KINDS = ("common", "rare", "stone", "potion", "gold")  # 宝箱の中身（★ 武具・★★ 武具・原石・丸薬・お金。#405）
 PERSONALITY_SPARE = (
   "rest",
   "stroll",
   "move",
 )  # その日の残りの行動（休む＝行動力を溜める・散策する・となりの町へ移動する）
 PERSONALITY_ORDER = ("level_high", "level_low", "rank_high", "rank_low")  # 依頼の選び方（game.QUEST_ORDER）
+STYLE_KINDS = {"attack": "攻め", "guard": "受け", "counter": "対策"}  # 流派の系統（#414）
 STATS = ("atk", "def", "hp")
 NONE = "none"  # ドロップ表の「何も出ない」
 COMMON = "common"  # 店で売り、どの町でも出る珍しさ（それ以外はレアで、決めた町の依頼でしか出ない）
@@ -106,7 +107,7 @@ LEVEL_UP_KEYS = {
   "exp_base": (float, 0.01, BIG),
   "exp_power": (float, 0.01, 10),
 }
-POTION_KEYS = {"price": (int, 1, BIG), "heal_rate": (float, 0.01, 1), "keep": (int, 0, BIG)}
+POTION_KEYS = {"price": (int, 1, BIG), "heal_rate": (float, 0.01, 1), "keep": (int, 0, BIG), "buy": (int, 0, BIG)}
 # 何人かで受ける依頼（#72）: 大物・主の人数、集まるのを待つ日数、主が目覚めるまでに討つ大物の数
 PARTY_KEYS = {
   "elite": (int, 1, 10),
@@ -409,6 +410,10 @@ def _check_season(c: _Check):
       if not ok or isinstance(value, bool) or not low <= value <= high:
         name = "整数" if kind is int else "数"
         err(f"{where}: {key} は {low}〜{high} の{name}にしてください")
+  potion = season.get("potion")
+  if isinstance(potion, dict) and type(potion.get("buy")) is int and type(potion.get("keep")) is int:
+    if potion["buy"] > potion["keep"]:
+      err("season.json: potion の buy（店で買う丸薬の数）は keep（持てる数）以下にしてください")
   for key in ("rest", "scenery"):
     texts = season.get(key)
     if not isinstance(texts, list) or not texts or not all(isinstance(t, str) and t for t in texts):
@@ -423,6 +428,22 @@ def _check_season(c: _Check):
     or not all(type(n) is int and n > 0 for n in stones.values())
   ):
     err("season.json: party_stones の elite・boss は石の個数（正の整数）にしてください")
+  shards = season.get("shards")
+  if (
+    not isinstance(shards, dict)
+    or set(shards) != {"rare", "epic", "per_stone", "price"}
+    or not all(type(n) is int and n > 0 for n in shards.values())
+  ):
+    err(
+      "season.json: shards の rare・epic・per_stone（かけらの個数）と price（原石にする代金）は、正の整数にしてください"
+    )
+  renown = season.get("renown")
+  if (
+    not isinstance(renown, dict)
+    or set(renown) != {"offer", "first_call"}
+    or not all(type(n) is int and n > 0 for n in renown.values())
+  ):
+    err("season.json: renown の offer・first_call は人望の数（正の整数）にしてください")
   gold = season.get("treasure_gold")
   if (
     not isinstance(gold, list)
@@ -824,6 +845,9 @@ def _check_personalities(c: _Check):
     or set(carry) != set(SLOTS)
   ):
     err(f"season.json: carry（部位ごとに持てる数）は {'/'.join(SLOTS)} それぞれに 1 以上の整数を書いてください")
+  cap = season.get("storage_cap")
+  if not isinstance(cap, int) or isinstance(cap, bool) or cap < 0:
+    err("season.json: storage_cap（部位ごとに蔵に置ける数。★★★★ は数えない）は 0 以上の整数にしてください")
   stay = season.get("stay_days_max")
   if not isinstance(stay, int) or isinstance(stay, bool) or stay < 0:
     err("season.json: stay_days_max（同じ町にいられる日数。0 なら旅に出さない）は 0 以上の整数にしてください")
@@ -847,9 +871,6 @@ def _check_personalities(c: _Check):
     for key in ("inn_below", "potion_below"):
       if not _rate_ok(p.get(key)):
         err(f"{where}: {key} は 0〜1 の数（HP の割合）にしてください")
-    first = p.get("potions_first")
-    if not isinstance(first, int) or isinstance(first, bool) or first < 0:
-      err(f"{where}: potions_first（装備より先に買う丸薬の数）は 0 以上の整数にしてください")
     quest = p.get("quest")
     lv = quest.get("levels") if isinstance(quest, dict) else None
     if (
@@ -863,7 +884,7 @@ def _check_personalities(c: _Check):
     order = quest.get("order") if isinstance(quest, dict) else None
     if not isinstance(order, list) or any(o not in PERSONALITY_ORDER for o in order):
       err(f"{where}: quest.order は {'/'.join(PERSONALITY_ORDER)} の一覧にしてください")
-    if "gear" in p and p["gear"] not in ("grow", "cover", "balance"):  # 書かなければバランス
+    if "gear" in p and p["gear"] not in ("grow", "cover", "balance"):  # 書かなければ無難
       err(f"{where}: gear（同じ点数の装備の選び方）は grow（伸ばす）・cover（補う）・balance のどれかにしてください")
     if p.get("spare") not in PERSONALITY_SPARE:
       err(f"{where}: spare（その日の残りの行動）は {'/'.join(PERSONALITY_SPARE)} のどれかにしてください")
@@ -873,24 +894,36 @@ def _check_personalities(c: _Check):
       err(f"{where}: stroll_hp は 0〜1 の数（散策する HP の割合）にしてください")
     sk = p.get("skill")
     rarities = c.raw.get("rarities") if isinstance(c.raw.get("rarities"), list) else []
-    if not isinstance(sk, dict):
-      err(f"{where}: skill（スキルを付ける条件。from・margin・prefer）を書いてください")
-    else:
-      if sk.get("from") not in rarities or sk.get("from") == COMMON:
-        err(f"{where}: skill.from は、スキルを付ける装備の珍しさの下限（common 以外）にしてください")
-      margin = sk.get("margin")
-      if not isinstance(margin, (int, float)) or isinstance(margin, bool) or margin < 1:
-        err(f"{where}: skill.margin は 1 以上の数（余裕の倍率）にしてください")
-      prefer = sk.get("prefer")
-      slots_of = {
-        k.get("id"): k.get("slot") for k in (c.raw.get("skills") or []) if isinstance(k, dict) and k.get("id")
-      }
-      if not isinstance(prefer, dict) or set(prefer) != set(SLOTS):
-        err(f"{where}: skill.prefer は {'/'.join(SLOTS)} ごとの優先スキルの一覧にしてください")
-      else:
-        for slot, ids in prefer.items():
-          if not isinstance(ids, list) or not ids or any(slots_of.get(i) != slot for i in ids):
-            err(f"{where}: skill.prefer の {slot} は、その部位のスキルの ID の一覧（1 つ以上）にしてください")
+    if not isinstance(sk, dict) or set(sk) != {"from"}:
+      err(
+        f'{where}: skill は {{"from": 珍しさ}}（スキルを付ける装備の珍しさの下限）にしてください（優先スキルは流派。#414）'
+      )
+    elif sk.get("from") not in rarities or sk.get("from") == COMMON:
+      err(f"{where}: skill.from は、スキルを付ける装備の珍しさの下限（common 以外）にしてください")
+
+
+def _check_styles(c: _Check):
+  """season.json の流派（styles。戦い方と、部位ごとの優先スキル。#414）。"""
+  err = c.err
+  table = c.season.get("styles")
+  if not isinstance(table, dict) or not table:
+    err("season.json: styles（流派）を 1 つ以上書いてください")
+    return
+  slots_of = {k.get("id"): k.get("slot") for k in (c.raw.get("skills") or []) if isinstance(k, dict) and k.get("id")}
+  for sid, st in table.items():
+    where = f"season.json の styles の {sid}"
+    if not isinstance(st, dict) or not all(isinstance(st.get(k), str) and st[k] for k in ("name", "reading", "text")):
+      err(f"{where}: name・reading・text（文字列）を書いてください")
+      continue
+    if st.get("kind") not in STYLE_KINDS:
+      err(f"{where}: kind は {'/'.join(STYLE_KINDS)} のどれかにしてください")
+    prefer = st.get("prefer")
+    if not isinstance(prefer, dict) or set(prefer) != set(SLOTS):
+      err(f"{where}: prefer は {'/'.join(SLOTS)} ごとの優先スキルの一覧にしてください")
+      continue
+    for slot, ids in prefer.items():
+      if not isinstance(ids, list) or not ids or any(slots_of.get(i) != slot for i in ids):
+        err(f"{where}: prefer の {slot} は、その部位のスキルの ID の一覧（1 つ以上）にしてください")
 
 
 def _check_skills(c: _Check):
@@ -1399,6 +1432,7 @@ def validate(raw: dict) -> list[str]:
   _run(c, _check_element_rates)
   _run(c, _check_hero_traits)
   _run(c, _check_personalities)
+  _run(c, _check_styles)
   _run(c, _check_skills)
   _run(c, _check_monster_reward)
   _run(c, _check_monster_traits)

@@ -796,15 +796,29 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"].update(stay_days_max="7"), ["stay_days_max"])
     self.assertError(lambda r: r["season"].update(carry={"weapon": 3}), ["carry"])
     self.assertError(lambda r: r["season"].update(treasure_gold=[30, 10]), ["treasure_gold"])
+    self.assertError(lambda r: r["season"].update(shards={"rare": 1, "epic": 3}), ["shards"])
+    self.assertError(lambda r: r["season"].update(shards={"rare": 1, "epic": 3, "per_stone": 10}), ["shards", "price"])
+    self.assertError(lambda r: r["season"]["potion"].update(buy=4), ["potion", "buy"])
+    self.assertError(lambda r: r["season"]["potion"].pop("buy"), ["potion", "buy"])
+    self.assertError(lambda r: r["season"].update(renown={"offer": 1}), ["renown"])
+    self.assertError(lambda r: r["season"].update(renown={"offer": 1, "first_call": 0}), ["renown"])
+    self.assertError(lambda r: r["season"].update(shards={"rare": 0, "epic": 3, "per_stone": 10}), ["shards"])
     self.assertError(lambda r: r["skills"][0].update(slot="boots"), ["skills", "slot"])
     self.assertError(lambda r: r["skills"][0].update(counter={"trait": "laser"}), ["skills", "counter"])
     self.assertError(lambda r: r["skill_prices"].update(common=1), ["skill_prices"])
     self.assertError(lambda r: r["skills"][1].pop("value"), ["skills", "value"])  # しくみに value を使うのに値がない
-    self.assertError(
-      lambda r: r["season"]["personalities"]["brave"]["skill"]["prefer"].update(weapon=["haggle"]),
-      ["brave", "skill.prefer"],
+    self.assertError(  # 優先スキルは流派に書く（#414）
+      lambda r: r["season"]["personalities"]["brave"]["skill"].update(prefer={"weapon": ["combo"]}), ["brave", "skill"]
     )
-    self.assertError(lambda r: r["season"]["personalities"]["brave"]["skill"].pop("prefer"), ["brave", "skill.prefer"])
+    self.assertError(
+      lambda r: r["season"]["personalities"]["brave"]["skill"].update(**{"from": "common"}), ["brave", "skill.from"]
+    )
+    self.assertError(lambda r: r["season"]["styles"]["issen"]["prefer"].update(weapon=["haggle"]), ["issen", "prefer"])
+    self.assertError(lambda r: r["season"]["styles"]["issen"]["prefer"].update(weapon=[]), ["issen", "prefer"])
+    self.assertError(lambda r: r["season"]["styles"]["issen"]["prefer"].pop("helmet"), ["issen", "prefer"])
+    self.assertError(lambda r: r["season"]["styles"]["issen"].update(kind="magic"), ["issen", "kind"])
+    self.assertError(lambda r: r["season"]["styles"]["issen"].pop("reading"), ["issen", "reading"])
+    self.assertError(lambda r: r["season"].update(styles={}), ["styles"])
     self.assertError(lambda r: r["season"].update(personalities={}), ["personalities"])
     self.assertError(lambda r: r["season"]["personalities"]["careful"].update(inn_below=2), ["careful", "inn_below"])
     self.assertError(

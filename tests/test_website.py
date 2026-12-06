@@ -189,15 +189,38 @@ class SiteTest(unittest.TestCase):
     self.assertIn("もののふ10<", level)
     self.assertNotIn("もののふ11<", level)
     self.assertNotIn("もののふ12<", level)
-    kills = html[html.index("<h3>討伐数</h3>") :]
+    titles = [t for t, *_ in view.RANKINGS]  # #396
+    self.assertEqual(
+      titles, ["レベル", "物の怪討伐数", "大物討伐数", "主討伐数", "依頼達成（討伐）", "依頼達成（配達）"]
+    )
+    for t in titles:
+      self.assertIn(f"<h3>{t}</h3>", html)
+    self.assertNotIn("珍しい武具", html)
+    state = entries[0][1]
+    state["season_stats"].update(kills=7, elite_kills=2, boss_kills=1)
+    self.assertEqual(view.monster_kills(state), 4)  # 大物・主を除く
+    kills = html[html.index("<h3>物の怪討伐数</h3>") :]
     self.assertEqual(kills[: kills.index("</table>")].count("<tr>"), 10)  # 全員 0 体（同率 1 位）でも 10 人
+
+  def test_guild_board_is_sorted_by_stars(self):
+    """町ごとの高札は ★ の多い順。同じ ★ なら高札に並んでいる順。高札のデータの順は変えない（#389）。"""
+    entries, guild, today = party(4, 3)
+    before = copy.deepcopy(guild)
+    html = website.build_guild(WORLD, entries, today, guild)
+    self.assertEqual(guild, before)
+    for town, es in guild["towns"].items():
+      card = html.split(f'<div class="card board" id="{town}">')[1].split("</table>")[0]
+      shown = [int(r) for r in re.findall(r'<tr data-f="(\d+)"', card)]
+      self.assertEqual(shown, [e["rank"] for e in sorted(es, key=lambda e: -e["rank"])], town)
+      self.assertEqual(shown, sorted(shown, reverse=True), town)
 
   def test_guild_shows_who_took_todays_quests(self):
     entries, guild, today = party(4, 3)
     html = website.build_guild(WORLD, entries, today, guild)
     taken = [e for es in guild["towns"].values() for e in es if e["status"] != "open"]
     self.assertTrue(taken)
-    self.assertEqual(html.count('<span class="stamp">引受済</span>'), len(taken))
+    self.assertEqual(html.count('<span class="taken">引受済</span>'), len(taken))  # 受付中と同じ書き方の赤字（#389）
+    self.assertNotIn("stamp", html)
     self.assertNotIn("heroes/", html.split("<main")[1])  # 受けたもののふの名前は出さない
     self.assertNotIn("滞在中", html)
     total = sum(len(es) for es in guild["towns"].values())
@@ -287,7 +310,7 @@ class SiteTest(unittest.TestCase):
     )  # ★ は属性なし（名前の下に説明がある）
     self.assertNotIn("🏷️", html)  # 属性は絵文字にしない
     self.assertNotIn("🌪️", html)
-    self.assertIn('<td class="mark">★★</td><td>業物の太刀', html)  # ★ は先頭の列
+    self.assertIn(website.html_star_icons('<td class="mark">★★</td><td>業物の太刀'), html)  # ★ は先頭の列
     for slot in ("weapon", "helmet", "shield", "accessory"):  # ★ の多い順
       marks = [len(game.rarity_mark(WORLD, r["item"]["rarity"])) for r in website.item_rows(WORLD)[slot]]
       self.assertEqual(marks, sorted(marks, reverse=True))
@@ -351,7 +374,7 @@ class SiteTest(unittest.TestCase):
     self.assertIn("未開放", kyoto)
     self.assertIn("依頼の枠 6 件", kyoto)
     self.assertNotIn("特産品", html)  # 町ごとの特産はない
-    self.assertIn("★★★★武具を生成", html)
+    self.assertIn(website.html_star_icons("★★★★武具を生成"), html)
     self.assertIn("玄岳鋼 10 個・10,000文", html)
     self.assertNotIn("打刀", kyoto)
 
@@ -362,7 +385,7 @@ class SiteTest(unittest.TestCase):
     shop = kofu.split("店の品ぞろえ</th><td>")[1].split("</td>")[0]  # 種類の順、同じ種類なら値段の高い順
     *equips, potion = shop.split("<br>")  # 装備のあとに丸薬
     self.assertTrue(potion.startswith("丸薬<span"))
-    names = [n.split("</span>")[1].split("<span")[0] for n in equips]
+    names = [next(t for t in re.split(r"<[^>]+>", n) if t) for n in equips]  # 印（★ のアイコン）のあとの最初の文字
     by_name = {it["name"]: it for it in WORLD["items"].values()}
     keys = [(W.SLOTS.index(by_name[n]["slot"]), -by_name[n]["price"]) for n in names]
     self.assertEqual(keys, sorted(keys))
@@ -377,13 +400,19 @@ class SiteTest(unittest.TestCase):
     self.assertIn('href="towns.html#odawara"', html)
 
   def test_guide_and_shop_tell_the_potion_cap(self):
-    """丸薬は持てる数（keep）までで、拾って持ちきれなければ使うか捨てる（#382）。"""
-    keep = WORLD["season"]["potion"]["keep"]
+    """丸薬は持てる数（keep）までで、拾って持ちきれなければ使うか捨てる（#382）。店では buy 個まで買う（#408）。"""
+    keep, buy = WORLD["season"]["potion"]["keep"], WORLD["season"]["potion"]["buy"]
+    html = website.build_guide(WORLD)
+    self.assertIn(f"持てるのは {keep} 個まで。町の店では {buy} 個になるまで買い、それより多くは買わない", html)
+    self.assertIn("宝箱で拾って持ちきれないときは", html)
+    self.assertIn(f"持てるのは {keep} 個まで。町では {buy} 個になるまで買う", website.build_towns(WORLD))
+    # お金の使い方の順（#408）
     self.assertIn(
-      f"持てるのは {keep} 個までで、町の店でここまで買い足す。宝箱で拾って持ちきれないときは",
-      website.build_guide(WORLD),
+      website.html_star_icons(
+        f"丸薬（{buy} 個まで）→ 原石のかけらを原石にする → ★★★★武具の生成 → 店の武具 → 鍛冶屋で追加スキルを付ける"
+      ),
+      html,
     )
-    self.assertIn(f"持てるのは {keep} 個までで、町でここまで買い足す", website.build_towns(WORLD))
 
   def test_guide_lists_legendary_forge_probability(self):
     html = website.build_guide(WORLD)
@@ -395,6 +424,17 @@ class SiteTest(unittest.TestCase):
     self.assertIn("現在は坂東の小田原（玄岳鋼）・東海の浜松（潮風銀）で生成できる。", html)
     for iid in ("shiokaze_tachi", "shiokaze_helmet", "shiokaze_armor", "shiokaze_charm"):
       self.assertIn(f"<td>{WORLD['items'][iid]['name']}</td><td>25%</td>", html)
+    renown = WORLD["season"]["renown"]
+    self.assertIn(f"1 つで、その町の人望が {renown['offer']} 上がる。", html)  # 社への奉納（#404）
+    self.assertIn(f"その町の人望が {renown['first_call']} 以上で、その町に入れる大物・主の依頼があるもののふは", html)
+    shards = WORLD["season"]["shards"]
+    self.assertIn(  # 手放した★★・★★★はかけらになる（#401）
+      website.html_star_icons(
+        f"★★は {shards['rare']} 個、★★★は {shards['epic']} 個の、その町の地方の原石のかけらになり、"
+        f"町の鍛冶屋で、かけら {shards['per_stone']} 個と {shards['price']:,} 文で原石 1 個にする"
+      ),
+      html,
+    )
 
   def test_first_page_is_the_map(self):
     """ホームはなくして、最初のページ（index.html）は絵図（#261）。"""
@@ -431,42 +471,64 @@ class SiteTest(unittest.TestCase):
     self.assertIn('<a href="ranking.html">番付</a><a href="heroes.html" class="on">もののふ</a>', html)
     for h, _ in entries:  # もののふの一覧（詳細のページへのリンク）
       self.assertIn(f'<a href="heroes/{h["id"]}.html">{h["name"]}</a>', html)
+    self.assertIn("流派: ", html)  # 性格と並べて流派も出す（#414）
     self.assertNotIn("<h2>もののふたち</h2>", website.build_ranking(WORLD, entries, today))  # 番付からは移した
     self.assertIn("まだもののふがいません", website.build_heroes(WORLD, [], today))
 
+  def test_hero_pages_link_to_the_previous_and_next_heroes(self):
+    """もののふのページの左右のボタンは、一覧と同じ順の前後へ。端は最初・最後につなぐ。1 人なら出さない（#388）。"""
+    entries, guild, today = party(3, 1)
+    website.write_site(WORLD, entries, today, guild, self.out)
+    pages = {i: (self.out / "heroes" / f"h{i}.html").read_text() for i in (1, 2, 3)}
+    for i, (p, n) in {1: (3, 2), 2: (1, 3), 3: (2, 1)}.items():
+      self.assertIn(f'<a class="hn-side prev" href="h{p}.html" aria-label="前: もののふ{p}">', pages[i])
+      self.assertIn(f'<a class="hn-side next" href="h{n}.html" aria-label="次: もののふ{n}">', pages[i])
+      self.assertIn('<svg viewBox="0 0 24 24" aria-hidden="true"><polyline', pages[i])  # 矢印はアイコン（#394）
+      self.assertNotIn("‹", pages[i])
+    heroes = (self.out / "heroes.html").read_text()
+    self.assertLess(heroes.index("heroes/h1.html"), heroes.index("heroes/h2.html"))  # 一覧も同じ順
+    one, guild, today = party(1, 1)
+    self.assertNotIn('class="hn-side', website.build_hero(WORLD, *one[0]))
+    website.write_site(WORLD, one, today, guild, self.out)
+    self.assertNotIn('class="hn-side', (self.out / "heroes" / "h1.html").read_text())
+
   def test_hero_portraits(self):
-    """名簿に立ち絵があれば、一覧（64×96）ともののふのページ（176×264）に背景と重ねて出す（#374）。"""
+    """名簿に立ち絵があれば、一覧（64×96）ともののふのページ（176×264）に、背景 → 立ち絵 → オブジェクトの順に重ねて出す
+    （#374・#399）。"""
     entries, _, today = party(2, 2)
     (h1, s1), (h2, s2) = entries[:2]
     h1 = {**h1, "portrait": "female-13-tsuru", "background": "08-pampas-moon"}
     h2 = {k: v for k, v in h2.items() if k not in ("portrait", "background")}
     html = website.build_heroes(WORLD, [(h1, s1), (h2, s2)], today)
     name = escape(store.full_name(h1))
-    bg = "img/backgrounds/08-pampas-moon.webp"
+    bg, fg = "img/backgrounds/08-pampas-moon.webp", "img/foregrounds/08-pampas-moon.webp"
     self.assertIn(
       '<div class="card hcard"><a class="por por-s" href="img/portraits/female-13-tsuru-352.webp" '
-      f'style="background-image:url({bg})" data-bg="{bg}" data-name="{name}" aria-label="{name}の立ち絵を大きく見る">'
-      '<img src="img/portraits/female-13-tsuru-176.webp" alt="" width="64" height="96" loading="lazy"></a>'
+      f'style="background-image:url({bg})" data-bg="{bg}" data-fg="{fg}" data-name="{name}" '
+      f'aria-label="{name}の立ち絵を大きく見る">'
+      '<img src="img/portraits/female-13-tsuru-176.webp" alt="" width="64" height="96" loading="lazy">'
+      f'<img class="fg" src="{fg}" alt="" width="64" height="96" loading="lazy"></a>'
       f'<div class="txt"><h3><a href="heroes/{h1["id"]}.html">',
       html,
     )
     self.assertIn(f'<div class="card"><h3><a href="heroes/{h2["id"]}.html">', html)  # 立ち絵がなければ今までどおり
     self.assertEqual(html.count('class="por '), 1)
     page_ = website.build_hero(WORLD, h1, s1)
-    bg = "../" + bg
+    bg, fg = "../" + bg, "../" + fg
     self.assertIn(
       '<div class="hp-head"><a class="por por-l" href="../img/portraits/female-13-tsuru-352.webp" '
-      f'style="background-image:url({bg})" data-bg="{bg}" data-name="{name}" aria-label="{name}の立ち絵を大きく見る">'
+      f'style="background-image:url({bg})" data-bg="{bg}" data-fg="{fg}" data-name="{name}" '
+      f'aria-label="{name}の立ち絵を大きく見る">'
       '<img src="../img/portraits/female-13-tsuru-176.webp" srcset="../img/portraits/female-13-tsuru-176.webp 1x, '
-      '../img/portraits/female-13-tsuru-352.webp 2x" alt="" width="176" height="264"></a><div>',
+      f'../img/portraits/female-13-tsuru-352.webp 2x" alt="" width="176" height="264">'
+      f'<img class="fg" src="{fg}" alt="" width="176" height="264"></a><div>',
       page_,
     )
     self.assertNotIn('<a class="por', website.build_hero(WORLD, h2, s2))
-    # 背景がなければ、立ち絵だけを出す
-    self.assertIn(
-      '<a class="por por-s" href="img/portraits/male-01-matsu-352.webp" data-name=',
-      website.build_heroes(WORLD, [({**h2, "portrait": "male-01-matsu"}, s2)], today),
-    )
+    # 背景がなければ、立ち絵だけを出す（オブジェクトも出さない）
+    only = website.build_heroes(WORLD, [({**h2, "portrait": "male-01-matsu"}, s2)], today)
+    self.assertIn('<a class="por por-s" href="img/portraits/male-01-matsu-352.webp" data-name=', only)
+    self.assertNotIn('class="fg"', only)
 
   def test_portrait_zoom(self):
     """立ち絵のあるページにだけ、立ち絵を大きく見るモーダルを置く（#376）。"""
@@ -496,11 +558,12 @@ class SiteTest(unittest.TestCase):
     found = 0
     for path in pages:
       text = path.read_text(encoding="utf-8")
-      for ref in re.findall(r'(?:src="|href="|data-bg="|url\(|, )([^"),]*\.webp)', text):
+      for ref in re.findall(r'(?:src="|href="|data-bg="|data-fg="|url\(|, )([^"),]*\.webp)', text):
         self.assertTrue((path.parent / ref.split(" ")[0]).resolve().is_file(), (path, ref))
         found += 1
-    # 一覧 4（立ち絵 2・背景 2）＋ページ 5（立ち絵 3・背景 2）。立ち絵の href（大きく見る）と背景の data-bg も数える
-    self.assertGreaterEqual(found, len(entries) * 9)
+    # 一覧 6（立ち絵 2・背景 2・オブジェクト 2）＋ページ 7（立ち絵 3・背景 2・オブジェクト 2）。
+    # 立ち絵の href（大きく見る）と、背景の data-bg・オブジェクトの data-fg も数える（#399）
+    self.assertGreaterEqual(found, len(entries) * 13)
 
   def test_monsters_page(self):
     html = website.build_monsters(WORLD)
@@ -613,9 +676,25 @@ class SiteTest(unittest.TestCase):
     self.assertIn("鎧通し", html)
     self.assertIn("会心の倍率を 4 倍にする", html)  # しくみの value は値に置き換える
     self.assertIn("最大 HP の 5% 回復", html)  # HP の割合は %
-    self.assertIn("スキルを付ける余裕", html)  # 性格の表にスキルの行
-    self.assertIn("追加枠に性格の優先スキルがない装備", html)
-    self.assertIn("★★ 500文", html)
+    self.assertIn("スキルを付ける装備", html)  # 性格の表にスキルの行
+    self.assertNotIn("スキルを付ける余裕", html)  # 余裕の倍率はなくした（#408）
+    self.assertNotIn("装備より先に買う丸薬", html)
+    self.assertIn("代金を払っても旅籠 1 泊分が残るときに付ける", html)
+    self.assertIn("追加枠に流派の優先スキルがない装備", html)
+    # 性格は行の表（15 種類でも横に伸びない）、流派の表は部位ごとの優先スキル（#414）
+    self.assertIn("<h3>もののふの性格</h3>", html)
+    self.assertIn("<th>性格</th><th>旅籠に泊まる</th>", html)
+    self.assertIn("<h3>もののふの流派</h3>", html)
+    self.assertIn("<th>種類</th><th>流派</th><th>戦い方</th><th>優先スキル（武器）</th>", html)
+    for p in WORLD["season"]["personalities"].values():
+      self.assertIn(f"<td>{escape(p['name'])}</td>", html)
+    for st in WORLD["season"]["styles"].values():
+      self.assertIn(f"{escape(st['name'])}<br><small>{escape(st['reading'])}</small>", html)
+    self.assertIn("無難（能力の下がらないもの → 安いもの）", html)
+    self.assertNotIn("偏りを避ける", html)
+    for name in ("残心", "身軽", "急所見", "狩人の守り"):  # 流派に合うスキル（#412）
+      self.assertIn(name, html)
+    self.assertIn(website.html_star_icons("★★ 500文"), html)
     items = website.build_items(WORLD)
     self.assertIn("鍛冶屋で追加スキルを付けられる", items)
 
@@ -637,9 +716,9 @@ class SiteTest(unittest.TestCase):
     self.assertIn('<a href="guide.html" class="on">手引き</a>', html)
     self.assertIn('<a href="monsters.html">物の怪</a><a href="guide.html" class="on">手引き</a>', html)  # 物の怪の次
     for t in WORLD["season"]["hero_traits"].values():  # もののふの特性
-      self.assertIn(f'<td><span class="tag">{t["name"]}</span></td><td>{t["text"]}</td>', html)
+      self.assertIn(website.html_star_icons(f'<td><span class="tag">{t["name"]}</span></td><td>{t["text"]}</td>'), html)
     for t in WORLD["traits"].values():  # 物の怪の性質（説明はここだけに出す）
-      self.assertIn(f'<td><span class="tag">{t["name"]}</span></td><td>{t["text"]}</td>', html)
+      self.assertIn(website.html_star_icons(f'<td><span class="tag">{t["name"]}</span></td><td>{t["text"]}</td>'), html)
     self.assertIn("相性（左が右に強い）: 炎→雷→氷→炎", html)
     self.assertIn(
       '<td><span class="tag">雷属性</span></td><td>紫電鉄</td>', html
@@ -662,11 +741,15 @@ class SiteTest(unittest.TestCase):
     self.assertIn("<tr><td>速</td><td>0.5 点</td><td>2</td></tr>", item)
     self.assertIn("<tr><td>属性</td><td>1 点</td><td>属性 1 つ</td></tr>", item)
     self.assertIn("例: 鉞（攻 +2・速 -2）は 2 − 1 = 1 点", item)  # マイナスも同じ点数で引く
-    self.assertIn("<tr><td>★</td><td>1 点まで</td><td>なし</td><td>0</td><td>0</td></tr>", item)
+    self.assertIn(
+      website.html_star_icons("<tr><td>★</td><td>1 点まで</td><td>なし</td><td>0</td><td>0</td></tr>"), item
+    )
     for rarity, cap, fixed, price in (("★★", 2, 0, 500), ("★★★", 2, 1, 800), ("★★★★", 3, 1, 1000)):
       self.assertIn(
-        f"<tr><td>{rarity}</td><td>{cap} 点まで</td><td>付くことがある（武器・御守）</td>"
-        f"<td>{fixed}</td><td>1（{price}文）</td></tr>",
+        website.html_star_icons(
+          f"<tr><td>{rarity}</td><td>{cap} 点まで</td><td>付くことがある（武器・御守）</td>"
+          f"<td>{fixed}</td><td>1（{price}文）</td></tr>"
+        ),
         item,
       )
     self.assertIn("特性の倍率がかかる前の値。強運のもののふと同じ", html)  # 「ふつうのもののふ」という特性はない
@@ -723,21 +806,39 @@ class SiteTest(unittest.TestCase):
     other = html[html.index(f'id="panel-{website.OTHER_AREA}"') :]
     self.assertIn("<td>酒呑童子</td>", other[: other.index("</section>")])
 
+  def test_guide_separates_chest_rates_from_chest_contents(self):
+    """手引きは、1 行動で宝箱が出る確率と、宝箱の中身の割合を別の表に出す（#405）。"""
+    html = website.build_guide(WORLD)
+    self.assertIn("<th>行動</th><th>戦い</th><th>強い物の怪</th><th>宝箱</th><th>何もなし</th>", html)
+    self.assertIn("<td>散策1行動</td><td>40%</td><td>5%</td><td>35%</td><td>20%</td>", html)
+    self.assertIn("<td>移動1行動</td><td>40%</td><td>—</td><td>10%</td><td>50%</td>", html)
+    self.assertIn(website.html_star_icons("<th>宝箱の中身</th><th>★武具</th><th>★★武具</th><th>原石1個</th>"), html)
+    self.assertIn("<td>散策の宝箱</td><td>40%</td><td>20%</td><td>0%</td><td>20%</td><td>20%</td>", html)
+    self.assertIn("<td>移動の宝箱</td><td>30%</td><td>10%</td><td>0%</td><td>30%</td><td>30%</td>", html)
+    self.assertIn("戦いでは武具・原石は出ない（経験値とお金だけ）", html)
+    self.assertIn(
+      "<td>1</td><td>依頼の物の怪の性質に効く対策スキル（固定・追加）がある（依頼を受けているときだけ）</td>", html
+    )
+    self.assertIn(f"部位ごとに蔵に置けるのは {WORLD['season']['storage_cap']} つまで", html)
+    self.assertIn(website.html_star_icons("<th>通常依頼の達成報告1回</th><th>★★武具</th></tr>"), html)  # 強運は別の判定
+    self.assertIn(website.html_star_icons("<td>★★</td><td>10%</td></tr>"), html)
+
   def test_guide_shows_loot_when_chests_or_rares_are_disabled(self):
     world = copy.deepcopy(WORLD)
     for key in ("stroll_events", "road_events"):
       world["season"][key].pop("treasure")
     html = website.build_guide(world)
-    for action in ("散策", "移動"):
-      self.assertIn(f"<td>{action}1行動</td>" + "<td>0%</td>" * 4, html)
+    self.assertIn("<td>散策1行動</td><td>61.5385%</td><td>7.6923%</td><td>0%</td><td>30.7692%</td>", html)
+    self.assertIn("<td>移動1行動</td><td>44.4444%</td><td>—</td><td>0%</td><td>55.5556%</td>", html)
 
     world = copy.deepcopy(WORLD)
     world["season"]["rare_drops"] = False
     html = website.build_guide(world)
-    self.assertIn("今は★★以上の武具の配布を止めています", html)
-    self.assertIn("<td>散策1行動</td><td>0%</td><td>0.3%</td><td>3.75%</td><td>10.95%</td>", html)
-    self.assertIn("<td>移動1行動</td><td>0%</td><td>0.1%</td><td>1.92%</td><td>5.98%</td>", html)
-    self.assertIn("<td>★★★</td><td>0%</td><td>0%</td>", html)
+    self.assertIn(website.html_star_icons("今は★★以上の武具の配布を止めています"), html)
+    # ★★ の分はお金になる（★ は出る）
+    self.assertIn("<td>散策の宝箱</td><td>40%</td><td>0%</td><td>0%</td><td>20%</td><td>40%</td>", html)
+    self.assertIn("<td>移動の宝箱</td><td>30%</td><td>0%</td><td>0%</td><td>30%</td><td>40%</td>", html)
+    self.assertIn(website.html_star_icons("<td>★★★</td><td>0%</td></tr>"), html)
     self.assertIn("<td>大物</td><td>原石 1 個を 1 人に</td><td>原石 50%、武具 0%</td>", html)
     self.assertIn("<td>主</td><td>原石 3 個を 1 人に</td><td>原石 33.3333%、武具 0%</td>", html)
 
@@ -881,6 +982,8 @@ class SiteTest(unittest.TestCase):
     entries, _, _ = party(1, 3)
     hero, state = {**entries[0][0], "title": "大槌の"}, entries[0][1]
     state["stones"] = {"bando": 2}
+    state["shards"] = {"bando": 3}
+    state["renown"] = {"edo": 2, "odawara": 5}
     state["inventory"] = [{"id": "steel_sword", "skill": None}]
     html = website.build_hero(WORLD, hero, state)
     self.assertIn('<div class="hp-sub">大槌の</div><h2 class="hp-name">もののふ1</h2>', html)
@@ -894,13 +997,23 @@ class SiteTest(unittest.TestCase):
       "持ち物",
       "蔵",
       "原石",
+      "人望",
       "冒険の記録",
     ):
       self.assertIn(f"<h3>{title}", html)
     trait, pers = game.hero_trait(WORLD, state), game.personality(WORLD, state)
-    self.assertIn(escape(trait["text"]), html)  # 特性・性格の説明は文章でも出す（スマートフォンでも読める）
-    self.assertIn(escape(pers["text"]), html)
-    self.assertIn(f"{escape(game.stone_name(WORLD, 'bando'))}: 2個", html)
+    self.assertIn(
+      website.html_star_icons(escape(trait["text"])), html
+    )  # 特性・性格の説明は文章でも出す（スマートフォンでも読める）
+    self.assertIn(website.html_star_icons(escape(pers["text"])), html)
+    style = game.style(WORLD, state)  # 流派も出す（#414）
+    self.assertIn(f'<span class="hp-chip">流派: {escape(style["name"])}</span>', html)
+    self.assertIn(f"流派「{escape(style['name'])}」: {website.html_star_icons(escape(style['text']))}", html)
+    per = WORLD["season"]["shards"]["per_stone"]
+    self.assertIn(f"{escape(game.stone_name(WORLD, 'bando'))}: 2個（かけら 3/{per}）", html)  # #401
+    self.assertIn(
+      '<span class="hp-chip">小田原: 5</span><span class="hp-chip">江戸: 2</span>', html
+    )  # 人望の多い順（#404）
     label = website.star_icons(escape(view.item_label(WORLD, "steel_sword")))
     self.assertIn(f'<span class="hp-chip hp-r2">{label}', html)  # ★★ の色
     for event in state["last"]["events"]:  # 今日の出来事は全部出す
@@ -938,29 +1051,39 @@ class SiteTest(unittest.TestCase):
     )
 
   def test_star_icons(self):
-    """★ の並びを星のアイコンにする。依頼の印（後ろに空白）は金色、武具の印は ★ の数ごとの色（#380）。"""
+    """★ の並びを星のアイコンにする。色は依頼も武具も ★ の数で決まる（#380・#391）。"""
     star = website.STAR_SVG
     self.assertEqual(
       website.star_icons("★★ 砂狐の討伐"),
-      f'<span class="hp-stars hp-qs" role="img" aria-label="★★">{star * 2}</span> 砂狐の討伐',
+      f'<span class="stars hp-r2" role="img" aria-label="★★">{star * 2}</span> 砂狐の討伐',
     )
     self.assertEqual(
       website.star_icons("宝箱で★★★業物を見つけた"),
-      f'宝箱で<span class="hp-stars hp-r3" role="img" aria-label="★★★">{star * 3}</span>業物を見つけた',
+      f'宝箱で<span class="stars hp-r3" role="img" aria-label="★★★">{star * 3}</span>業物を見つけた',
     )
-    self.assertEqual(
-      website.star_icons("★なし"), f'<span class="hp-stars hp-r1" role="img" aria-label="★">{star}</span>なし'
-    )
+    self.assertIn('class="stars hp-r4"', website.star_icons("★★★★★"))  # 5 つ以上も ★★★★ の色
     self.assertEqual(website.star_icons("星はない"), "星はない")
-    # 本文に文字の ★ を残さない（アイコンの aria-label と、特性・性格の説明文の中の言葉は除く）
-    entries, _, _ = party(1, 3)
-    hero, state = entries[0]
-    state["inventory"] = [{"id": "steel_sword", "skill": None}]
-    main = website.build_hero(WORLD, hero, state).split("<main")[1]
-    self.assertIn('aria-label="★★"', main)
-    main = re.sub(r'aria-label="★+"', "", main)
-    main = re.sub(r'<p class="hp-about">.*?</p>', "", main)
-    self.assertNotIn("★", main)
+    # タグ・属性・script・style・svg の中は変えない
+    html = '<p title="★">★の多い<b>★★</b></p><script>"★"</script><style>/*★*/</style><svg><text>★</text></svg>'
+    self.assertEqual(
+      website.html_star_icons(html),
+      f'<p title="★">{website.star_icons("★")}の多い<b>{website.star_icons("★★")}</b></p>'
+      '<script>"★"</script><style>/*★*/</style><svg><text>★</text></svg>',
+    )
+    # コメントと、自己終了の svg のあとの本文
+    self.assertEqual(website.html_star_icons("<!-- a>★ --><svg/>★"), f"<!-- a>★ --><svg/>{website.star_icons('★')}")
+
+  def test_every_page_shows_stars_as_icons(self):
+    """どのページも、本文に文字の ★ を残さない（アイコンの aria-label を除く。#391）。"""
+    entries, guild, today = party(3, 3)
+    entries[0][1]["inventory"] = [{"id": "steel_sword", "skill": None}]
+    website.write_site(WORLD, entries, today, guild, self.out)
+    for path in sorted(self.out.rglob("*.html")):
+      main = path.read_text().split("<main", 1)[-1]
+      main = re.sub(r'aria-label="★+"', "", main)
+      main = re.sub(r"<script.*?</script>", "", main, flags=re.S)
+      self.assertNotIn("★", main, path.name)
+    self.assertIn('class="stars hp-r2"', (self.out / "items.html").read_text())
 
   def test_hero_pips(self):
     """丸薬は keep 個、溜めた行動力は上限までを枠にして、持っている数だけ色付きで並べる（#380）。"""
@@ -991,13 +1114,13 @@ class SiteTest(unittest.TestCase):
     self.assertIn('<span class="hp-chip">シーズン0 1日目</span>', page)
     self.assertNotIn("旅立ち前", page)
     self.assertIn("S0", view.build_text(world, state))
-    self.assertIn(
-      "<h2>シーズン0（お試し。シーズン1の始まりは未定）</h2>", website.build_ranking(world, [(hero, state)], DAY)
-    )
+    ranking = website.build_ranking(world, [(hero, state)], DAY)
+    self.assertIn("<h2>シーズン0</h2>", ranking)  # シーズン 1 の始まりが決まるまでは、期間を出さない（#394）
+    self.assertNotIn("今日の出来事", ranking)
     self.assertIn("今は試しのシーズン 0。シーズン 1 の始まりは未定", website.build_guide(world))
     # start を決めると、その前の日までがシーズン 0
     day0 = DAY - timedelta(days=1)
-    self.assertIn(f"<h2>シーズン0（お試し。{day0}まで）</h2>", website.build_ranking(WORLD, [(hero, state)], day0))
+    self.assertIn(f"<h2>シーズン0（{day0}まで）</h2>", website.build_ranking(WORLD, [(hero, state)], day0))
     self.assertIn(f"{DAY} より前は試しのシーズン 0", website.build_guide(WORLD))
     # 記録の区切りも「シーズン0」
     state["seasons"] = [{"season": 0, "days": 1, "level": 1, **game.new_season_stats(), "ended_on": DAY.isoformat()}]

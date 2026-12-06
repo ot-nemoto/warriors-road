@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import random
 import re
-from datetime import date
 
 import common
 import game
@@ -27,11 +26,26 @@ HIGHLIGHTS = (
 POTIONS_ONLY = re.compile(r"で丸薬\d+個を買った$")  # 丸薬だけを買った日は、目立つ出来事にしない（#382）
 TEASERS = ("新しい依頼を探している…", "次の町を目指している…", "腕が鳴る…")
 RANKING_TOP = 10  # 番付の順位表に出す人数（同じ順位でも 10 人で切る。並びは登録の早い順）
+
+
+def stat(key: str):
+  return lambda s: s["season_stats"][key]
+
+
+def monster_kills(s: dict) -> int:
+  """大物・主を除いて倒した物の怪の数。"""
+  ss = s["season_stats"]
+  return ss["kills"] - ss["elite_kills"] - ss["boss_kills"]
+
+
 RANKINGS = (  # (見出し, 並べる値, 表示する値, 単位)
   ("レベル", lambda s: s["hero"]["level"], lambda s: s["hero"]["level"], ""),
-  ("討伐数", lambda s: s["season_stats"]["kills"], lambda s: s["season_stats"]["kills"], "体"),
-  ("依頼達成", lambda s: s["season_stats"]["quests_done"], lambda s: s["season_stats"]["quests_done"], "件"),
-  ("珍しい武具", lambda s: len(s["season_stats"]["rares"]), lambda s: len(s["season_stats"]["rares"]), "個"),
+  # 討伐は物の怪・大物・主に、依頼達成は討伐・配達に分ける（#396）
+  ("物の怪討伐数", monster_kills, monster_kills, "体"),
+  ("大物討伐数", stat("elite_kills"), stat("elite_kills"), "体"),
+  ("主討伐数", stat("boss_kills"), stat("boss_kills"), "体"),
+  ("依頼達成（討伐）", stat("hunts_done"), stat("hunts_done"), "件"),
+  ("依頼達成（配達）", stat("delivers_done"), stat("delivers_done"), "件"),
 )
 
 
@@ -65,10 +79,11 @@ def trait_text(world: dict, state: dict) -> str:
 
 
 def personality_text(world: dict, state: dict) -> str:
-  """性格（もののふを作るときにランダムで決まる）と、溜めた行動力。"""
-  p = game.personality(world, state)
+  """性格と流派（もののふごとに決まる。#414）と、溜めた行動力。"""
+  p, st = game.personality(world, state), game.style(world, state)
   stored = f"  溜めた行動力: {state['hero'].get('stored', 0)}/{game.stored_max(world)}"
-  return f"性格: {p.get('name', '-')}（{p.get('text', '')}）" + stored if p else "性格: -" + stored
+  text = f"性格: {p.get('name', '-')}（{p.get('text', '')}）" if p else "性格: -"
+  return text + f"  流派: {st.get('name', '-')}" + stored
 
 
 def item_power(item: dict, world: dict | None = None) -> str:
@@ -169,13 +184,12 @@ def build_text(world: dict, state: dict) -> str:
 
   detail += ["", "── 持ち物（シーズンをまたいで持ち越す）──", *listing(game.carried(state))]
   detail += ["", "── 蔵（どの町の口入れ屋でも出し入れできる）──", *listing(game.stored(state))]
-  stones = state.get("stones", {})
+  stones = game.stone_counts(world, state)
   if stones:
-    detail += [
-      "",
-      "── 原石 ──",
-      *(f"{game.stone_name(world, area)}: {count}個" for area, count in sorted(stones.items()) if count),
-    ]
+    detail += ["", "── 原石 ──", *stones]
+  renown = game.renown_counts(world, state)
+  if renown:
+    detail += ["", "── 人望（社への奉納でたまる。シーズンが変わると 0）──", *renown]
   quest = state["quest"]
   if quest and quest["type"] != "patrol":
     detail += ["", "── 受けている依頼 ──", game.quest_text(world, quest)]
@@ -224,15 +238,3 @@ def ranked(entries: list[tuple[dict, dict]], key) -> list[tuple[int, dict, dict]
       rank, prev = i, key(state)
     out.append((rank, hero, state))
   return out
-
-
-def news(entries: list[tuple[dict, dict]], today: date) -> list[str]:
-  """今日の出来事（もののふごとに目立つものを 1 つ）。目立つ順。"""
-  picks = []
-  for hero, state in entries:
-    last = state["last"]
-    if last and last["date"] == today.isoformat() and last["events"]:
-      (event,) = highlights(last["events"], 1)
-      rank = highlight_rank(event)
-      picks.append((rank, f"{hero['name']}: {event}"))
-  return [text for _, text in sorted(picks, key=lambda p: p[0])]
