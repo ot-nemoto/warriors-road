@@ -120,6 +120,8 @@ th{color:var(--sub);font-weight:normal;font-size:13px;white-space:nowrap}
 .items-table{min-width:880px}
 .monsters{min-width:820px}
 .num{text-align:right;white-space:nowrap}
+.nw{white-space:nowrap}
+.wide{display:block;min-width:24em}
 .scroll{overflow-x:auto}
 .mark{white-space:nowrap;width:5em}
 .taken{color:var(--hero);white-space:nowrap}
@@ -1164,7 +1166,7 @@ ORDER_NAMES = {
 GEAR_NAMES = {
   "grow": "伸ばす（特性の得意な能力が上がるもの）",
   "cover": "補う（特性の不得意な能力が上がるもの）",
-  "balance": "無難（能力の下がらないもの → 安いもの）",
+  "balance": "無難（能力の下がらないもの）",
 }
 
 
@@ -1304,64 +1306,93 @@ def skill_cards(world: dict, table) -> list[tuple[str, str]]:
 
 
 def personality_table(world: dict, table) -> str:
-  """手引きの「もののふの性格」: 性格ごとの動き（旅籠・丸薬・依頼・残りの行動・装備・鍛冶）を、性格を行にした表で（#414）。"""
-  ps = list((world["season"].get("personalities") or {}).values())
+  """手引きの「もののふの性格」: 性格ごとの型（身支度・依頼・余った行動）と装備の選び方・鍛冶の表と、型ごとの中身の表（#414・#423）。
+  性格の名前は、特性と同じ枠で出す。"""
+  season = world["season"]
+  ps, types = season.get("personalities") or {}, season.get("personality_types") or {}
   if not ps:
     return '<p class="note">性格はない</p>'
 
-  def levels(p):
-    low, high = p["quest"]["levels"]
-    lo = "下限なし" if low is None else f"Lv {low:+d}"
-    return f"{lo}〜Lv {high:+d}"
+  def type_name(p: dict, axis: str) -> str:
+    return types.get(axis, {}).get(p.get("types", {}).get(axis), {}).get("name", "—")
 
-  def spare(p):
-    text = SPARE_NAMES[p["spare"]]
-    if "stroll_hp" in p:
-      text = f"HP {p['stroll_hp']:.0%} 以上なら散策、未満なら{text}"
-    if p["spare"] == "rest":  # 溜まりきったときの行動は、休む性格だけ
-      text += f"。溜まりきったら{SPARE_NAMES[p.get('when_full', 'stroll')]}"
-    return text
-
-  def smith(p):
+  def smith(p: dict) -> str:
     if "skill" not in p:
       return "—"
     return game.rarity_mark(world, p["skill"]["from"]) + (
-      " だけ" if p["skill"]["from"] == world["rarities"][-1] else " 以上"
+      " だけ" if p["skill"]["from"] == world["rarities"][-1] else " から"
     )
 
-  rows = [
-    (
-      p["name"],
-      f"HP {p['inn_below']:.0%} 未満",
-      f"HP {p['potion_below']:.0%} 未満",
-      levels(p) + "。" + ("、".join(ORDER_NAMES[o] for o in p["quest"]["order"]) or "高札の上から"),
-      spare(p),
-      GEAR_NAMES.get(p.get("gear", "balance"), "").split("（")[0],
-      smith(p),
-    )
-    for p in ps
-  ]
-  return (
-    table(
+  def levels(t: dict) -> str:
+    low, high = t["levels"]
+    return ("下限なし" if low is None else f"Lv {low:+d}") + f"〜Lv {high:+d}"
+
+  def spare(t: dict) -> str:
+    text = SPARE_NAMES[t["spare"]]
+    if "stroll_hp" in t:
+      text = f"HP {t['stroll_hp']:.0%} 以上なら散策、未満なら{text}"
+    if t["spare"] == "rest":  # 溜まりきったときの行動は、休む型だけ
+      text += f"。溜まりきったら{SPARE_NAMES[t.get('when_full', 'stroll')]}"
+    return text
+
+  def nw(text: str) -> str:  # 型の名前・★ は折り返さない（せまい列で「薬頼/み」と切れないように）
+    return f'<span class="nw">{escape(text)}</span>'
+
+  main = table(
+    ("性格", "身支度", "依頼", "余った行動", "装備の選び方", "鍛冶", "どんな性格か"),
+    [
       (
-        "性格",
-        "旅籠に泊まる",
-        "丸薬を使う",
-        "選ぶ依頼（Lv は自分との差）",
-        "その日の残りの行動",
-        "同じ点数の装備",
-        "スキルを付ける装備",
-      ),
-      [tuple(escape(v) for v in r) for r in rows],
-    )
-    + "".join(f'<p class="note">{escape(p["name"])}: {escape(p["text"])}</p>' for p in ps)
-    + '<p class="note">同じ点数の装備: '
-    + "。".join(escape(v) for v in GEAR_NAMES.values())
-    + "</p>"
-    + '<p class="note">もののふごとに決まっていて、シーズンが変わっても変わらない。'
-    "選ぶ依頼の Lv は討伐だけで見る（配達は Lv を見ず、どの性格の範囲にも入る。Lv を比べるときは自分と同じ Lv として数える）。"
+        skill_tag(p["name"]),
+        *(nw(type_name(p, axis)) for axis in W.PERSONALITY_AXES),
+        nw(GEAR_NAMES.get(p.get("gear", "balance"), "").split("（")[0]),
+        nw(smith(p)),
+        f'<span class="wide">{escape(p["text"])}</span>',  # せまい画面で細くならないように（表は横にスクロール）
+      )
+      for p in ps.values()
+    ],
+  )
+  quest_note = (
+    "選ぶ依頼の Lv は討伐だけで見る（配達は Lv を見ず、どの型の範囲にも入る。Lv を比べるときは自分と同じ Lv として数える）。"
     "選ぶ依頼が同じ条件で並んだら、高札の上のものを選ぶ。Lv の範囲に合う依頼がなければ、範囲より弱い依頼のうち、"
-    "範囲にいちばん近い Lv の依頼を受ける（範囲より強い依頼は受けない）。大物の依頼は、どの性格も大物の Lv 以上になってから受ける</p>"
+    "範囲にいちばん近い Lv の依頼を受ける（範囲より強い依頼は受けない）。大物の依頼は、どの性格も大物の Lv 以上になってから受ける"
+  )
+  kinds = [
+    (
+      "身支度",
+      ("型", "旅籠に泊まる", "丸薬を使う"),
+      [
+        (t["name"], f"HP {t['inn_below']:.0%} 未満", f"HP {t['potion_below']:.0%} 未満")
+        for t in types.get("prep", {}).values()
+      ],
+      "",
+    ),
+    (
+      "依頼",
+      ("型", "選ぶ依頼の Lv（自分との差）", "並べ方"),
+      [
+        (t["name"], levels(t), "、".join(ORDER_NAMES[o] for o in t["order"]) or "並べない（高札の上から）")
+        for t in types.get("quest", {}).values()
+      ],
+      quest_note,
+    ),
+    ("余った行動", ("型", "その日の残りの行動"), [(t["name"], spare(t)) for t in types.get("spare", {}).values()], ""),
+    (
+      "装備の選び方",
+      ("型", "同じ点数の装備から選ぶもの"),
+      [tuple(v.rstrip("）").split("（", 1)) for v in GEAR_NAMES.values()],
+      "",
+    ),
+  ]
+  sub = "".join(
+    f'<h4 class="sub">{escape(title)}</h4>'
+    + table(head, [tuple(escape(c) for c in r) for r in rows])
+    + (f'<p class="note">{escape(note)}</p>' if note else "")
+    for title, head, rows, note in kinds
+  )
+  return (
+    main
+    + '<p class="note">性格は、身支度・依頼・余った行動の型と、装備の選び方・鍛冶（スキルを付ける装備の ★ の数）の組み合わせで決まる。'
+    "もののふごとに決まっていて、シーズンが変わっても変わらない。型の中身は下の表のとおり</p>" + sub
   )
 
 

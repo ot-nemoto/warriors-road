@@ -2603,24 +2603,29 @@ class PersonalityTest(unittest.TestCase):
     self.assertFalse(G.suitable(q, 8, [-2, 0]))  # 弱すぎる依頼も受けない（勤勉）
     self.assertFalse(G.suitable({"level": [5, 5], "min_level": 6}, 5, [None, 3]))  # 大物は Lv 以上から
 
-  def test_take_quest_follows_the_order(self):
+  def board_pick(self, personality, levels, ranks):
+    """討伐だけの高札（Lv と ★ を作り直す）から、Lv5 のもののふが受ける依頼と、高札の並び。"""
     guild = G.new_guild()
-    state = with_personality("careful")
+    state = with_personality(personality)
     town = state["place"]
     state["hero"]["level"] = 5
     G.refresh_guild(WORLD, guild, START, 1)
     entries = guild["towns"][town]
-    hunt = next(
-      e for e in entries if e["type"] == "hunt" and not e.get("party")
-    )  # 討伐 4 件の高札にする（配達は Lv を見ないので）
-    entries[:] = [dict(copy.deepcopy(hunt), id=f"{hunt['id']}-{i}") for i in range(4)]
-    for i, e in enumerate(entries):  # Lv と ★ を作り直して、選び方だけを見る
-      e.update(level=[[5, 5], [4, 4], [5, 5], [6, 6]][i % 4], rank=[2, 1, 1, 1][i % 4], min_level=0)
+    hunt = next(e for e in entries if e["type"] == "hunt" and not e.get("party"))  # 配達は Lv を見ないので討伐だけ
+    entries[:] = [dict(copy.deepcopy(hunt), id=f"{hunt['id']}-{i}") for i in range(len(levels))]
+    for e, lv, rank in zip(entries, levels, ranks):  # 選び方だけを見る
+      e.update(level=[lv, lv], rank=rank, min_level=0)
     G.Day(WORLD, state, START, random.Random(0), guild).take_quest(town)
-    picked = next(e for e in entries if e["status"] == "held")  # 受けた依頼（もののふの写しは、Lv を作り直す）
-    self.assertEqual((picked["level"][0], picked["rank"]), (5, 1))  # Lv の高いもの（自分以下）、★の少ないもの
-    first = next(e for e in entries if e["level"][0] == 5 and e["rank"] == 1)
-    self.assertIs(picked, first)  # 同じ条件なら高札の上のもの
+    return next(e for e in entries if e["status"] == "held"), entries  # 受けた依頼（もののふの写しは Lv を作り直す）
+
+  def test_take_quest_follows_the_order(self):
+    # 勇猛は挑戦: 下限なし〜Lv +3。Lv の高いもの → ★の多いもの（#423）。範囲より上（Lv9）は受けない
+    picked, entries = self.board_pick("brave", [4, 5, 5, 9, 5], [2, 1, 2, 2, 2])
+    self.assertEqual((picked["level"][0], picked["rank"]), (5, 2))
+    self.assertIs(picked, entries[2])  # 同じ条件（Lv5・★2）なら高札の上のもの
+    # 世話焼きは数こなし: Lv −1〜+1。★の少ないもの
+    picked, entries = self.board_pick("caring", [5, 5, 6, 4], [2, 3, 1, 1])
+    self.assertIs(picked, entries[2])
 
   def test_take_quest_falls_back_to_the_nearest_level(self):
     guild = G.new_guild()

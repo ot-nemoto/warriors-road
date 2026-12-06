@@ -73,6 +73,14 @@ PERSONALITY_SPARE = (
   "move",
 )  # その日の残りの行動（休む＝行動力を溜める・散策する・となりの町へ移動する）
 PERSONALITY_ORDER = ("level_high", "level_low", "rank_high", "rank_low")  # 依頼の選び方（game.QUEST_ORDER）
+# 性格の型の軸（season.json の personality_types。#423）。性格は軸ごとに型の ID を types に書く
+PERSONALITY_AXES = {"prep": "身支度", "quest": "依頼", "spare": "余った行動"}
+# 型に書けるキー（ほかのキーは、性格に広げたときに性格の値を上書きしてしまうので書けない）
+PERSONALITY_TYPE_KEYS = {
+  "prep": {"name", "inn_below", "potion_below"},
+  "quest": {"name", "levels", "order"},
+  "spare": {"name", "spare", "when_full", "stroll_hp"},
+}
 STYLE_KINDS = {"attack": "攻め", "guard": "受け", "counter": "対策"}  # 流派の系統（#414）
 STATS = ("atk", "def", "hp")
 NONE = "none"  # ドロップ表の「何も出ない」
@@ -824,6 +832,50 @@ def _rate_ok(value) -> bool:
   return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1
 
 
+def _check_personality_type(err, where: str, axis: str, t: dict) -> None:
+  """性格の型 1 つの中身（#423。前は性格ごとに書いていた値）。"""
+  for key in sorted(set(t) - PERSONALITY_TYPE_KEYS[axis]):
+    err(f"{where}: {key} は書けません（{axis} の型に書けるのは {'/'.join(sorted(PERSONALITY_TYPE_KEYS[axis]))}）")
+  if axis == "prep":
+    for key in ("inn_below", "potion_below"):
+      if not _rate_ok(t.get(key)):
+        err(f"{where}: {key} は 0〜1 の数（HP の割合）にしてください")
+  elif axis == "quest":
+    lv = t.get("levels")
+    if (
+      not isinstance(lv, list)
+      or len(lv) != 2
+      or not all(v is None or (isinstance(v, int) and not isinstance(v, bool)) for v in lv)
+      or not isinstance(lv[1], int)
+      or (lv[0] is not None and lv[0] > lv[1])
+    ):
+      err(f"{where}: levels は [下, 上]（もののふの Lv との差。下は null で下限なし。下 ≦ 上）にしてください")
+    order = t.get("order")
+    if not isinstance(order, list) or any(not _hashable(o) or o not in PERSONALITY_ORDER for o in order):
+      err(f"{where}: order は {'/'.join(PERSONALITY_ORDER)} の一覧にしてください")
+  else:
+    if t.get("spare") not in PERSONALITY_SPARE:
+      err(f"{where}: spare（その日の残りの行動）は {'/'.join(PERSONALITY_SPARE)} のどれかにしてください")
+    if "when_full" in t and (t.get("spare") != "rest" or t["when_full"] not in ("stroll", "move")):
+      err(f"{where}: when_full（溜まりきっていたら）は、spare が rest の型だけに stroll か move で書いてください")
+    if "stroll_hp" in t and not _rate_ok(t["stroll_hp"]):
+      err(f"{where}: stroll_hp は 0〜1 の数（散策する HP の割合）にしてください")
+
+
+def expand_personalities(season: dict) -> dict:
+  """性格に、選んだ型（personality_types）の中身を広げたもの（#423）。ゲームは広げたあとの値
+  （inn_below・potion_below・quest の levels と order・spare・when_full・stroll_hp）を読む。"""
+  types = season.get("personality_types") or {}
+  out = {}
+  for pid, p in (season.get("personalities") or {}).items():
+    x = dict(p)
+    for axis, tid in (p.get("types") or {}).items():
+      t = {k: v for k, v in types[axis][tid].items() if k != "name"}
+      x.update({"quest": t} if axis == "quest" else t)
+    out[pid] = x
+  return out
+
+
 def _check_personalities(c: _Check):
   """season.json の旅籠（inn）・溜める行動力（stored_days）・散策の表・性格（personalities）。"""
   err, season = c.err, c.season
@@ -861,6 +913,20 @@ def _check_personalities(c: _Check):
   if not isinstance(table, dict) or not table:
     err("season.json: personalities（もののふの性格）を 1 つ以上書いてください")
     return
+  types = season.get("personality_types")
+  if not isinstance(types, dict) or set(types) != set(PERSONALITY_AXES):
+    err(f"season.json: personality_types（性格の型）は {'/'.join(PERSONALITY_AXES)} ごとの型の一覧にしてください")
+    types = {}
+  for axis, kinds in types.items():
+    if not isinstance(kinds, dict) or not kinds:
+      err(f"season.json の personality_types の {axis}: 型を 1 つ以上書いてください")
+      continue
+    for tid, t in kinds.items():
+      where = f"season.json の personality_types の {axis} の {tid}"
+      if not isinstance(t, dict) or not isinstance(t.get("name"), str) or not t["name"]:
+        err(f"{where}: name（文字列）を書いてください")
+        continue
+      _check_personality_type(err, where, axis, t)
   for pid, p in table.items():
     where = f"season.json の personalities の {pid}"
     if (
@@ -871,30 +937,17 @@ def _check_personalities(c: _Check):
     ):
       err(f"{where}: name と text（文字列）を書いてください")
       continue
-    for key in ("inn_below", "potion_below"):
-      if not _rate_ok(p.get(key)):
-        err(f"{where}: {key} は 0〜1 の数（HP の割合）にしてください")
-    quest = p.get("quest")
-    lv = quest.get("levels") if isinstance(quest, dict) else None
-    if (
-      not isinstance(lv, list)
-      or len(lv) != 2
-      or not all(v is None or (isinstance(v, int) and not isinstance(v, bool)) for v in lv)
-      or not isinstance(lv[1], int)
-      or (lv[0] is not None and lv[0] > lv[1])
-    ):
-      err(f"{where}: quest.levels は [下, 上]（もののふの Lv との差。下は null で下限なし。下 ≦ 上）にしてください")
-    order = quest.get("order") if isinstance(quest, dict) else None
-    if not isinstance(order, list) or any(o not in PERSONALITY_ORDER for o in order):
-      err(f"{where}: quest.order は {'/'.join(PERSONALITY_ORDER)} の一覧にしてください")
+    chosen = p.get("types")
+    if not isinstance(chosen, dict) or set(chosen) != set(PERSONALITY_AXES):
+      err(f"{where}: types は {'/'.join(PERSONALITY_AXES)} ごとに、personality_types の型の ID を書いてください")
+    else:
+      for axis, tid in chosen.items():
+        if not _hashable(tid) or tid not in (types.get(axis) or {}):
+          err(f"{where}: types の {axis} は、personality_types の {axis} の型の ID にしてください")
+    for key in sorted(set(p) & {"inn_below", "potion_below", "quest", "spare", "when_full", "stroll_hp"}):
+      err(f"{where}: {key} は書かないでください（型 personality_types に書き、types で選ぶ。#423）")
     if "gear" in p and p["gear"] not in ("grow", "cover", "balance"):  # 書かなければ無難
       err(f"{where}: gear（同じ点数の装備の選び方）は grow（伸ばす）・cover（補う）・balance のどれかにしてください")
-    if p.get("spare") not in PERSONALITY_SPARE:
-      err(f"{where}: spare（その日の残りの行動）は {'/'.join(PERSONALITY_SPARE)} のどれかにしてください")
-    if "when_full" in p and p["when_full"] not in ("stroll", "move"):
-      err(f"{where}: when_full（溜まりきっていたら）は stroll か move にしてください")
-    if "stroll_hp" in p and not _rate_ok(p["stroll_hp"]):
-      err(f"{where}: stroll_hp は 0〜1 の数（散策する HP の割合）にしてください")
     sk = p.get("skill")
     rarities = c.raw.get("rarities") if isinstance(c.raw.get("rarities"), list) else []
     if not isinstance(sk, dict) or set(sk) != {"from"}:
@@ -1709,7 +1762,7 @@ def build(raw: dict) -> dict:
           heapq.heappush(heap, (d[v], order[v], v))
     dist[src], nxt[src] = d, first
   return {
-    "season": raw["season"],
+    "season": {**raw["season"], "personalities": expand_personalities(raw["season"])},
     "starts": list(mp["starts"]),
     "layout": mp.get("layout"),
     "background": background_uri(raw.get("background")),
