@@ -857,6 +857,10 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: types(r)["spare"]["rest"].update(spare="sleep"), ["spare", "rest", "spare"])
     self.assertError(lambda r: types(r)["spare"]["rest"].update(when_full="rest"), ["spare", "rest", "when_full"])
     self.assertError(lambda r: types(r)["spare"]["judge"].update(stroll_hp=2), ["spare", "judge", "stroll_hp"])
+    self.assertError(lambda r: types(r)["spare"]["wander"].update(when_full="stroll"), ["spare", "wander", "when_full"])
+    self.assertError(
+      lambda r: types(r)["prep"]["careful"].update(gear="grow"), ["prep", "careful", "gear", "書けません"]
+    )
     self.assertError(lambda r: types(r)["prep"]["normal"].pop("name"), ["prep", "normal", "name"])
     self.assertError(lambda r: types(r).pop("spare"), ["personality_types"])
     self.assertError(lambda r: r["season"].pop("personality_types"), ["personality_types"])

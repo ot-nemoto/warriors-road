@@ -75,6 +75,12 @@ PERSONALITY_SPARE = (
 PERSONALITY_ORDER = ("level_high", "level_low", "rank_high", "rank_low")  # 依頼の選び方（game.QUEST_ORDER）
 # 性格の型の軸（season.json の personality_types。#423）。性格は軸ごとに型の ID を types に書く
 PERSONALITY_AXES = {"prep": "身支度", "quest": "依頼", "spare": "余った行動"}
+# 型に書けるキー（ほかのキーは、性格に広げたときに性格の値を上書きしてしまうので書けない）
+PERSONALITY_TYPE_KEYS = {
+  "prep": {"name", "inn_below", "potion_below"},
+  "quest": {"name", "levels", "order"},
+  "spare": {"name", "spare", "when_full", "stroll_hp"},
+}
 STYLE_KINDS = {"attack": "攻め", "guard": "受け", "counter": "対策"}  # 流派の系統（#414）
 STATS = ("atk", "def", "hp")
 NONE = "none"  # ドロップ表の「何も出ない」
@@ -828,6 +834,8 @@ def _rate_ok(value) -> bool:
 
 def _check_personality_type(err, where: str, axis: str, t: dict) -> None:
   """性格の型 1 つの中身（#423。前は性格ごとに書いていた値）。"""
+  for key in sorted(set(t) - PERSONALITY_TYPE_KEYS[axis]):
+    err(f"{where}: {key} は書けません（{axis} の型に書けるのは {'/'.join(sorted(PERSONALITY_TYPE_KEYS[axis]))}）")
   if axis == "prep":
     for key in ("inn_below", "potion_below"):
       if not _rate_ok(t.get(key)):
@@ -848,8 +856,8 @@ def _check_personality_type(err, where: str, axis: str, t: dict) -> None:
   else:
     if t.get("spare") not in PERSONALITY_SPARE:
       err(f"{where}: spare（その日の残りの行動）は {'/'.join(PERSONALITY_SPARE)} のどれかにしてください")
-    if "when_full" in t and t["when_full"] not in ("stroll", "move"):
-      err(f"{where}: when_full（溜まりきっていたら）は stroll か move にしてください")
+    if "when_full" in t and (t.get("spare") != "rest" or t["when_full"] not in ("stroll", "move")):
+      err(f"{where}: when_full（溜まりきっていたら）は、spare が rest の型だけに stroll か move で書いてください")
     if "stroll_hp" in t and not _rate_ok(t["stroll_hp"]):
       err(f"{where}: stroll_hp は 0〜1 の数（散策する HP の割合）にしてください")
 
