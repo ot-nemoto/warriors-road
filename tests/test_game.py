@@ -2958,6 +2958,25 @@ class PersonalityTest(unittest.TestCase):
         self.assertEqual(state["stones"], {"bando": 1})
         self.assertFalse(state["inventory"])
 
+  def test_chests_hold_common_and_rare_gear(self):
+    """宝箱から ★ と ★★ の武具が出る。★★ の配布を止めているときは、★★ の分はお金になる（#405）。"""
+    for kind, rare_drops, rarity in (("common", True, "common"), ("rare", True, "rare"), ("common", False, "common")):
+      with self.subTest(kind=kind, rare_drops=rare_drops):
+        world = copy.deepcopy(WORLD)
+        world["season"].update(rare_drops=rare_drops, stroll_events={"treasure": 1}, stroll_treasure={kind: 1})
+        state = G.new_state(world)
+        day = G.Day(world, state, START, random.Random(0))
+        day.road_event(TOWN, world["neighbors"][TOWN][0], stroll=True)
+        self.assertEqual([world["items"][x["id"]]["rarity"] for x in G.owned(state)], [rarity])
+    world = copy.deepcopy(WORLD)
+    world["season"].update(rare_drops=False, stroll_events={"treasure": 1}, stroll_treasure={"rare": 1})
+    state = G.new_state(world)
+    gold = state["hero"]["gold"]
+    day = G.Day(world, state, START, random.Random(0))
+    day.road_event(TOWN, world["neighbors"][TOWN][0], stroll=True)
+    self.assertFalse(G.owned(state))
+    self.assertGreater(state["hero"]["gold"], gold)
+
   def test_stone_loot_works_in_worlds_without_areas(self):
     world = copy.deepcopy(WORLD)
     world["areas"] = {}
