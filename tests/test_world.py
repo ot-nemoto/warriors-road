@@ -451,6 +451,26 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["monsters"][1].update(elite=True), ["giant_rat", "大物"])  # 狙える依頼がない
     self.assertError(lambda r: den_lord(r).update(elite=True), ["den_lord", "elite"])  # 主には付けない
 
+  def test_monster_drafts_are_kept_out_of_the_game(self):
+    """出番待ちの大物・主（#421）は world の monsters に入らず、id・名前が物の怪と重ならない。"""
+    world = W.load_world()
+    drafts = RAW["monster_drafts"]
+    self.assertTrue(drafts)
+    self.assertFalse({d["id"] for d in drafts} & set(world["monsters"]))
+    self.assertFalse({d["name"] for d in drafts} & {m["name"] for m in world["monsters"].values()})
+
+  def test_monster_drafts_are_checked(self):
+    self.assertError(lambda r: r["monster_drafts"][0].update(id="wild_dog"), ["drafts", "id"])  # 物の怪と重なる
+    self.assertError(lambda r: r["monster_drafts"][1].update(name=r["monster_drafts"][0]["name"]), ["drafts", "name"])
+    self.assertError(lambda r: r["monster_drafts"][0].update(kind="road"), ["drafts", "kind"])
+    self.assertError(lambda r: r["monster_drafts"][0].update(home="moon"), ["drafts", "home"])
+    self.assertError(lambda r: r["monster_drafts"][0].update(kind="elite", dungeon="fuji"), ["drafts", "dungeon"])
+    self.assertError(lambda r: r["monster_drafts"][0].update(kind="boss", dungeon="edo"), ["drafts", "dungeon"])
+    self.assertError(lambda r: r["monster_drafts"][0].update(hp=0), ["drafts", "hp"])
+    self.assertError(lambda r: r["monster_drafts"][0].update(trait="laser"), ["drafts", "trait"])
+    self.assertError(lambda r: r["monster_drafts"][0].update(boss="fuji"), ["drafts", "boss", "書けません"])
+    self.assertError(lambda r: r.update(monster_drafts={}), ["drafts"])
+
   def test_monster_reward_is_checked(self):
     self.assertError(lambda r: r["monsters"][0].update(exp=9), ["wild_dog", "exp", "計算"])  # 経験値は書かない
     self.assertError(lambda r: r["season"]["monster_reward"].update(exp_divisor=0), ["monster_reward"])
