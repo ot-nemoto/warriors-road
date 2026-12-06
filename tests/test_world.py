@@ -440,6 +440,10 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"]["growth"]["def"].__setitem__(5, 1), ["growth", "def"])  # 下がらない
     self.assertError(lambda r: r["monsters"][0].update(dex=-1), ["wild_dog", "dex"])
     self.assertError(lambda r: r["season"].pop("max_level"), ["max_level"])
+    self.assertError(lambda r: r["season"]["level_up"].pop("steep_from"), ["level_up", "steep_from"])
+    self.assertError(
+      lambda r: r["season"]["level_up"].update(steep_rate=0.9), ["level_up", "steep_rate"]
+    )  # 軽くはしない
     self.assertError(lambda r: r["season"].update(hero_traits={}), ["hero_traits"])
     self.assertError(lambda r: r["season"].pop("growth"), ["growth"])
 

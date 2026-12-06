@@ -668,8 +668,10 @@ def element_rate(world: dict, attack: str | None, guard: str | None) -> float:
 
 
 def exp_need(world: dict, level: int) -> int:
+  """Lv level から次の Lv に上がるのに要る経験値。steep_from の Lv から、1 Lv ごとに steep_rate 倍ずつ重ねて重くする（#149）。"""
   up = world["season"]["level_up"]
-  return round(up["exp_base"] * level ** up["exp_power"])
+  steep = up["steep_rate"] ** max(0, level - up["steep_from"] + 1)
+  return round(up["exp_base"] * level ** up["exp_power"] * steep)
 
 
 def quest_level(world: dict, quest: dict) -> int | None:

@@ -106,6 +106,8 @@ LEVEL_UP_KEYS = {
   "hp": (int, 0, BIG),
   "exp_base": (float, 0.01, BIG),
   "exp_power": (float, 0.01, 10),
+  "steep_from": (int, 1, BIG),  # この Lv から重くする（#149）
+  "steep_rate": (float, 1, 10),  # 1 Lv ごとに重ねる倍率
 }
 POTION_KEYS = {"price": (int, 1, BIG), "heal_rate": (float, 0.01, 1), "keep": (int, 0, BIG), "buy": (int, 0, BIG)}
 # 何人かで受ける依頼（#72）: 大物・主の人数、集まるのを待つ日数、主が目覚めるまでに討つ大物の数
