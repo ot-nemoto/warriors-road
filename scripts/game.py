@@ -64,6 +64,7 @@ def season_range(world: dict, season: int) -> tuple[date | None, date | None]:
 
 # ---- 状態 -----------------------------------------------------------------------------
 GROWN = ("atk", "def", "spd", "dex")  # Lv1〜最大レベルの一覧（season.json の growth）で伸びる能力
+BEAST_TRAITS = ("armored", "regen", "swarm", "fierce", "wounded")  # 狩人の守りが効く、獣の性質（#412）
 
 
 def base_stats(world: dict, trait_id: str | None, level: int) -> dict[str, int]:
@@ -1280,6 +1281,8 @@ class Day:
       accessories.append(None)
     helmet = usual["helmet"]
     divisor = self.skill("focus", [helmet]) or crit["dex_divisor"]
+    quick = self.skill("light_step", [usual["shield"]]) or 1  # 身軽: 2 回攻撃の判定だけ素早さを割り増す（#412）
+    beast = monster.get("trait") in BEAST_TRAITS
     best = None
     for acc in accessories:
       for w in [*(x for x in mine if items[x["id"]]["slot"] == "weapon"), None]:
@@ -1289,11 +1292,12 @@ class Day:
         if rate > 1 and self.skill("weak_point", [w]):
           rate = self.skill("weak_point", [w])
         need = self.skill("combo", [w]) or 2
-        hits = 2 if s["spd"] >= need * monster.get("spd", s["spd"]) else 1
+        hits = 2 if s["spd"] * quick >= need * monster.get("spd", s["spd"]) else 1
         mult = self.skill("crit_art", [w]) or crit["multiplier"]
         pierce = self.skill("pierce", [w]) if monster.get("trait") == "armored" else None
         crits = 1 + (mult - 1) * s["dex"] / divisor
-        damage = max(1, s["atk"] - guard // 2) * rate * hits * crits * (pierce or 1)
+        hunt = (self.skill("beast_hunt", [acc]) or 1) if beast else 1  # 狩人の守り（#412）
+        damage = max(1, s["atk"] - guard // 2) * rate * hits * crits * (pierce or 1) * hunt
         weapon_counter = 0 if pierce else self.counters(w, monster)
         key = (weapon_counter + self.counters(acc, monster), damage, acc is usual_acc, w is usual_wpn)
         if best is None or key > best[0]:
@@ -1319,10 +1323,13 @@ class Day:
     """戦いの支度: その戦いの装備を選んで self.gear に入れ、このもののふから見た物の怪の値（性質のスキルで変わる守り・
     攻撃・攻撃の回数）と、このもののふの攻撃の回数・先に動くかなどをまとめる（party_battle が使う）。"""
     atk, guard, hits = effect["atk"], effect["guard"], effect["hits"]
-    weapon, rate, s, accessory = self.pick_gear(monster, guard)
     usual = worn(self.world, self.state)
+    trait = monster.get("trait")
+    if trait == "armored" and self.skill("vital_eye", [usual["helmet"]]):  # 急所見: 硬い物の怪の守りを下げる（#412）
+      guard = W.half_up(guard * self.skill("vital_eye", [usual["helmet"]]))
+    weapon, rate, s, accessory = self.pick_gear(monster, guard)
     self.gear = [weapon, accessory, usual["helmet"], usual["shield"]]
-    trait, sk = monster.get("trait"), self.skill
+    sk = self.skill
     if trait == "fierce" and sk("deflect"):
       atk = monster["atk"]
     if trait == "swarm" and sk("swarm_guard"):
@@ -1331,6 +1338,7 @@ class Day:
       s = dict(s, atk=max(1, W.half_up(s["atk"] * self.world["traits"]["curse"]["value"])))
     spd = s["spd"]
     mspd = monster.get("spd", spd)
+    quick = spd * (sk("light_step") or 1)  # 身軽: 2 回攻撃と先に攻撃するかの判定だけ（#412）
     return {
       "day": self,
       "weapon": weapon,
@@ -1341,14 +1349,17 @@ class Day:
       "guard": guard,  # このもののふが攻めるときの物の怪の守り
       "atk": atk,  # 物の怪がこのもののふを攻めるときの攻撃
       "hits": hits * (2 if mspd >= 2 * spd else 1),  # 物の怪がこのもののふを攻める回数
-      "hero_hits": 2 if spd >= (sk("combo") or 2) * mspd else 1,
-      "first": (trait != "first_strike" or bool(sk("insight"))) and spd >= mspd,
+      "hero_hits": 2 if quick >= (sk("combo") or 2) * mspd else 1,
+      "first": (trait != "first_strike" or bool(sk("insight"))) and quick >= mspd,
       "first_move": bool(sk("first_move")),
       "spd": spd,
       "mspd": mspd,
       "divisor": sk("focus"),
       "mult": sk("crit_art"),
       "taken_mult": sk("crit_guard"),
+      "beast_hunt": sk("beast_hunt") if trait in BEAST_TRAITS else None,  # 狩人の守り（#412）
+      "zanshin": sk("zanshin"),  # 残心: 会心の直後の物の怪の番に受けるダメージの倍率（#412）
+      "after_crit": False,  # 自分の番に会心の一撃が出たか（残心）
       "calm_beast": trait == "wounded" and bool(sk("calm_beast")),  # 鎮め: 手負いの攻撃が増えない（#362）
       "sever": trait == "regen" and bool(sk("sever")),  # 断ち切り: 再生させない
       "see_through": trait == "phantom" and bool(sk("see_through")),  # 見破り: 幻でも外れない
@@ -2393,6 +2404,8 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
       dmg = W.half_up(dmg * d.skill("finisher"))
     if c["pierce"]:
       dmg = W.half_up(dmg * c["pierce"])
+    if c["beast_hunt"]:
+      dmg = W.half_up(dmg * c["beast_hunt"])
     c["killing_crit"] = d.crit  # 最後の攻撃が会心か（とどめを刺したもののふのものだけ、悟りに使う）
     return max(1, dmg)
 
@@ -2403,6 +2416,7 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
       return False
     for _ in range(c["hero_hits"]):
       hp -= strike(c)
+      c["after_crit"] = c["after_crit"] or c["day"].crit  # 残心は、この番のどれかの攻撃が会心なら
       if hp <= 0:
         c["killer"] = True
         return True
@@ -2418,6 +2432,8 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
       if trait == "wounded" and hp <= full * 0.5 and not c["calm_beast"]:  # 手負い: 半分を切ると攻撃が強くなる
         atk = W.half_up(atk * value)
       dmg = d.damage(atk, c["s"]["def"], monster.get("dex", 6), **extra)
+      if c["zanshin"] and c["after_crit"]:  # 残心（#412）
+        dmg = W.half_up(dmg * c["zanshin"])
       dmg = d.guard_skills(dmg, monster, c["spd"], c["mspd"])
       hero["hp"] -= dmg
       c["taken"] += dmg
@@ -2466,6 +2482,8 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
       if hero_turn(c):
         return True
     result = monster_turn()
+    for c in sides:  # 残心が効くのは、会心の直後の物の怪の番だけ
+      c["after_crit"] = False
     if result is not None:
       return result
     if trait == "regen" and hp < full and not any(c["sever"] for c in alive):  # 再生: 物の怪の番のあとに戻る

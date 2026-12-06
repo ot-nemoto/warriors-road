@@ -680,6 +680,8 @@ class SiteTest(unittest.TestCase):
     self.assertNotIn("装備より先に買う丸薬", html)
     self.assertIn("代金を払っても旅籠 1 泊分が残るときに付ける", html)
     self.assertIn("追加枠に性格の優先スキルがない装備", html)
+    for name in ("残心", "身軽", "急所見", "狩人の守り"):  # 流派に合うスキル（#412）
+      self.assertIn(name, html)
     self.assertIn(website.html_star_icons("★★ 500文"), html)
     items = website.build_items(WORLD)
     self.assertIn("鍛冶屋で追加スキルを付けられる", items)
