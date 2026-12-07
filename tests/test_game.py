@@ -1301,7 +1301,7 @@ class PartyQuestTest(unittest.TestCase):
     a, b = self.hero("a"), self.hero("b")
     for st in (a, b):
       st["personality"] = None
-      st["renown"] = {"nagano": 1}  # 人望があっても、その日に先に動いていなければ（call_order）日誌には出さない（#404）
+      st["renown"] = {"nagano": 1}  # 人望があっても、糶でくじより先に入っていなければ日誌には出さない（#404・#426）
       day = G.Day(self.world, st, START, random.Random(0), guild)
       day.take_quest("nagano")
       self.assertFalse(any("先に声がかかった" in e for e in day.events))
@@ -1310,36 +1310,89 @@ class PartyQuestTest(unittest.TestCase):
     self.assertEqual(entry["gather_until"], (START + timedelta(days=2)).isoformat())  # 3 日のうちに集まる
     self.assertTrue(all(k not in a["quest"] for k in G.GUILD_FIELDS))
 
-  def test_renowned_heroes_move_first_for_party_quests(self):
-    """町の人望が first_call 以上で、その町に入れる大物・主の依頼があるもののふは、その日のうちで先に動く（#404）。
-    受ける条件は変えない（人望がなくても、先に枠が埋まっていなければ入れる）。"""
+  def auction(self, guild, states):
+    G.morning_auction(self.world, guild, START, states, list(states))
+    return guild["auction"]
+
+  def test_renowned_heroes_win_the_party_lottery_first(self):
+    """何人かで受ける依頼は、枠より多く希望が重なったときだけくじにし、その町の人望が first_call 以上のもののふを
+    くじより先に入れる（#404・#426）。"""
+    guild = G.new_guild()
+    G.refresh_guild(self.world, guild, START, 1)
+    guild["towns"]["nagano"] = []
+    entry = self.elite_entry(guild)  # 大物は 2 人
+    for seed in range(6):  # くじが変わっても、人望のある b はいつも入る
+      a, b, c = self.hero(f"a{seed}"), self.hero("b"), self.hero(f"c{seed}")
+      b["renown"] = {"nagano": 1}
+      auction = self.auction(guild, {a["id"]: a, "b": b, c["id"]: c})
+      winners = sorted(h for h, e in auction["won"].items() if e == "e1")
+      self.assertEqual(len(winners), 2)
+      self.assertIn("b", winners)
+      self.assertIn("長野での人望があるので、糶のくじより先に声がかかった", auction["notes"]["b"])
+      loser = ({a["id"], c["id"]} - set(winners)).pop()
+      self.assertIn("長野の糶で、くじに外れ続け、受けられる依頼がなくなった", auction["notes"][loser])
+    # 枠に入りきるなら、人望があってもなくても、くじなしで入る
+    a, b = self.hero("a"), self.hero("b")
+    b["renown"] = {"nagano": 1}
+    auction = self.auction(guild, {"a": a, "b": b})
+    self.assertEqual(auction["won"], {"a": "e1", "b": "e1"})
+    self.assertFalse(any("人望" in n for ns in auction["notes"].values() for n in ns))
+    for st in (b, a):  # それぞれの番で、糶で決まった依頼の枠に入る
+      day = G.Day(self.world, st, START, random.Random(0), guild)
+      day.take_quest("nagano")
+      self.assertIn(f"長野の糶で、望みの{entry['name']}に決まった", day.events)
+    self.assertEqual((entry["members"], entry["status"]), (["b", "a"], "held"))
+
+  def test_auction_lottery_and_second_round(self):
     guild = G.new_guild()
     G.refresh_guild(self.world, guild, START, 1)
     guild["refreshed"]["nagano"] = START.isoformat()
-    guild["towns"]["nagano"] = []
-    self.elite_entry(guild)
-    a, b, c, low = self.hero("a"), self.hero("b"), self.hero("c", place="edo"), self.hero("low", level=3)
-    b["renown"] = {"nagano": 1}
-    c["renown"] = {"nagano": 5}  # 今は江戸にいる（長野の人望は効かない）
-    low["renown"] = {"nagano": 5}  # Lv が大物の min_level に足りない
-    states = {"a": a, "b": b, "c": c, "low": low}
-    self.assertEqual(G.call_order(self.world, guild, START, states, ["a", "c", "low", "b"]), ["b", "a", "c", "low"])
-    guild["towns"]["nagano"] = []  # 大物の依頼がなければ、順番は変えない
-    self.assertEqual(G.call_order(self.world, guild, START, states, ["a", "c", "low", "b"]), ["a", "c", "low", "b"])
-    entry = self.elite_entry(guild)
-    old = dict(b, season=0)  # シーズンが変わった最初の日（まだ進めていない）は、前のシーズンの人望を数えない
-    self.assertEqual(G.call_order(self.world, guild, START, {"a": a, "b": old}, ["a", "b"]), ["a", "b"])
-    self.assertEqual(G.call_order(self.world, guild, START, states, ["a", "b"]), ["b", "a"])
-    self.assertEqual(guild["called"], {"b": "nagano"})
-    b["personality"] = None
-    day = G.Day(self.world, b, START, random.Random(0), guild)
+    hunts = [
+      dict(common_hunt("nagano", seed=i), id=f"q{i}", posted=START.isoformat(), status="open", holder=None)
+      for i in range(2)
+    ]
+    hunts[0].update(level=[20, 20], rank=1, min_level=0)  # 慎重（安全）は Lv の近い ★ の少ないもの
+    hunts[1].update(level=[20, 20], rank=2, min_level=0)
+    guild["towns"]["nagano"] = hunts
+    a, b = self.hero("a"), self.hero("b")
+    first = self.auction(guild, {"a": a, "b": b})
+    self.assertEqual(sorted(first["won"].values()), ["q0", "q1"])  # 外れたもののふは、2 巡目で残りの依頼
+    winner = next(h for h, e in first["won"].items() if e == "q0")
+    loser = "b" if winner == "a" else "a"
+    self.assertEqual(first["notes"][winner], [f"長野の糶で、{hunts[0]['name']}を 2 人で取り合い、くじに当たった"])
+    self.assertEqual(first["notes"][loser], [f"長野の糶で、くじに外れ、{hunts[1]['name']}にした"])
+    self.assertEqual(self.auction(guild, {"a": a, "b": b}), first)  # くじは日付で決まる
+    states = {"a": a, "b": b}
+    for hid in (loser, winner):
+      G.Day(self.world, states[hid], START, random.Random(0), guild).take_quest("nagano")
+    self.assertEqual((hunts[0]["holder"], hunts[1]["holder"]), (winner, loser))
+
+  def test_only_heroes_in_town_at_dawn_bid(self):
+    guild = G.new_guild()
+    G.refresh_guild(self.world, guild, START, 1)
+    a, road, busy, fell, long, done = (self.hero(h) for h in ("a", "road", "busy", "fell", "long", "done"))
+    road["road"] = {"to": "edo"}
+    busy["quest"] = {"type": "patrol"}
+    fell["fell_on"] = START.isoformat()  # 前の番で一緒に戦って力尽きた日は動かない
+    long["stay"] = {"town": "nagano", "since": (START - timedelta(days=7)).isoformat()}  # 長くいたので旅に出る
+    done["last_date"] = START.isoformat()  # もう進めた日
+    states = {h["id"]: h for h in (a, road, busy, fell, long, done)}
+    auction = self.auction(guild, states)
+    self.assertEqual(auction["bidders"], ["a"])
+    # 糶に出ていないもののふは、町に帰ってきても、その日は依頼を受けない（次の朝の糶を待つ）
+    busy["quest"] = None
+    day = G.Day(self.world, busy, START, random.Random(0), guild)
     day.take_quest("nagano")
-    self.assertIn("長野での人望があるので、先に声がかかった", day.events)
-    a["personality"] = None
-    day = G.Day(self.world, a, START, random.Random(0), guild)
-    day.take_quest("nagano")
-    self.assertEqual(entry["members"], ["b", "a"])  # 人望がなくても、受ける条件は同じ
-    self.assertFalse(any("先に声がかかった" in e for e in day.events))
+    self.assertIsNone(busy["quest"])
+    self.assertEqual(busy["taken"], [f"{START.isoformat()}-wait"])
+    self.assertIn("長野の口入れ屋の糶は朝のうちに終わっていた。次の朝の糶を待つ", day.events)
+    # シーズンが変わった最初の日のもののふは、新しいシーズンの最初の町・Lv1 として出る（状態は変えない）
+    old = self.hero("old", place="nagano")
+    old["season"] = 0
+    view = G.auction_bidder(self.world, old, START, 1)
+    self.assertEqual((view["place"], view["hero"]["level"]), (G.start_town(self.world, "old", 1), 1))
+    self.assertEqual((old["season"], old["hero"]["level"]), (0, 20))
+    self.assertFalse(G.stay_over(self.world, dict(a, stay={"town": "edo", "since": "2000-01-01"}), START))
 
   def test_together_at_the_hunting_ground(self):
     self.world["monsters"]["yeti"].update(hp=50, atk=10)  # 必ず勝てる大物
@@ -1832,13 +1885,16 @@ class BalanceTest(unittest.TestCase):
 
   @classmethod
   def setUpClass(cls):
-    # 本番と同じく、全員で 1 つの高札を取り合う（早い者勝ち。もののふを進める順は日ごとに混ぜる）
+    # 本番と同じく、全員で 1 つの高札を使い、毎朝の糶で依頼を決める（もののふを進める順は日ごとに混ぜる。#426）
     cls.results = [G.new_state(WORLD, f"b{i}") for i in range(30)]
     guild, d = G.new_guild(), START
     while G.season_of(WORLD, d) == 1:
-      for state in random.Random(d.isoformat()).sample(cls.results, len(cls.results)):
+      order = random.Random(d.isoformat()).sample(cls.results, len(cls.results))
+      G.morning_auction(WORLD, guild, d, {s["id"]: s for s in order}, [s["id"] for s in order])
+      for state in order:
         G.advance(WORLD, state, d, guild=guild)
       d += timedelta(days=1)
+    guild.pop("auction", None)
 
   def median(self, values):
     return sorted(values)[len(values) // 2]

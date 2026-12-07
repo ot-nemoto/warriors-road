@@ -426,7 +426,9 @@ class SiteTest(unittest.TestCase):
       self.assertIn(f"<td>{WORLD['items'][iid]['name']}</td><td>25%</td>", html)
     renown = WORLD["season"]["renown"]
     self.assertIn(f"1 つで、その町の人望が {renown['offer']} 上がる。", html)  # 社への奉納（#404）
-    self.assertIn(f"その町の人望が {renown['first_call']} 以上で、その町に入れる大物・主の依頼があるもののふは", html)
+    self.assertIn(
+      f"その町の人望が {renown['first_call']} 以上のもののふは、朝の糶で大物・主の依頼の希望が", html
+    )  # #426
     shards = WORLD["season"]["shards"]
     self.assertIn(  # 手放した★★・★★★はかけらになる（#401）
       website.html_star_icons(
@@ -695,6 +697,9 @@ class SiteTest(unittest.TestCase):
     self.assertIn("<td>安全</td><td>下限なし〜Lv +0</td><td>配達</td><td>自分に近いもの</td><td>少ないもの</td>", html)
     self.assertIn("<td>挑戦</td><td>下限なし〜Lv +3</td><td>討伐</td><td>高いもの</td><td>多いもの</td>", html)
     self.assertIn("先に主、次に大物の討伐を選び", html)
+    self.assertIn("<td>朝の糶</td>", html)  # 依頼は毎朝の糶で決まる（#426）
+    self.assertIn("次の朝の糶まで依頼を受けない", html)
+    self.assertNotIn("早い者勝ち", html)
     self.assertNotIn("並べない（高札の上から）", html)
     self.assertIn("<th>型</th><th>旅籠に泊まる</th><th>丸薬を使う</th>", html)
     self.assertIn("<h3>もののふの流派</h3>", html)

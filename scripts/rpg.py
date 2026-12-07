@@ -65,7 +65,7 @@ def pending_days(state: dict, today: date) -> list[date]:
 
 def advance_heroes(world: dict, loaded: dict, today: date, actions: int | None, guild: dict) -> dict:
   """もののふたちを 1 日ずつそろえて進める（loaded はもののふの ID → (名簿の行, 状態, 進める日)）。
-  口入れ屋の依頼は早い者勝ちなので、日ごとにもののふの順番を混ぜて、毎回同じもののふが先にならないようにする。
+  口入れ屋の依頼は、毎朝、もののふを進める前に糶で決める（#426）。もののふを進める順番は日ごとに混ぜる。
   進められなかったもののふは、その日以降は進めない。戻り値は失敗したもののふの ID → エラー。"""
   errors: dict = {}
   days = sorted({d for _, _, ds in loaded.values() for d in ds})
@@ -76,9 +76,9 @@ def advance_heroes(world: dict, loaded: dict, today: date, actions: int | None, 
     random.Random(f"order-{day.isoformat()}").shuffle(order)
     # 何人かで受ける大物の依頼は、その町に受けられるもののふが人数分いるときだけ出す（その日の朝の居場所と Lv。#72・#297）
     guild["levels"] = game.town_levels(st for hid, (_, st, _) in loaded.items() if hid not in errors)
+    # 朝の糶: 町にいるもののふが、その日の依頼をくじで決める（町の人望のあるもののふは、大物・主のくじより先。#426・#404）
+    game.morning_auction(world, guild, day, {hid: loaded[hid][1] for hid in order}, order)
     # 一緒に戦う仲間の状態（この日を進めるもののふだけ。ほかは進めないので保存されず、一緒に戦った結果が残らない）
-    # 町の人望のあるもののふは、その町の大物・主の依頼を先に選べる（その日の順番だけを早める。#404）
-    order = game.call_order(world, guild, day, {hid: loaded[hid][1] for hid in order}, order)
     others = {hid: loaded[hid][1] for hid in order}
     for hid in order:
       hero, state, _ = loaded[hid]
@@ -95,7 +95,7 @@ def advance_heroes(world: dict, loaded: dict, today: date, actions: int | None, 
           others[h].update(st)
         others.pop(hid, None)  # 進められなかったもののふとは、もう一緒に戦わない
   guild.pop("levels", None)  # その日の朝の居場所と Lv は保存しない
-  guild.pop("called", None)  # その日に先に動いたもののふも保存しない（#404）
+  guild.pop("auction", None)  # 朝の糶の結果も保存しない（#426）
   return errors
 
 

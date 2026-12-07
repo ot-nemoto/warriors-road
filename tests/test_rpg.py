@@ -450,7 +450,11 @@ class HeroesTest(unittest.TestCase):
         rpg.load_world(), {"h1": ({"id": "h1"}, state, [date(2026, 12, 1)])}, date(2026, 12, 1), None, guild
       )
     self.assertIn("h1", errors)
-    self.assertEqual(guild, game.new_guild())  # 高札は進める前のまま
+    # 高札は、朝の糶のために貼った朝の高札のまま（もののふが受けた変更は取り消す。#426）
+    entries = [e for es in guild["towns"].values() for e in es]
+    self.assertTrue(entries)
+    self.assertTrue(all(e["status"] == "open" and e["holder"] is None for e in entries))
+    self.assertNotIn("auction", guild)  # 朝の糶の結果は保存しない
 
   def test_broken_guild_file(self):
     store.GUILD_PATH.write_text("[]", encoding="utf-8")
@@ -459,7 +463,7 @@ class HeroesTest(unittest.TestCase):
     with self.assertRaises(SystemExit):
       store.load_guild()
 
-  def test_quests_are_first_come_first_served(self):
+  def test_quests_are_held_by_one_hero(self):
     for name in ("アリス", "ボブ", "キャロル", "デイブ", "イブ", "フランク"):
       self.new_game(name)
     for i in range(1, 6):
