@@ -2,7 +2,7 @@
 
 もののふはレベルアップの伸び（特性つき）だけで作り、装備は指定したものだけを持たせる。戦いの処理はゲームと同じ（game.party_battle）。
 性格は、既定（--personality all）でゲームにいる性格を入れ、何人かなら並びも含めた組み合わせを同じ回数ずつ試す（丸薬の使い方が性格で変わる。#242・#432）。
-そのため -n は「性格の数 ** 人数」の倍数に切り上げる。--personality none は、ゲームにはない性格のないもののふ（HP 0 で丸薬を使って起き上がる）。
+そのため -n は「性格の数 ** 人数」の倍数に切り上げる（組み合わせの数が -n より多ければ、性格の数の倍数に切り上げ、そう表示する）。--personality none は、ゲームにはない性格のないもののふ（HP 0 で丸薬を使って起き上がる）。
 --party で、何人かで力を合わせて戦う（霊場の主。#72）。
 
 使い方:
@@ -184,7 +184,7 @@ def main() -> int:
       or a.gear
       or a.potions is not None
       or a.party != 1
-      or a.personality is not None
+      or a.personality not in (None, "none")  # --fit-hp-loss はもともと性格なしで測る
       or a.goal != 0.5
     ):
       raise SystemExit(
@@ -228,6 +228,11 @@ def main() -> int:
     raise SystemExit("--party は 1 以上、--goal は 0 より大きく 1 より小さい値にしてください")
   if pers:  # 組み合わせが同じ回数ずつ出るように切り上げる（#432）
     a.n = even_trials(a.n, len(pers), a.party)
+    if len(pers) ** a.party > a.n:
+      print(
+        f"（性格の組み合わせ {len(pers) ** a.party:,} 通りは試しきれないので、どの人にもどの性格も同じ回数ずつ入れる。"
+        f"すべての組み合わせを同じ回数ずつ試すには -n {len(pers) ** a.party}）"
+      )
   opt = {"party": a.party, "personalities": pers}
   monster = world["monsters"][a.monster]
   names = world["season"]["hero_traits"]
