@@ -102,9 +102,14 @@ class BattleSimTest(unittest.TestCase):
 
   def test_stat_traits_help_against_the_boss(self):
     boss = WORLD["monsters"]["den_lord"]
-    base = B.even_strength(WORLD, boss, "lucky", 15, [], 3, 60)
-    gains = {t: B.even_strength(WORLD, boss, t, 15, [], 3, 60) / base for t in ("strong", "sturdy", "guard", "skilled")}
-    for t, g in gains.items():  # 能力の伸びる特性は、ふつうと同じか、より強い相手と五分に戦える
+    pers = sorted(WORLD["season"]["personalities"])  # ゲームと同じく性格あり（#432）
+    base = B.even_strength(WORLD, boss, "lucky", 15, [], 3, 225, 1, pers)
+    gains = {
+      t: B.even_strength(WORLD, boss, t, 15, [], 3, 225, 1, pers) / base
+      for t in ("strong", "sturdy", "guard", "skilled")
+    }
+    # 能力の伸びる特性は、ふつうと同じか、より強い相手と五分に戦える（頑丈は HP 1.2 倍・攻撃 0.9 倍で、ちょうど同じ。#430）
+    for t, g in gains.items():
       self.assertGreaterEqual(g, 1.0, t)
 
   def test_shaped_keeps_the_ratio_and_other_stats(self):
