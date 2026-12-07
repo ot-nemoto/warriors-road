@@ -1894,7 +1894,7 @@ def build_training(world: dict, report: dict | None) -> str:
     )
   intro = (
     f"<p>各条件 {trials:,} 戦の勝率。ふつうのもののふ（武具・スキルなし、特性は全員{trait}）で測定。"
-    f"丸薬は1人 {report['potions']} 個で、性格は順に入れ替えています。</p>"
+    f"丸薬は1人 {report['potions']} 個で、性格の組み合わせをすべて同じ回数ずつ試しています。</p>"
   )
   results = (
     '<section class="card"><h3>大物・主の基準勝率</h3><div class="scroll"><table class="guide">'
