@@ -1,12 +1,17 @@
+import contextlib
+import io
+import itertools
 import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tools"))
 import battle_sim as B  # noqa: E402
+import training  # noqa: E402
 import world as W  # noqa: E402
 
 WORLD = W.load_world()
@@ -46,6 +51,43 @@ class BattleSimTest(unittest.TestCase):
       elite = WORLD["monsters"][mid]
       self.assertTrue(0.12 <= B.win_rate(WORLD, elite, "lucky", 15, [], 3, 600, 2, pers) <= 0.3, mid)
       self.assertLess(B.win_rate(WORLD, elite, "lucky", 15, [], 3, 200, 1, pers), 0.02, mid)
+
+  def test_personality_combinations_are_even(self):
+    # 性格の数 ** 人数 回戦えば、並びも含めたすべての組み合わせがちょうど 1 回ずつ出る（#432）
+    pers = sorted(WORLD["season"]["personalities"])
+    for party in (1, 2, 3):
+      n = len(pers) ** party
+      seen = [tuple(training.personality_of(pers, i, k) for k in range(party)) for i in range(n)]
+      self.assertEqual(sorted(seen), sorted(itertools.product(pers, repeat=party)), party)
+    self.assertEqual([training.personality_of(pers, i, 0) for i in range(16)], pers + pers[:1])  # 1 人なら今までと同じ
+
+  def test_even_trials(self):
+    self.assertEqual(training.even_trials(2000, 15, 2), 2025)
+    self.assertEqual(training.even_trials(2000, 15, 3), 3375)
+    self.assertEqual(training.even_trials(225, 15, 2), 225)
+    self.assertEqual(training.even_trials(7, 15, 1), 15)
+
+  def test_training_trials_cover_every_combination_evenly(self):
+    # 調練の戦う回数は、どの相手の人数でも、性格の組み合わせがちょうど同じ回数ずつ出る回数（#432）
+    kinds = len(WORLD["season"]["personalities"])
+    for mid, _, party in training.TARGETS:
+      self.assertEqual(training.TRIALS % kinds**party, 0, mid)
+
+  def run_main(self, *args: str) -> str:
+    out = io.StringIO()
+    with mock.patch.object(sys, "argv", ["battle_sim.py", *args]), contextlib.redirect_stdout(out):
+      self.assertEqual(B.main(), 0)
+    return out.getvalue()
+
+  def test_main_uses_personalities_by_default(self):
+    # 既定は、ゲームと同じく性格のあるもののふ。-n は組み合わせが同じ回数ずつ出る回数に切り上げる（#432）
+    out = self.run_main("--monster", "nue", "--level", "15", "--party", "2", "--trait", "lucky", "-n", "10")
+    self.assertIn("2 人、性格 all、225 回ずつ", out)
+    out = self.run_main("--monster", "nue", "--level", "15", "--trait", "lucky", "--personality", "none", "-n", "10")
+    self.assertIn("1 人、性格 none、10 回ずつ", out)  # 性格なし（ゲームにはない）は、切り上げない
+    with mock.patch.object(sys, "argv", ["battle_sim.py", "--fit-hp-loss", "0.2", "--personality", "all"]):
+      with self.assertRaises(SystemExit):
+        B.main()  # --fit-hp-loss は性格を使わない測り方なので、--personality は指定できない
 
   def test_stat_traits_help_against_the_boss(self):
     boss = WORLD["monsters"]["den_lord"]
