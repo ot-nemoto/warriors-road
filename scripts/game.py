@@ -116,33 +116,132 @@ def renowned(world: dict, state: dict, town: str) -> bool:
   return (state.get("renown") or {}).get(town, 0) >= world["season"]["renown"]["first_call"]
 
 
-def call_order(world: dict, guild: dict, d: date, states: dict[str, dict], order: list[str]) -> list[str]:
-  """その日にもののふを進める順番（#404）。町にいて、その町の人望が first_call 以上で、その町の高札に入れる大物・主の依頼
-  （受付中で、Lv が min_level 以上）があるもののふを先にする。ほかは order のまま（受ける条件は変えない。早い者勝ちの順だけ）。
-  人望のあるもののふのいる町は、ここで先にその日の高札にする。先にしたもののふと町は guild["called"] に入れる
-  （日誌の「先に声がかかった」に使う。その日だけで、保存しない）。"""
-  season = season_of(world, d)
-  # シーズンが変わった最初の日は、前のシーズンの人望を数えない（人望を 0 に戻すのは、そのもののふを進めるとき）
-  ready = {
-    hid: st
-    for hid, st in states.items()
-    if st.get("season") == season and st["place"] in world["towns"] and renowned(world, st, st["place"])
-  }
-  guild["called"] = {}
-  if not ready:
-    return order
+def stay_over(world: dict, state: dict, d: date) -> bool:
+  """今いる町に着いた日から stay_days_max 日たったか（着いた日を 0 日目として数える。数え始めていなければ False。#231）。"""
+  stay, limit = state.get("stay"), world["season"].get("stay_days_max")
   try:
-    refresh_guild(world, guild, d, season, sorted({st["place"] for st in ready.values()}))
-  except Exception:  # noqa: BLE001  高札を先に作れなくても、その日は順番を変えずに進める（失敗はもののふごとに扱う）
-    return order
-  for hid, st in ready.items():
-    town = st["place"]
-    if any(
-      e.get("party", 1) > 1 and e["status"] == "open" and st["hero"]["level"] >= e.get("min_level", 0)
-      for e in guild["towns"].get(town, [])
-    ):
-      guild["called"][hid] = town
-  return sorted(order, key=lambda hid: hid not in guild["called"])
+    since = date.fromisoformat(stay["since"]) if stay.get("town") == state["place"] else None
+  except (AttributeError, KeyError, TypeError, ValueError):
+    since = None
+  return bool(limit) and since is not None and (d - since).days >= limit
+
+
+def pick_quest(world: dict, board: list, state: dict, rng: random.Random, taken=()) -> dict | None:
+  """高札（board）から、もののふが選ぶ依頼（なければ None）。受付中で、まだ入っていない依頼のうち、性格の Lv の範囲に合う
+  ものを、依頼の型の選び方で並べる（#427）。範囲に合う依頼がなければ、範囲より弱い依頼のうち範囲にいちばん近い Lv のもの
+  （範囲より強い依頼は受けない。大物は Lv が足りなければ受けない）。性格がなければランダム。taken はその日に受けた依頼の ID。"""
+  level, me = state["hero"]["level"], personality(world, state)
+  levels = me.get("quest", {}).get("levels")
+  open_ = [  # 受付中の依頼だけ（受注中のものは受けられない）
+    e
+    for e in board
+    if e["status"] == "open"
+    and e["id"] not in taken
+    and state["id"] not in (e.get("members") or [])  # 何人かの依頼に、同じもののふが 2 度入らない
+  ]
+  entries = [e for e in open_ if suitable(e, level, quest_levels(world, e, levels))]
+  if not entries and levels:
+    others = [e for e in open_ if suitable(e, level, [None, levels[1]])]  # 下限だけを外して、ほかの決まりは同じ
+    if others:
+      near = min(level_gap(e, level, levels) for e in others)
+      entries = [e for e in others if level_gap(e, level, levels) == near]
+  if not entries:
+    return None
+  if me:  # 性格の依頼の型で並べ、同じなら高札の上のもの（ランダムはなし。#427）
+    return min(entries, key=lambda e: quest_key(world, e, level, me["quest"]))
+  return rng.choice(entries)
+
+
+def auction_bidder(world: dict, state: dict, d: date, season: int) -> dict | None:
+  """朝の糶に出るもののふの、糶で使う状態（出ないなら None）。町にいて、道の途中でなく、依頼を持たず、その日に力尽きて
+  休むのでなく、同じ町に長くいて旅に出るのでないもののふが出る。シーズンが変わった最初の日のもののふは、写しを新しい
+  シーズンにして（最初の町・Lv1）選ぶ（本当に切り替えるのは、そのもののふを進めるとき）。"""
+  if state["last_date"] and d.isoformat() <= state["last_date"]:  # もう進めた日
+    return None
+  if state["season"] is None or season > state["season"]:
+    state = copy.deepcopy(state)
+    start_season(world, state, season)
+  elif season < state["season"]:
+    return None
+  quest = state["quest"]
+  trip_done = bool(quest) and quest.get("report") is None and quest.get("progress", 0) >= quest.get("count", 1)
+  if (
+    state["place"] not in world["towns"]
+    or state["road"]
+    or (quest is not None and not trip_done)  # 着き終えた旅は、次の行動で片付くので、依頼を持っていないのと同じ
+    or state.get("fell_on") == d.isoformat()
+    or stay_over(world, state, d)
+  ):
+    return None
+  return state
+
+
+def morning_auction(world: dict, guild: dict, d: date, states: dict[str, dict], order: list[str]) -> None:
+  """毎朝の糶（#426）。町ごとに、糶に出るもののふ（auction_bidder）が依頼の型の選び方で 1 つずつ希望を出し、重なった依頼は
+  くじで決める。何人かで受ける依頼は、残りの枠までは全員が入り、あふれたときだけ、その町の人望（renown.first_call 以上）の
+  あるもののふを先に入れて、残りをくじにする（#404）。外れたもののふは、残りの依頼から選び直す（受けられる依頼がなくなるまで）。
+  決まった依頼は guild["auction"] に入れ、そのもののふの番に受ける（その日だけで、保存しない）。糶に出なかったもののふは、
+  その日は依頼を受けない。決まったもののふがその日に受けなかった依頼（力尽きて休んだ、など）は、受付中のまま次の朝の糶に戻る。
+  order はもののふの順（くじと同じく、日付で決まる）。"""
+  season = season_of(world, d)
+  towns: dict[str, dict[str, dict]] = {}
+  for hid in order:
+    try:
+      view = auction_bidder(world, states[hid], d, season)
+      if view is not None:
+        pick_quest(world, [], view, random.Random(0))  # 状態が壊れていて選べないもののふは、糶に出さない
+    except Exception:  # noqa: BLE001  そのもののふは、自分の番で失敗として扱う（ほかのもののふの糶は続ける）
+      view = None
+    if view is not None:
+      towns.setdefault(view["place"], {})[hid] = view
+  auction: dict = {"bidders": [hid for views in towns.values() for hid in views], "won": {}, "notes": {}}
+  guild["auction"] = auction
+  if not towns:
+    return
+  refresh_guild(world, guild, d, season, sorted(towns))
+
+  def note(hid: str, text: str) -> None:
+    auction["notes"].setdefault(hid, []).append(text)
+
+  for town, views in towns.items():
+    name = world["places"][town]["name"]
+    board = guild["towns"].get(town, [])
+    room = {e["id"]: e.get("party", 1) - len(e.get("members") or []) for e in board if e["status"] == "open"}
+    left, lost, rnd = list(views), set(), 0
+    while left:
+      rnd += 1
+      bids: dict[str, list[str]] = {}
+      for hid in left:
+        rng = random.Random(f"auction-{d.isoformat()}-{hid}-{rnd}")  # 性格のないもののふの選び方
+        e = pick_quest(world, [e for e in board if room.get(e["id"], 0) > 0], views[hid], rng)
+        if e is not None:
+          bids.setdefault(e["id"], []).append(hid)
+        elif hid in lost:
+          note(hid, f"{name}の糶で、くじに外れ続け、受けられる依頼がなくなった")
+      left = []
+      rng = random.Random(f"auction-{d.isoformat()}-{town}-{rnd}")
+      for eid, hids in bids.items():
+        e = next(x for x in board if x["id"] == eid)
+        cap, many = room[eid], len(hids) > room[eid]
+        famed = [h for h in hids if many and e.get("party", 1) > 1 and renowned(world, views[h], town)]
+        rest = [h for h in hids if h not in famed]
+        rng.shuffle(rest)
+        winners = (famed + rest)[:cap]
+        for h in winners:
+          room[eid] -= 1
+          auction["won"][h] = eid
+          if h in famed:
+            note(h, f"{name}での人望があるので、糶のくじより先に声がかかった")
+          elif many:
+            note(h, f"{name}の糶で、{e['name']}を {len(hids)} 人で取り合い、くじに当たった")
+          elif h in lost:
+            note(h, f"{name}の糶で、くじに外れ、{e['name']}にした")
+          else:
+            note(h, f"{name}の糶で、望みの{e['name']}に決まった")
+        for h in hids:
+          if h not in winners:
+            lost.add(h)
+            left.append(h)
 
 
 def renown_counts(world: dict, state: dict) -> list[str]:
@@ -1989,9 +2088,7 @@ class Day:
   def stayed_too_long(self, town: str) -> bool:
     """町に着いた日から stay_days_max 日たったか（着いた日を 0 日目として数える。その日は依頼を受けず、となりの町へ旅に出る。#231）。"""
     self.mark_stay(town)  # 数え始めていなければ、今日から
-    limit = self.cfg.get("stay_days_max")
-    since = date.fromisoformat(self.state["stay"]["since"])
-    return bool(limit) and (self.today - since).days >= limit
+    return stay_over(self.world, self.state, self.today)
 
   def take_quest(self, town: str) -> None:
     if self.stayed_too_long(town):  # 居ついたので、依頼を受けずに旅に出る（依頼の途中なら、帰ってきた次の日の朝）
@@ -2005,31 +2102,25 @@ class Day:
       )
       self.state["quest"] = quest
       return
-    level, me = self.hero["level"], personality(self.world, self.state)
     refresh_guild(self.world, self.guild, self.today, season_of(self.world, self.today), [town])
-    levels = me.get("quest", {}).get("levels")
-    open_ = [  # 受付中の依頼だけ（受注中のものは受けられない）
-      e
-      for e in self.guild["towns"].get(town, [])
-      if e["status"] == "open"
-      and e["id"] not in self.state["taken"]
-      and self.state["id"] not in (e.get("members") or [])  # 何人かの依頼に、同じもののふが 2 度入らない
-    ]
-    entries = [e for e in open_ if suitable(e, level, quest_levels(self.world, e, levels))]
-    if not entries and levels:
-      # 性格の範囲に合う依頼がなければ、範囲より弱い依頼のうち、範囲にいちばん近い Lv の依頼を受ける
-      # （範囲より強い依頼は受けない。大物は Lv が足りなければ受けない）
-      others = [e for e in open_ if suitable(e, level, [None, levels[1]])]  # 下限だけを外して、ほかの決まりは同じ
-      if others:
-        near = min(level_gap(e, level, levels) for e in others)
-        entries = [e for e in others if level_gap(e, level, levels) == near]
-    if entries:
-      if me:  # 性格の依頼の型で並べ、同じなら高札の上のもの（ランダムはなし。#427）
-        entry = min(entries, key=lambda e: quest_key(self.world, e, level, me["quest"]))
-      else:
-        entry = self.rng.choice(entries)
-      # 人望で、その日のうちで先に動いた（call_order。#404）
-      called = entry.get("party", 1) > 1 and (self.guild.get("called") or {}).get(self.state["id"]) == town
+    board, auction, name = (
+      self.guild["towns"].get(town, []),
+      self.guild.get("auction"),
+      self.world["places"][town]["name"],
+    )
+    if auction is None:  # 糶をしないとき（もののふを 1 人ずつ動かすテストなど）は、早い者勝ち
+      entry = pick_quest(self.world, board, self.state, self.rng, self.state["taken"])
+    else:  # 依頼は毎朝の糶で決まる（#426）
+      hid = self.state["id"]
+      if hid not in auction["bidders"]:  # 朝の糶に出ていない（1 日の途中で帰ってきた、など）: 次の朝まで受けない
+        self.state["taken"].append(f"{self.today.isoformat()}-wait")
+        self.log(f"{name}の口入れ屋の糶は朝のうちに終わっていた。次の朝の糶を待つ")
+        return
+      for note in auction["notes"].get(hid, []):
+        self.log(note)
+      won = auction["won"].get(hid)
+      entry = next((e for e in board if e["id"] == won and e["status"] == "open"), None)
+    if entry:
       if entry.get("party", 1) > 1:  # 何人かの依頼: 枠に入る（そろったら受注中）
         entry.setdefault("members", []).append(self.state["id"])
         if not entry.get("gather_until"):
@@ -2048,20 +2139,12 @@ class Day:
         if quest.get("party", 1) > 1
         else ""
       )
-      if called:
-        self.log(f"{self.world['places'][town]['name']}での人望があるので、先に声がかかった")
-      self.log(
-        f"{self.world['places'][town]['name']}の口入れ屋で依頼を受けた: {quest_text(self.world, quest)}"
-        f"（行動力 {quest['cost']}{party}）"
-      )
+      self.log(f"{name}の口入れ屋で依頼を受けた: {quest_text(self.world, quest)}（行動力 {quest['cost']}{party}）")
       self.arrange(town, quest)  # 依頼に合わせて、蔵の装備と入れ替える（#234）
     else:  # 受けられる依頼がない（どれも性格の範囲より強い・大物の Lv が足りない・ほかのもののふに取られた）ので、旅に出る
       quest = patrol(self.world, self.state, self.rng)
       self.state["taken"].append(f"{self.today.isoformat()}-patrol")  # 旅もその日の 1 回に数える
-      self.log(
-        f"{self.world['places'][town]['name']}の口入れ屋には受けられる依頼がない。"
-        f"{self.world['places'][quest['place']]['name']}へ旅に出る"
-      )
+      self.log(f"{name}の口入れ屋には受けられる依頼がない。{self.world['places'][quest['place']]['name']}へ旅に出る")
     self.state["quest"] = quest
 
   def fail_quest(self, why: str) -> None:

@@ -15,7 +15,7 @@ import game
 
 ROSTER_PATH = common.ROOT / "world" / "roster.json"
 HERO_DIR = common.ROOT / ".state" / "heroes"
-GUILD_PATH = common.ROOT / ".state" / "guild.json"  # 全員で共有する、町ごとの口入れ屋の高札（早い者勝ち）
+GUILD_PATH = common.ROOT / ".state" / "guild.json"  # 全員で共有する、町ごとの口入れ屋の高札（依頼は毎朝の糶で決まる）
 # 加わったもののふと、これまでの名前（ID → 名前の一覧。最後が今の名前）。状態のファイルが消えたもののふを
 # 新しく加わったと取り違えないためと、名前を変えたあとも日誌に残る前の名前を今の名前で出すため
 MEMBERS_PATH = common.ROOT / ".state" / "members.json"
