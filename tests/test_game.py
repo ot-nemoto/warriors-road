@@ -1393,6 +1393,16 @@ class PartyQuestTest(unittest.TestCase):
     self.assertEqual((view["place"], view["hero"]["level"]), (G.start_town(self.world, "old", 1), 1))
     self.assertEqual((old["season"], old["hero"]["level"]), (0, 20))
     self.assertFalse(G.stay_over(self.world, dict(a, stay={"town": "edo", "since": "2000-01-01"}), START))
+    # 前の日の最後の行動で着き終えた旅は、依頼を持っていないのと同じ（次の行動で片付く）
+    trip = self.hero("trip")
+    trip["quest"] = {"type": "patrol", "place": "nagano", "report": None, "progress": 1, "count": 1}
+    self.assertIsNotNone(G.auction_bidder(self.world, trip, START, 1))
+    trip["quest"]["progress"] = 0  # 旅の途中
+    self.assertIsNone(G.auction_bidder(self.world, trip, START, 1))
+    # 状態が壊れたもののふは糶に出さず、ほかのもののふの糶は続ける
+    broken = self.hero("broken")
+    del broken["hero"]["level"]
+    self.assertEqual(self.auction(guild, {"broken": broken, "a": a})["bidders"], ["a"])
 
   def test_together_at_the_hunting_ground(self):
     self.world["monsters"]["yeti"].update(hp=50, atk=10)  # 必ず勝てる大物

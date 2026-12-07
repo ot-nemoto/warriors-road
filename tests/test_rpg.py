@@ -456,6 +456,23 @@ class HeroesTest(unittest.TestCase):
     self.assertTrue(all(e["status"] == "open" and e["holder"] is None for e in entries))
     self.assertNotIn("auction", guild)  # 朝の糶の結果は保存しない
 
+  def test_heroes_still_move_when_the_auction_fails(self):
+    world = rpg.load_world()
+    state = game.new_state(world, "h1", "アリス")
+    guild = game.new_guild()
+    with (
+      mock.patch.object(game, "morning_auction", side_effect=RuntimeError("壊れた")),
+      mock.patch.object(common, "warn") as warn,
+    ):
+      errors = rpg.advance_heroes(
+        world, {"h1": ({"id": "h1"}, state, [date(2026, 12, 1)])}, date(2026, 12, 1), None, guild
+      )
+    self.assertEqual(errors, {})
+    self.assertEqual(state["day"], 1)  # 糶ができなくても、その日は早い者勝ちで進める
+    self.assertFalse(any(t.endswith("-wait") for t in state["taken"]))  # 糶を待たずに受けた
+    self.assertTrue(state["taken"])
+    self.assertIn("朝の糶ができませんでした", warn.call_args.args[0])
+
   def test_broken_guild_file(self):
     store.GUILD_PATH.write_text("[]", encoding="utf-8")
     self.assertEqual(store.load_guild(), game.new_guild())

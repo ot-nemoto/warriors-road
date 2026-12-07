@@ -163,10 +163,12 @@ def auction_bidder(world: dict, state: dict, d: date, season: int) -> dict | Non
     start_season(world, state, season)
   elif season < state["season"]:
     return None
+  quest = state["quest"]
+  trip_done = bool(quest) and quest.get("report") is None and quest.get("progress", 0) >= quest.get("count", 1)
   if (
     state["place"] not in world["towns"]
     or state["road"]
-    or state["quest"] is not None
+    or (quest is not None and not trip_done)  # 着き終えた旅は、次の行動で片付くので、依頼を持っていないのと同じ
     or state.get("fell_on") == d.isoformat()
     or stay_over(world, state, d)
   ):
@@ -179,11 +181,17 @@ def morning_auction(world: dict, guild: dict, d: date, states: dict[str, dict], 
   くじで決める。何人かで受ける依頼は、残りの枠までは全員が入り、あふれたときだけ、その町の人望（renown.first_call 以上）の
   あるもののふを先に入れて、残りをくじにする（#404）。外れたもののふは、残りの依頼から選び直す（受けられる依頼がなくなるまで）。
   決まった依頼は guild["auction"] に入れ、そのもののふの番に受ける（その日だけで、保存しない）。糶に出なかったもののふは、
-  その日は依頼を受けない。order はもののふの順（くじと同じく、日付で決まる）。"""
+  その日は依頼を受けない。決まったもののふがその日に受けなかった依頼（力尽きて休んだ、など）は、受付中のまま次の朝の糶に戻る。
+  order はもののふの順（くじと同じく、日付で決まる）。"""
   season = season_of(world, d)
   towns: dict[str, dict[str, dict]] = {}
   for hid in order:
-    view = auction_bidder(world, states[hid], d, season)
+    try:
+      view = auction_bidder(world, states[hid], d, season)
+      if view is not None:
+        pick_quest(world, [], view, random.Random(0))  # 状態が壊れていて選べないもののふは、糶に出さない
+    except Exception:  # noqa: BLE001  そのもののふは、自分の番で失敗として扱う（ほかのもののふの糶は続ける）
+      view = None
     if view is not None:
       towns.setdefault(view["place"], {})[hid] = view
   auction: dict = {"bidders": [hid for views in towns.values() for hid in views], "won": {}, "notes": {}}

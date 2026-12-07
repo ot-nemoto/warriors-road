@@ -77,7 +77,11 @@ def advance_heroes(world: dict, loaded: dict, today: date, actions: int | None, 
     # 何人かで受ける大物の依頼は、その町に受けられるもののふが人数分いるときだけ出す（その日の朝の居場所と Lv。#72・#297）
     guild["levels"] = game.town_levels(st for hid, (_, st, _) in loaded.items() if hid not in errors)
     # 朝の糶: 町にいるもののふが、その日の依頼をくじで決める（町の人望のあるもののふは、大物・主のくじより先。#426・#404）
-    game.morning_auction(world, guild, day, {hid: loaded[hid][1] for hid in order}, order)
+    try:
+      game.morning_auction(world, guild, day, {hid: loaded[hid][1] for hid in order}, order)
+    except Exception as e:  # noqa: BLE001  糶ができなくても、その日は早い者勝ちで進める（失敗はもののふごとに扱う）
+      guild.pop("auction", None)
+      common.warn(f"{day.isoformat()} の朝の糶ができませんでした（その日は早い者勝ち）: {e}")
     # 一緒に戦う仲間の状態（この日を進めるもののふだけ。ほかは進めないので保存されず、一緒に戦った結果が残らない）
     others = {hid: loaded[hid][1] for hid in order}
     for hid in order:
