@@ -37,6 +37,22 @@ def make_hero(
   return state
 
 
+def personality_of(personalities: list[str], i: int, k: int) -> str:
+  """i 回目の戦いの k 人目の性格（#432）。i を性格の数の位取りで表した 0〜k 桁目の和を、性格の数で割った余り。
+  - 何人目でも、続けて 性格の数 回戦えば、どの性格もちょうど 1 回ずつ出る（1 人なら i % 数。今までと同じ）
+  - 性格の数 ** 人数 の倍数回戦えば、並びも含めたすべての組み合わせが同じ回数ずつ出る（桁から組み合わせへの対応が 1 対 1）"""
+  kinds = len(personalities)
+  return personalities[sum((i // kinds**j) % kinds for j in range(k + 1)) % kinds]
+
+
+def even_trials(n: int, kinds: int, party: int) -> int:
+  """n 以上で、性格の組み合わせ（kinds ** party 通り）がちょうど同じ回数ずつ出る、いちばん少ない戦う回数。
+  組み合わせの数が n より多いときは、n 以上の kinds の倍数（どの人にも、どの性格も同じ回数ずつ出る回数）。"""
+  combos = kinds**party
+  step = combos if combos <= n else kinds
+  return -(-n // step) * step
+
+
 def fight(
   world: dict,
   monster: dict,
@@ -50,7 +66,9 @@ def fight(
 ) -> tuple[float, float | None]:
   """n 回戦って、(勝った割合, 勝ったときに減った HP の割合の平均。1 回も勝てなければ None)。
   party 人で力を合わせて戦う（みな同じ特性・レベル・装備・丸薬）。personalities を渡すと、i 回目の k 人目は
-  personalities[(i + k) % 数] の性格（性格を 1 人ずつ順に入れる）。渡さなければ性格のないもののふ。
+  personality_of(personalities, i, k) の性格（n が 数 の倍数なら、どの人にもどの性格も同じ回数ずつ出て、
+  数 ** party の倍数なら、並びも含めたすべての組み合わせが同じ回数ずつ出る。#432）。渡さなければ性格のないもののふ（HP 0 で丸薬を使う。
+  ゲームのもののふは全員性格があるので、ゲームにはない動き）。
   乱数の種は 0〜n-1（k 人目は i * party + k）なので、同じ条件なら何度やっても同じ結果（1 人なら種は i）。
   減った HP は戦いの前後の差（何人かなら全員の平均）なので、丸薬を使うと、回復した分だけ少なく出る（道の物の怪は --potions 0 で測る）。"""
   wins, lost = 0, 0.0
@@ -59,7 +77,7 @@ def fight(
   for seed in range(n):
     days = []
     for k in range(party):
-      pers = personalities[(seed + k) % len(personalities)] if personalities else None
+      pers = personality_of(personalities, seed, k) if personalities else None
       state = copy.deepcopy(heroes[pers])
       day = game.Day(world, state, DAY, random.Random(seed * party + k))
       day.gain_exp = lambda exp: None  # 勝っても育たない（戦いの結果だけを見る）
@@ -70,7 +88,7 @@ def fight(
   return wins / n, (lost / wins if wins else None)
 
 
-TRIALS = 10_008
+TRIALS = 10_125  # 15 性格の 2 人（225 通り）・3 人（3375 通り）のどちらでも割り切れる（#432）
 POTIONS = 3
 TRAIT = "lucky"
 TARGETS = (

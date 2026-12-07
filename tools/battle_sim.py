@@ -1,7 +1,8 @@
 """戦いを何度も試して、勝率を出す（強さの調整に使う。ゲームの状態は変えない）。
 
 もののふはレベルアップの伸び（特性つき）だけで作り、装備は指定したものだけを持たせる。戦いの処理はゲームと同じ（game.party_battle）。
---personality all なら、ゲームにいる性格を、戦うたびに 1 人ずつ順に入れる（丸薬の使い方が性格で変わる。#242）。
+性格は、既定（--personality all）でゲームにいる性格を入れ、何人かなら並びも含めた組み合わせを同じ回数ずつ試す（丸薬の使い方が性格で変わる。#242・#432）。
+そのため -n は「性格の数 ** 人数」の倍数に切り上げる（組み合わせの数が -n より多ければ、性格の数の倍数に切り上げ、そう表示する）。--personality none は、ゲームにはない性格のないもののふ（HP 0 で丸薬を使って起き上がる）。
 --party で、何人かで力を合わせて戦う（霊場の主。#72）。
 
 使い方:
@@ -14,8 +15,9 @@
   python tools/battle_sim.py --monster road --fit-hp-loss 0.2   # 道の物の怪の HP・攻撃・防御を、減る HP 20% に合わせて探す
   python tools/battle_sim.py --monster all --fit-hp-loss 0.2    # 開放していない地方・海域の物の怪も含めて、道の物の怪すべて
   python tools/battle_sim.py --monster rock_golem -n 5000
-  python tools/battle_sim.py --level 20 --party 3 --personality all --trait lucky   # 3 人で主と戦う（性格は順に）
-  python tools/battle_sim.py --level 20 --party 3 --personality all --trait lucky --strength --goal 0.2  # 勝率 20% の強さ
+  python tools/battle_sim.py --level 20 --party 3 --trait lucky   # 3 人で主と戦う（性格の組み合わせを同じ回数ずつ）
+  python tools/battle_sim.py --level 20 --party 3 --trait lucky --strength --goal 0.2  # 勝率 20% の強さ
+  python tools/battle_sim.py --personality none        # 性格のないもののふ（ゲームにはない。#432 より前の表はこれで測った）
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import world as W  # noqa: E402
 from training import DAY as DAY  # noqa: E402
-from training import fight  # noqa: E402
+from training import even_trials, fight  # noqa: E402
 from training import make_hero as make_hero
 
 
@@ -156,7 +158,9 @@ def main() -> int:
   ap.add_argument("-n", type=int, default=2000, help="戦う回数（既定: 2000）")
   ap.add_argument("--party", type=int, default=1, help="何人で力を合わせて戦うか（既定: 1）")
   ap.add_argument(
-    "--personality", default="none", help="性格の ID か、all（性格を 1 人ずつ順に入れる）、none（性格なし。既定）"
+    "--personality",
+    help="性格の ID か、all（ゲームにいる性格の組み合わせを同じ回数ずつ。既定）、"
+    "none（性格なし。HP 0 で丸薬を使う、ゲームにはないもののふ）",
   )
   ap.add_argument("--goal", type=float, default=0.5, help="--strength・--reach の目標の勝率（既定: 0.5）")
   ap.add_argument(
@@ -176,7 +180,12 @@ def main() -> int:
   world = W.load_world()
   if a.fit_hp_loss is not None:
     if (
-      a.trait is not None or a.gear or a.potions is not None or a.party != 1 or a.personality != "none" or a.goal != 0.5
+      a.trait is not None
+      or a.gear
+      or a.potions is not None
+      or a.party != 1
+      or a.personality not in (None, "none")  # --fit-hp-loss はもともと性格なしで測る
+      or a.goal != 0.5
     ):
       raise SystemExit(
         "--fit-hp-loss は強運・装備なし・丸薬なし・1 人・性格なしで測るので、"
@@ -184,6 +193,7 @@ def main() -> int:
       )
     return fit_main(world, a)
   a.level = 15 if a.level is None else a.level
+  a.personality = "all" if a.personality is None else a.personality
   a.trait = "all" if a.trait is None else a.trait
   a.potions = 3 if a.potions is None else a.potions
   if a.monster not in world["monsters"]:
@@ -216,6 +226,13 @@ def main() -> int:
     raise SystemExit(f"性格 {a.personality!r} がありません（{'/'.join(pers_all)}・all・none）")
   if a.party < 1 or not 0 < a.goal < 1:
     raise SystemExit("--party は 1 以上、--goal は 0 より大きく 1 より小さい値にしてください")
+  if pers:  # 組み合わせが同じ回数ずつ出るように切り上げる（#432）
+    a.n = even_trials(a.n, len(pers), a.party)
+    if len(pers) ** a.party > a.n:
+      print(
+        f"（性格の組み合わせ {len(pers) ** a.party:,} 通りは試しきれないので、どの人にもどの性格も同じ回数ずつ入れる。"
+        f"すべての組み合わせを同じ回数ずつ試すには -n {len(pers) ** a.party}）"
+      )
   opt = {"party": a.party, "personalities": pers}
   monster = world["monsters"][a.monster]
   names = world["season"]["hero_traits"]

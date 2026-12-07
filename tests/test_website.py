@@ -94,6 +94,7 @@ class SiteTest(unittest.TestCase):
     self.assertIn('<a href="training.html" class="on">調練</a>', html)
     self.assertIn("各条件 12 戦の勝率", html)
     self.assertIn("武具・スキルなし", html)
+    self.assertIn("性格の組み合わせをすべて同じ回数ずつ試しています", html)  # #432
     names = [WORLD["monsters"][result["monster"]]["name"] for result in report["opponents"]]
     self.assertEqual(
       names,
