@@ -2719,16 +2719,16 @@ class PersonalityTest(unittest.TestCase):
     state.update(quest=None, taken=[])
     G.Day(WORLD, state, START, random.Random(0), guild).take_quest(town)
     self.assertIs(next(e for e in entries if e["status"] == "held"), entries[0])
-    # 範囲からの外れが同じなら、性格の選び方。Lv も同じなら高札の上
-    tactician = with_personality("tactician")  # 稼ぎ: 下限なし〜Lv +1。Lv の高いもの → ★の多いもの
-    tactician["hero"]["level"] = 12
+    # 範囲からの外れが同じなら、性格の選び方（高札の上ではなく）
+    caring = with_personality("caring")  # 数こなし: Lv −1〜+1（下限あり）。Lv の低いもの → ★の少ないもの
+    caring["hero"]["level"] = 12
     for e in entries:
       e.update(status="open", holder=None, level=[2, 2], rank=1, min_level=0)
-    entries[1].update(level=[5, 5], rank=1)
-    entries[2].update(level=[5, 5], rank=3)
-    G.Day(WORLD, tactician, START, random.Random(0), guild).take_quest(town)
-    self.assertIs(next(e for e in entries if e["status"] == "held"), entries[2])  # 同じ Lv5 なら ★ の多いもの
-    self.assertNotEqual(tactician["quest"]["type"], "patrol")  # 旅には出ない
+    entries[1].update(level=[5, 5], rank=3)
+    entries[2].update(level=[5, 5], rank=1)
+    G.Day(WORLD, caring, START, random.Random(0), guild).take_quest(town)
+    self.assertIs(next(e for e in entries if e["status"] == "held"), entries[2])  # 同じ Lv5 なら ★ の少ないもの
+    self.assertNotEqual(caring["quest"]["type"], "patrol")  # 旅には出ない
     self.assertEqual(G.level_gap({"level": [5, 5]}, 12, [-2, 0]), 5)
     deliver = {"type": "deliver", "level": [2, 2]}  # 配達は Lv を見ない（どの範囲にも入る）
     self.assertTrue(G.suitable(deliver, 15, [-2, 0]))
