@@ -1177,7 +1177,7 @@ class PartyQuestTest(unittest.TestCase):
     umi = self.world["monsters"]["sea_monk"]
     self.assertEqual(
       (umi["name"], umi["level"], umi["hp"], umi["atk"], umi["def"], umi["spd"], umi["dex"], umi["terrain"]),
-      ("海坊主", 13, 1160, 60, 10, 12, 6, "sea"),
+      ("海坊主", 13, 1390, 60, 10, 12, 22, "sea"),  # 丸薬の決め方を変えたので、HP と器用さで決め直した（#433）
     )
     self.assertNotIn("element", umi)
     self.assertNotIn("trait", umi)
