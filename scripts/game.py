@@ -1082,12 +1082,38 @@ def level_gap(quest: dict, level: int, levels: list) -> int:
   return max(0 if low is None else low - gap, gap - high, 0)
 
 
-QUEST_ORDER = {  # 性格の依頼の選び方（quest.order）。小さいほうを先に選ぶ。配達の Lv はもののふの Lv と同じに数える
-  "level_high": lambda q, lv: -quest_gap(q, lv),
-  "level_low": lambda q, lv: quest_gap(q, lv),
-  "rank_high": lambda q, lv: -q.get("rank", 1),
-  "rank_low": lambda q, lv: q.get("rank", 1),
+# 依頼の型の選び方（#427）。どの型も 主 ＞ 大物 を先にし、そのあと種類（kind）・Lv（level）・★（rank）の順に選ぶ。
+# 値が小さいほうを先に選ぶ。Lv は依頼の Lv ともののふの Lv の差（配達は 0）で比べる
+QUEST_LEVEL = {
+  "high": lambda gap: (-gap,),  # Lv の高いもの
+  "low": lambda gap: (gap,),  # Lv の低いもの
+  "near": lambda gap: (abs(gap), -gap),  # 自分にいちばん近いもの（差が同じなら高いほう）
 }
+QUEST_RANK = {"many": lambda rank: -rank, "few": lambda rank: rank}  # ★の多いもの・少ないもの
+
+
+def quest_big(world: dict, quest: dict) -> int:
+  """主の討伐は 0、大物の討伐は 1、ほかは 2（依頼の型で、主 ＞ 大物 を先に選ぶ。#427）。"""
+  target = world["monsters"].get(quest.get("monster") or "", {}) if quest.get("type") == "hunt" else {}
+  return 0 if target.get("boss") else 1 if target.get("elite") else 2
+
+
+def quest_key(world: dict, quest: dict, level: int, rule: dict) -> tuple:
+  """依頼の型（rule。kind・level・rank）で並べるときの値。小さいほうを先に選ぶ（#427）。"""
+  return (
+    quest_big(world, quest),
+    0 if quest.get("type") == rule["kind"] else 1,
+    QUEST_LEVEL[rule["level"]](quest_gap(quest, level)),
+    QUEST_RANK[rule["rank"]](quest.get("rank", 1)),
+  )
+
+
+def quest_levels(world: dict, quest: dict, levels: list | None) -> list | None:
+  """依頼の型の Lv の範囲を、その依頼に当てはめたもの。主・大物は下限を見ない（Lv が上がっても受けられるように。
+  受けられるのは今と同じく物の怪の Lv 以上から。#427）。"""
+  if levels and quest_big(world, quest) < 2:
+    return [None, levels[1]]
+  return levels
 
 
 def encounters(world: dict, monsters: list, level: int, window: list | None = None) -> list:
@@ -1989,7 +2015,7 @@ class Day:
       and e["id"] not in self.state["taken"]
       and self.state["id"] not in (e.get("members") or [])  # 何人かの依頼に、同じもののふが 2 度入らない
     ]
-    entries = [e for e in open_ if suitable(e, level, levels)]
+    entries = [e for e in open_ if suitable(e, level, quest_levels(self.world, e, levels))]
     if not entries and levels:
       # 性格の範囲に合う依頼がなければ、範囲より弱い依頼のうち、範囲にいちばん近い Lv の依頼を受ける
       # （範囲より強い依頼は受けない。大物は Lv が足りなければ受けない）
@@ -1998,9 +2024,8 @@ class Day:
         near = min(level_gap(e, level, levels) for e in others)
         entries = [e for e in others if level_gap(e, level, levels) == near]
     if entries:
-      if me:  # 性格の選び方で並べ、同じなら高札の上のもの（ランダムはなし）
-        order = [QUEST_ORDER[k] for k in me["quest"]["order"]]
-        entry = min(entries, key=lambda e: tuple(f(e, level) for f in order))
+      if me:  # 性格の依頼の型で並べ、同じなら高札の上のもの（ランダムはなし。#427）
+        entry = min(entries, key=lambda e: quest_key(self.world, e, level, me["quest"]))
       else:
         entry = self.rng.choice(entries)
       # 人望で、その日のうちで先に動いた（call_order。#404）

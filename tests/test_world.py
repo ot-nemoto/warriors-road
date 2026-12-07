@@ -853,7 +853,13 @@ class ValidateTest(unittest.TestCase):
     types = lambda r: r["season"]["personality_types"]  # noqa: E731
     self.assertError(lambda r: types(r)["prep"]["careful"].update(inn_below=2), ["prep", "careful", "inn_below"])
     self.assertError(lambda r: types(r)["quest"]["safe"].update(levels=[1, 0]), ["quest", "safe", "levels"])
-    self.assertError(lambda r: types(r)["quest"]["safe"].update(order=["fast"]), ["quest", "safe", "order"])
+    self.assertError(
+      lambda r: types(r)["quest"]["safe"].update(order=["level_high"]), ["quest", "safe", "order", "書けません"]
+    )
+    for key in ("kind", "level", "rank"):  # 依頼の型の選び方（#427）
+      self.assertError(lambda r, k=key: types(r)["quest"]["safe"].update({k: "fast"}), ["quest", "safe", key])
+      self.assertError(lambda r, k=key: types(r)["quest"]["safe"].pop(k), ["quest", "safe", key])
+      self.assertError(lambda r, k=key: types(r)["quest"]["safe"].update({k: ["hunt"]}), ["quest", "safe", key])
     self.assertError(lambda r: types(r)["spare"]["rest"].update(spare="sleep"), ["spare", "rest", "spare"])
     self.assertError(lambda r: types(r)["spare"]["rest"].update(when_full="rest"), ["spare", "rest", "when_full"])
     self.assertError(lambda r: types(r)["spare"]["judge"].update(stroll_hp=2), ["spare", "judge", "stroll_hp"])

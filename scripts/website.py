@@ -1155,11 +1155,11 @@ def season_card(world: dict) -> tuple[str, str]:
 
 
 SPARE_NAMES = {"rest": "休む（溜める）", "stroll": "散策する", "move": "となりの町へ移動する"}
-ORDER_NAMES = {
-  "level_high": "Lv の高いもの",
-  "level_low": "Lv の低いもの",
-  "rank_high": "★の多いもの",
-  "rank_low": "★の少ないもの",
+# 依頼の型の選び方（#427）: 先に選ぶ種類・Lv・★
+QUEST_PICK_NAMES = {
+  "kind": {"hunt": "討伐", "deliver": "配達"},
+  "level": {"high": "高いもの", "low": "低いもの", "near": "自分に近いもの"},
+  "rank": {"many": "多いもの", "few": "少ないもの"},
 }
 
 
@@ -1352,9 +1352,11 @@ def personality_table(world: dict, table) -> str:
     ],
   )
   quest_note = (
-    "選ぶ依頼の Lv は討伐だけで見る（配達は Lv を見ず、どの型の範囲にも入る。Lv を比べるときは自分と同じ Lv として数える）。"
-    "選ぶ依頼が同じ条件で並んだら、高札の上のものを選ぶ。Lv の範囲に合う依頼がなければ、範囲より弱い依頼のうち、"
-    "範囲にいちばん近い Lv の依頼を受ける（範囲より強い依頼は受けない）。大物の依頼は、どの性格も大物の Lv 以上になってから受ける"
+    "依頼は、どの型も先に主、次に大物の討伐を選び、そのあと型の「先に選ぶ種類」（討伐か配達か）、Lv、★ の順で選ぶ。"
+    "同じ条件で並んだら、高札の上のものを選ぶ。選ぶ依頼の Lv は討伐だけで見る"
+    "（配達は Lv を見ず、どの型の範囲にも入る。Lv を比べるときは自分と同じ Lv として数える）。"
+    "主・大物の討伐は、範囲の下限を見ない（どの性格も、物の怪の Lv 以上になってから受ける）。"
+    "Lv の範囲に合う依頼がなければ、範囲より弱い依頼のうち、範囲にいちばん近い Lv の依頼を受ける（範囲より強い依頼は受けない）"
   )
   kinds = [
     (
@@ -1368,9 +1370,9 @@ def personality_table(world: dict, table) -> str:
     ),
     (
       "依頼",
-      ("型", "選ぶ依頼の Lv（自分との差）", "並べ方"),
+      ("型", "選ぶ依頼の Lv（自分との差）", "先に選ぶ種類", "Lv", "★"),
       [
-        (t["name"], levels(t), "、".join(ORDER_NAMES[o] for o in t["order"]) or "並べない（高札の上から）")
+        (t["name"], levels(t), *(QUEST_PICK_NAMES[key][t[key]] for key in QUEST_PICK_NAMES))
         for t in types.get("quest", {}).values()
       ],
       quest_note,
