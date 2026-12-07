@@ -72,13 +72,14 @@ PERSONALITY_SPARE = (
   "stroll",
   "move",
 )  # その日の残りの行動（休む＝行動力を溜める・散策する・となりの町へ移動する）
-PERSONALITY_ORDER = ("level_high", "level_low", "rank_high", "rank_low")  # 依頼の選び方（game.QUEST_ORDER）
+# 依頼の型の選び方（#427。game.quest_key）: 先に選ぶ種類・Lv・★
+PERSONALITY_QUEST = {"kind": ("hunt", "deliver"), "level": ("high", "low", "near"), "rank": ("many", "few")}
 # 性格の型の軸（season.json の personality_types。#423）。性格は軸ごとに型の ID を types に書く
 PERSONALITY_AXES = {"prep": "身支度", "quest": "依頼", "spare": "余った行動"}
 # 型に書けるキー（ほかのキーは、性格に広げたときに性格の値を上書きしてしまうので書けない）
 PERSONALITY_TYPE_KEYS = {
   "prep": {"name", "inn_below", "potion_below"},
-  "quest": {"name", "levels", "order"},
+  "quest": {"name", "levels", *PERSONALITY_QUEST},
   "spare": {"name", "spare", "when_full", "stroll_hp"},
 }
 STYLE_KINDS = {"attack": "攻め", "guard": "受け", "counter": "対策"}  # 流派の系統（#414）
@@ -850,9 +851,9 @@ def _check_personality_type(err, where: str, axis: str, t: dict) -> None:
       or (lv[0] is not None and lv[0] > lv[1])
     ):
       err(f"{where}: levels は [下, 上]（もののふの Lv との差。下は null で下限なし。下 ≦ 上）にしてください")
-    order = t.get("order")
-    if not isinstance(order, list) or any(not _hashable(o) or o not in PERSONALITY_ORDER for o in order):
-      err(f"{where}: order は {'/'.join(PERSONALITY_ORDER)} の一覧にしてください")
+    for key, values in PERSONALITY_QUEST.items():
+      if not _hashable(t.get(key)) or t.get(key) not in values:
+        err(f"{where}: {key} は {'/'.join(values)} のどれかにしてください")
   else:
     if t.get("spare") not in PERSONALITY_SPARE:
       err(f"{where}: spare（その日の残りの行動）は {'/'.join(PERSONALITY_SPARE)} のどれかにしてください")
@@ -864,7 +865,7 @@ def _check_personality_type(err, where: str, axis: str, t: dict) -> None:
 
 def expand_personalities(season: dict) -> dict:
   """性格に、選んだ型（personality_types）の中身を広げたもの（#423）。ゲームは広げたあとの値
-  （inn_below・potion_below・quest の levels と order・spare・when_full・stroll_hp）を読む。"""
+  （inn_below・potion_below・quest の levels・kind・level・rank・spare・when_full・stroll_hp）を読む。"""
   types = season.get("personality_types") or {}
   out = {}
   for pid, p in (season.get("personalities") or {}).items():

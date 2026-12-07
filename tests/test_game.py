@@ -2618,14 +2618,78 @@ class PersonalityTest(unittest.TestCase):
     G.Day(WORLD, state, START, random.Random(0), guild).take_quest(town)
     return next(e for e in entries if e["status"] == "held"), entries  # 受けた依頼（もののふの写しは Lv を作り直す）
 
-  def test_take_quest_follows_the_order(self):
-    # 勇猛は挑戦: 下限なし〜Lv +3。Lv の高いもの → ★の多いもの（#423）。範囲より上（Lv9）は受けない
+  def test_take_quest_follows_the_type(self):
+    # 勇猛は挑戦: 下限なし〜Lv +3。討伐 → Lv の高いもの → ★の多いもの（#427）。範囲より上（Lv9）は受けない
     picked, entries = self.board_pick("brave", [4, 5, 5, 9, 5], [2, 1, 2, 2, 2])
     self.assertEqual((picked["level"][0], picked["rank"]), (5, 2))
     self.assertIs(picked, entries[2])  # 同じ条件（Lv5・★2）なら高札の上のもの
-    # 世話焼きは数こなし: Lv −1〜+1。★の少ないもの
-    picked, entries = self.board_pick("caring", [5, 5, 6, 4], [2, 3, 1, 1])
+    # 世話焼きは数こなし: Lv −1〜+1。Lv の低いもの → ★の少ないもの
+    picked, entries = self.board_pick("caring", [5, 5, 6, 4, 4], [2, 3, 1, 2, 1])
+    self.assertIs(picked, entries[4])
+    # 勤勉は堅実: Lv −2〜0。自分に近い Lv → ★の少ないもの
+    picked, entries = self.board_pick("diligent", [3, 4, 5, 5, 6], [1, 1, 3, 2, 1])
+    self.assertIs(picked, entries[3])
+    # 慎重は安全: 下限なし〜0。近い Lv（同じ差なら高いほう）
+    picked, entries = self.board_pick("careful", [1, 3, 4, 2], [1, 1, 2, 1])
     self.assertIs(picked, entries[2])
+
+  def test_quest_key_puts_boss_elite_and_kind_first(self):
+    def pick(rule, quests, level=10):
+      return min(quests, key=lambda q: G.quest_key(WORLD, q, level, rule))
+
+    boss = next(m for m, x in WORLD["monsters"].items() if x.get("boss"))
+    elite = next(m for m, x in WORLD["monsters"].items() if x.get("elite"))
+    hunt = {"type": "hunt", "monster": "tokai_05a", "level": [10, 10], "rank": 4}
+    deliver = {"type": "deliver", "level": [3, 3], "rank": 1}
+    big = [
+      hunt,
+      deliver,
+      {"type": "hunt", "monster": elite, "level": [8, 8], "rank": 1},
+      {"type": "hunt", "monster": boss, "level": [8, 8], "rank": 1},
+    ]
+    rules = [
+      {"kind": k, "level": lv, "rank": r} for k in ("hunt", "deliver") for lv in G.QUEST_LEVEL for r in G.QUEST_RANK
+    ]
+    for rule in rules:  # どの型も 主 ＞ 大物 を先に
+      self.assertIs(pick(rule, big), big[3])
+      self.assertIs(pick(rule, big[:3]), big[2])
+    safe = {"kind": "deliver", "level": "near", "rank": "few"}
+    steady = {"kind": "hunt", "level": "near", "rank": "few"}
+    self.assertIs(pick(safe, [hunt, deliver]), deliver)  # 安全は配達が先、堅実は討伐が先（#425 では同じだった）
+    self.assertIs(pick(steady, [hunt, deliver]), hunt)
+    self.assertEqual(G.quest_key(WORLD, deliver, 15, steady)[2], (0, 0))  # 配達の Lv は自分と同じに数える
+    self.assertEqual([G.quest_big(WORLD, q) for q in big], [2, 2, 1, 0])
+
+  def test_elite_ignores_the_lower_level_limit(self):
+    # 勤勉（堅実: Lv −2〜0）は Lv20 で、Lv13 の大物の討伐を、範囲の下限を見ずに受ける（#427）
+    elite = next(m for m, x in WORLD["monsters"].items() if x.get("elite") and not x.get("boss"))
+    lv = WORLD["monsters"][elite]["level"]
+    self.assertEqual(G.quest_levels(WORLD, {"type": "hunt", "monster": elite}, [-2, 0]), [None, 0])
+    self.assertEqual(G.quest_levels(WORLD, {"type": "hunt", "monster": "tokai_05a"}, [-2, 0]), [-2, 0])
+    self.assertIsNone(G.quest_levels(WORLD, {"type": "hunt", "monster": elite}, None))
+    guild = G.new_guild()
+    state = with_personality("diligent")
+    town = state["place"]
+    state["hero"]["level"] = 20
+    G.refresh_guild(WORLD, guild, START, 1)
+    guild["towns"][town] = [
+      dict(common_hunt(town, seed=i), id=f"q{i}", posted=START.isoformat(), status="open", holder=None)
+      for i in range(2)
+    ]
+    entries = guild["towns"][town]
+    entries[0].update(level=[20, 20], rank=1, min_level=0)
+    entries[1].update(
+      monster=elite, level=[lv, lv], rank=1, min_level=lv, party=G.party_size(WORLD, WORLD["monsters"][elite])
+    )
+    G.Day(WORLD, state, START, random.Random(0), guild).take_quest(town)
+    self.assertEqual(entries[1].get("members"), [state["id"]])  # 大物の枠に入る
+    self.assertEqual(entries[0]["status"], "open")
+    # Lv が物の怪の Lv に足りなければ受けない（min_level は今のまま）
+    entries[1].pop("members")
+    state.update(quest=None, taken=[])
+    state["hero"]["level"] = lv - 1
+    G.Day(WORLD, state, START, random.Random(0), guild).take_quest(town)
+    self.assertNotIn("members", entries[1])
 
   def test_take_quest_falls_back_to_the_nearest_level(self):
     guild = G.new_guild()
@@ -2655,21 +2719,20 @@ class PersonalityTest(unittest.TestCase):
     state.update(quest=None, taken=[])
     G.Day(WORLD, state, START, random.Random(0), guild).take_quest(town)
     self.assertIs(next(e for e in entries if e["status"] == "held"), entries[0])
-    # 範囲からの外れが同じなら、性格の選び方（勤勉は Lv の高いもの）。Lv も同じなら高札の上
-    tactician = with_personality("tactician")  # Lv −1〜+1。★の多いもの
-    tactician["hero"]["level"] = 12
+    # 範囲からの外れが同じなら、性格の選び方（高札の上ではなく）
+    caring = with_personality("caring")  # 数こなし: Lv −1〜+1（下限あり）。Lv の低いもの → ★の少ないもの
+    caring["hero"]["level"] = 12
     for e in entries:
       e.update(status="open", holder=None, level=[2, 2], rank=1, min_level=0)
-    entries[1].update(level=[5, 5], rank=1)
-    entries[2].update(level=[5, 5], rank=3)
-    G.Day(WORLD, tactician, START, random.Random(0), guild).take_quest(town)
-    self.assertIs(next(e for e in entries if e["status"] == "held"), entries[2])  # 同じ Lv5 なら ★ の多いもの
-    self.assertNotEqual(tactician["quest"]["type"], "patrol")  # 旅には出ない
+    entries[1].update(level=[5, 5], rank=3)
+    entries[2].update(level=[5, 5], rank=1)
+    G.Day(WORLD, caring, START, random.Random(0), guild).take_quest(town)
+    self.assertIs(next(e for e in entries if e["status"] == "held"), entries[2])  # 同じ Lv5 なら ★ の少ないもの
+    self.assertNotEqual(caring["quest"]["type"], "patrol")  # 旅には出ない
     self.assertEqual(G.level_gap({"level": [5, 5]}, 12, [-2, 0]), 5)
     deliver = {"type": "deliver", "level": [2, 2]}  # 配達は Lv を見ない（どの範囲にも入る）
     self.assertTrue(G.suitable(deliver, 15, [-2, 0]))
     self.assertEqual(G.level_gap(deliver, 15, [-1, 1]), 0)
-    self.assertEqual(G.QUEST_ORDER["level_high"](deliver, 15), 0)  # Lv を比べるときは自分と同じ Lv
     self.assertEqual(G.quest_gap({"type": "patrol"}, 15), 0)  # Lv を持たない旅でも落ちない
     self.assertEqual(G.level_gap({"level": [5, 5]}, 12, [None, 0]), 0)
 

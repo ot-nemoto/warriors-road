@@ -690,6 +690,12 @@ class SiteTest(unittest.TestCase):
       self.assertIn(f"<td>{t}</td>", html)
     self.assertIn('<td><span class="nw">薬頼み</span></td>', html)  # 性格の表の型は折り返さない
     self.assertIn("選ぶ依頼の Lv は討伐だけで見る", html)
+    # 依頼の型は、種類・Lv・★ の選び方（#427）
+    self.assertIn("<th>型</th><th>選ぶ依頼の Lv（自分との差）</th><th>先に選ぶ種類</th><th>Lv</th><th>", html)
+    self.assertIn("<td>安全</td><td>下限なし〜Lv +0</td><td>配達</td><td>自分に近いもの</td><td>少ないもの</td>", html)
+    self.assertIn("<td>挑戦</td><td>下限なし〜Lv +3</td><td>討伐</td><td>高いもの</td><td>多いもの</td>", html)
+    self.assertIn("先に主、次に大物の討伐を選び", html)
+    self.assertNotIn("並べない（高札の上から）", html)
     self.assertIn("<th>型</th><th>旅籠に泊まる</th><th>丸薬を使う</th>", html)
     self.assertIn("<h3>もののふの流派</h3>", html)
     self.assertIn("<th>種類</th><th>流派</th><th>戦い方</th><th>優先スキル（武器）</th>", html)
