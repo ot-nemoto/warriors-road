@@ -269,7 +269,7 @@ class MonsterRewardTest(unittest.TestCase):
     self.assertGreater(rat["exp"], W.monster_reward(rat | {"trait": None}, traits, cfg)[0])
     boss = monsters["den_lord"]
     self.assertGreater(boss["exp"], 400)
-    self.assertEqual(boss["gold"], round(boss["exp"] * cfg["gold_rate"]))
+    self.assertEqual(boss["gold"], W.half_up(boss["exp"] * cfg["gold_rate"]))  # お金も四捨五入（.5 は切り上げ）
 
   def test_reward_rounds_half_up_and_never_grows_from_a_negative_score(self):
     self.assertEqual((W.half_up(4.5), W.half_up(10.5), W.half_up(10.49)), (5, 11, 10))
