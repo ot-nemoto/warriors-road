@@ -1177,7 +1177,7 @@ class PartyQuestTest(unittest.TestCase):
     umi = self.world["monsters"]["sea_monk"]
     self.assertEqual(
       (umi["name"], umi["level"], umi["hp"], umi["atk"], umi["def"], umi["spd"], umi["dex"], umi["terrain"]),
-      ("海坊主", 13, 1160, 60, 10, 12, 6, "sea"),
+      ("海坊主", 13, 1390, 60, 10, 12, 22, "sea"),  # 丸薬の決め方を変えたので、HP と器用さで決め直した（#433）
     )
     self.assertNotIn("element", umi)
     self.assertNotIn("trait", umi)
@@ -3056,6 +3056,26 @@ class PersonalityTest(unittest.TestCase):
     state["hero"].update(hp=max_hp, potions=3)
     self.assertFalse(day.battle(strong))  # 一撃で 0 になったら、丸薬があっても力尽きる
     self.assertEqual(state["hero"]["potions"], 3)
+
+  def test_potion_is_used_before_a_hit_as_big_as_the_biggest_so_far(self):
+    # 丸薬は割合を下回ったときのほか、その戦いで受けたいちばん大きな一撃以下まで HP が減ったら使う（#433）
+    state = with_personality("brave")  # 粘り: 丸薬は HP 20% 未満
+    day = day_of(state)
+    max_hp = day.stats["max_hp"]
+    state["hero"].update(hp=max_hp // 2, potions=1)
+    day.use_potion(max_hp // 2 - 1)  # 一撃が今の HP より小さければ、まだ使わない
+    self.assertEqual(state["hero"]["potions"], 1)
+    day.use_potion(max_hp // 2)  # 次の一撃で倒れる HP なら、20% より上でも使う
+    self.assertEqual(state["hero"]["potions"], 0)
+    state["hero"].update(hp=max_hp, potions=1)
+    day.use_potion(max_hp)  # HP が満タンなら使わない
+    self.assertEqual(state["hero"]["potions"], 1)
+    # 一撃で最大 HP の 6 割を削る物の怪: 割合（20%）だけなら、HP 4 割から 1 撃で倒れて丸薬を使えなかった
+    hit = round(max_hp * 0.6)
+    big = dict(WORLD["monsters"]["wild_dog"], atk=hit + day.stats["def"] // 2, hp=9999, spd=1, dex=0)
+    state["hero"].update(hp=max_hp, potions=2)
+    self.assertFalse(day_of(state).battle(big))
+    self.assertEqual(state["hero"]["potions"], 0)  # 倒れる前に 2 個とも使った
 
   def test_town_does_not_heal_but_the_inn_does(self):
     state = with_personality("careful")  # 旅籠は HP 70% 未満

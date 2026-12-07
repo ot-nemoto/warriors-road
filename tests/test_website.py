@@ -703,6 +703,7 @@ class SiteTest(unittest.TestCase):
     self.assertNotIn("早い者勝ち", html)
     self.assertNotIn("並べない（高札の上から）", html)
     self.assertIn("<th>型</th><th>旅籠に泊まる</th><th>丸薬を使う</th>", html)
+    self.assertIn("その戦いで受けたいちばん大きな一撃以下まで HP が減ったら丸薬を使う", html)  # #433
     self.assertIn("<h3>もののふの流派</h3>", html)
     self.assertIn("<th>種類</th><th>流派</th><th>戦い方</th><th>優先スキル（武器）</th>", html)
     for p in WORLD["season"]["personalities"].values():

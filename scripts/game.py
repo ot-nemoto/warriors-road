@@ -1639,11 +1639,17 @@ class Day:
     else:
       self.log("宝箱から丸薬を見つけた。持ちきれないので捨てた")
 
-  def use_potion(self) -> None:
-    """性格の potion_below（HP の割合）を下回ったら、丸薬を 1 個使う（最大 HP の heal_rate ぶん回復。最大 HP は超えない）。"""
+  def use_potion(self, biggest: int = 0) -> None:
+    """性格の potion_below（HP の割合）を下回ったら、丸薬を 1 個使う（最大 HP の heal_rate ぶん回復。最大 HP は超えない）。
+    biggest（その戦いで受けたいちばん大きな一撃）以下まで HP が減ったときも、割合より上でも使う（次の一撃で倒れないように。#433）。"""
     below, hero = personality(self.world, self.state).get("potion_below"), self.hero
     max_hp = self.stats["max_hp"]
-    if below is not None and hero["potions"] and 0 < hero["hp"] < max_hp * below:
+    if (
+      below is not None
+      and hero["potions"]
+      and 0 < hero["hp"] < max_hp
+      and (hero["hp"] < max_hp * below or hero["hp"] <= biggest)
+    ):
       self.spend_potion()
       self.potion_heal()
       self.log(f"丸薬を使った（HP {hero['hp']}/{max_hp}）")
@@ -2568,6 +2574,7 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
       dmg = d.guard_skills(dmg, monster, c["spd"], c["mspd"])
       hero["hp"] -= dmg
       c["taken"] += dmg
+      c["biggest"] = max(c.get("biggest", 0), dmg)  # その戦いで受けたいちばん大きな一撃（丸薬を使う目安。#433）
       if dmg > 0 and trait == "drain" and not c["seal_drain"]:  # 精気吸い: 与えたダメージの一部だけ戻る（#368）
         hp = min(full, hp + max(1, W.half_up(dmg * value)))
       if hero["hp"] <= 0 and d.skill("endure") and not d.endured:  # 踏ん張り: 1 日 1 回、HP 1 で耐える
@@ -2594,7 +2601,7 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
           c["was_bound"] = True
           d.log("金縛りで体が動かなくなった")
         c["bound"] = True
-      d.use_potion()
+      d.use_potion(c["biggest"])
       if (
         dmg > 0 and not c["bound"] and d.skill("counter") and d.rng.random() < d.skill("counter")
       ):  # 返し技（金縛りの間は出ない）
