@@ -35,26 +35,31 @@
     "sturdy": {
       "name": "頑丈",
       "text": "打たれ強い（戦いでは、体力 × 1.19）",
+      "strong_stat": "hp",
       "mult": {"vit": 1.19}
     },
     "strong": {
       "name": "怪力",
       "text": "攻撃が強い（戦いでは、攻撃 × 1.2）",
+      "strong_stat": "atk",
       "mult": {"atk": 1.2}
     },
     "guard": {
       "name": "鉄壁",
       "text": "守りが固い（戦いでは、防御 × 1.19）",
+      "strong_stat": "def",
       "mult": {"def": 1.19}
     },
     "swift": {
       "name": "俊足",
       "text": "速く動き、手数が多い（戦いでは、素早さ × 1.2）",
+      "strong_stat": "spd",
       "mult": {"spd": 1.2}
     },
     "skilled": {
       "name": "技巧",
       "text": "会心の一撃が出やすい（戦いでは、器用さ × 1.19）",
+      "strong_stat": "dex",
       "mult": {"dex": 1.19}
     },
     "elusive": {

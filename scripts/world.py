@@ -1588,6 +1588,8 @@ def _check_combat(c: _Check):
     err(f"{where}: coef には {'・'.join(V2_COEF)}（正の数）を書いてください")
   elif any(coef[k] > 1 for k in ("spread", "crit_base", "crit_max", "evade_base", "evade_max")):
     err(f"{where}: coef の spread・crit_base・crit_max・evade_base・evade_max は 1 以下にしてください")
+  elif coef["hp_per_vit"] < 1:  # 能力は 1 より下にならないので、最大 HP が 0 にならないように
+    err(f"{where}: coef の hp_per_vit は 1 以上にしてください")
   levels = season.get("max_level") if isinstance(season.get("max_level"), int) else 0
   growth = v2.get("growth")
   for stat in V2_STATS:
@@ -1609,6 +1611,10 @@ def _check_combat(c: _Check):
       or any(k not in V2_STATS or not _num_ok(x) for k, x in mult.items())
     ):
       err(f"{where} の traits の {tid}: name・text（文字列）と mult（{{能力: 正の倍率}}）を書いてください")
+    elif (
+      t.get("strong_stat", "hp") not in REWARD_STATS
+    ):  # 同じ点数の装備を選ぶときに重んじる能力（#244。装備の能力の名前）
+      err(f"{where} の traits の {tid}: strong_stat は {'/'.join(REWARD_STATS)} のどれかにしてください")
   if v2.get("default_trait") not in traits:
     err(f"{where}: default_trait は traits のどれかにしてください")
   roster = v2.get("roster", {})
