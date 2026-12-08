@@ -666,7 +666,8 @@ class SiteTest(unittest.TestCase):
     row = html[html.index("<td>海坊主</td>") :].split("</tr>")[0]
     self.assertIn(f'<td class="num">{monk["max_hp"]}</td><td class="num">{monk["atk"]}</td>', row)
     self.assertNotIn('<td class="num">1160</td>', row)  # monsters.json の hp（経験値・お金の計算だけに使う）は出さない
-    self.assertIn("#441 で決め直す", html)
+    for panel in html.split('id="panel-')[1:]:  # 地方・海域のどのタブにも、仮の値だという注を出す
+      self.assertIn("#441 で決め直す", panel)
     self.assertIn('<th>名前</th><th class="num">Lv</th><th>生息地</th><th class="icon">性質</th>', html)
     self.assertIn('<td class="icon"><span class="tag">氷属性</span></td>', south)  # 雪狼（武具と同じ枠の札）
     for name in ("雪女", "だいだらぼっち", "大天狗"):  # 大物（長野・甲府の討伐の依頼）も 1 度ずつ

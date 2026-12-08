@@ -215,9 +215,7 @@ h2.hp-name{font-size:30px;line-height:1.2;margin:0 0 8px;border:0;padding:0;font
 .hp-sec h3 small{font-weight:normal;letter-spacing:0;margin-left:6px}
 .hp-sec ul{margin:0;padding-left:1.2em}
 .hp-sec p{margin:8px 0 0}
-.hp-stats,.hp-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
-.hp-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
-.hp-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+.hp-stats,.hp-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .hp-stat,.hp-tile,.hp-slot{padding:8px 6px;border-radius:8px;background:var(--bg);min-width:0}
 .hp-stat,.hp-tile{text-align:center}
 .hp-stat .k,.hp-tile .k,.hp-slot .k{font-size:12px;color:var(--sub)}
@@ -262,7 +260,6 @@ h2.hp-name{font-size:30px;line-height:1.2;margin:0 0 8px;border:0;padding:0;font
   .hp-head{grid-template-columns:1fr;justify-items:center;text-align:center}
   .hp-head .hp-chips,.hp-head .hp-facts{justify-content:center}
   .hp-head .hp-meter{text-align:left;width:100%}
-  .hp-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
   .hp-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
   .hn-side{width:34px;height:34px;opacity:.75}.hn-side svg{width:18px;height:18px}.hn-side.prev{left:2px}.hn-side.next{right:2px}
   body:has(.hn-side) main.wrap{padding-inline:38px}
@@ -1038,7 +1035,7 @@ def build_monsters(world: dict) -> str:
   def monster_row(mid: str) -> str:  # 物の怪の 1 行（大物・主の Lv は —。道の物の怪と Lv の意味が違うので）
     m = monsters[mid]
     trait = traits.get(m.get("trait"), {})
-    shown = {k: W.half_up(v) for k, v in game.battle_monster(world, m).items()} | {"exp": m["exp"], "gold": m["gold"]}
+    vals = {k: W.half_up(v) for k, v in game.battle_monster(world, m).items()} | {"exp": m["exp"], "gold": m["gold"]}
     hid = habitat(m)
     level = "—" if hid in HABITATS else m["level"]
     return (
@@ -1048,7 +1045,7 @@ def build_monsters(world: dict) -> str:
         f'<td class="icon"><span class="tag">{escape(trait["name"])}</span></td>' if trait else '<td class="icon"></td>'
       )
       + element_cell(world, m.get("element"))
-      + "".join(f'<td class="num">{shown[k]}</td>' for k in MONSTER_STATS)
+      + "".join(f'<td class="num">{vals[k]}</td>' for k in MONSTER_STATS)
       + "</tr>"
     )
 
@@ -1105,11 +1102,7 @@ def build_monsters(world: dict) -> str:
         '<div class="card"><p class="note">まだ開放されていません（この海域の航路は通れません）。'
         "下の物の怪は、航路を開放すると出ます。</p></div>"
       )
-    return (
-      card
-      + monster_table([monster_row(mid) for mid in members])
-      + '<p class="note">HP・攻・防は、性質の効果がかかる前の値です。</p></div>'
-    )
+    return card + monster_table([monster_row(mid) for mid in members]) + f'<p class="note">{MONSTER_NOTE}</p></div>'
 
   groups = area_groups(world, towns)
   guide = '<p class="note">性質・属性・素早さなどの説明は、<a href="guide.html">手引き</a>にまとめています。</p>'
@@ -1180,7 +1173,7 @@ QUEST_PICK_NAMES = {
 
 GEAR_NAMES = {
   "grow": "伸ばす（特性の得意な能力が上がるもの）",
-  "cover": "補う（特性の不得意な能力が上がるもの）",
+  "cover": "補う（特性の不得意な能力が上がるもの。今の特性には不得意がないので、無難と同じ）",
   "balance": "無難（能力の下がらないもの）",
 }
 
@@ -1634,7 +1627,7 @@ def build_guide(world: dict) -> str:
     (
       "物の怪の性質",
       table(("性質", "効果", "しくみ"), monster_traits)
-      + '<p class="note">物の怪のページの HP・攻・防は、性質の効果がかかる前の値</p>',
+      + '<p class="note">物の怪のページの HP・攻・防・速・器・見・気は、性質の効果がかかる前の値</p>',
     ),
   ]
   if elements:
