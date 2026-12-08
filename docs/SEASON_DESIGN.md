@@ -158,7 +158,6 @@ world/
   map.json             場所（町・野外・霊場の入口）と道
   monsters.json        敵の一覧
   items.json           武具の一覧
-  combat_v2.json       新しい戦いの計算の値（season.json の combat.rules が v2 のときだけ使う。#446）
   quests.json          依頼のひな形
   dungeons/<id>.json   霊場 1 つにつき 1 ファイル
 ```
@@ -232,8 +231,7 @@ world/
   "id": "h1", "name": "アリス",
   "season": 1, "season_day": 18, "day": 18,
   "last_date": "2026-12-18",
-  "hero": {"level": 12, "exp": 40, "max_hp": 120, "hp": 84, "base_atk": 38, "base_def": 15,
-           "gold": 340, "potions": 2},
+  "hero": {"level": 12, "exp": 40, "max_hp": 220, "hp": 84, "gold": 340, "potions": 2},
   "inventory": {"blue_flame_sword": 1, "iron_shield": 1, "miner_charm": 2},
   "place": "dg_ice_cave",
   "home_town": "town_snow",

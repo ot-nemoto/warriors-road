@@ -91,8 +91,7 @@
   "trait": "swift",
   "personality": "careful",
   "style": "hayate",
-  "hero": {"level": 12, "exp": 120, "max_hp": 118, "hp": 117, "base_atk": 24, "base_def": 15, "base_spd": 25, "base_dex": 20,
-           "gold": 1587, "potions": 3, "stored": 2},
+  "hero": {"level": 12, "exp": 120, "max_hp": 220, "hp": 217, "gold": 1587, "potions": 3, "stored": 2},
   "inventory": [{"id": "steel_sword", "skill": "pierce"}, {"id": "iron_sword", "skill": null}, {"id": "iron_shield", "skill": null}],
   "storage": [{"id": "wooden_helm", "skill": null}],
   "place": "edo",
@@ -115,7 +114,7 @@
 | `season` / `season_day` | 今のシーズンの番号（まだ一度も進めていなければ `null`。試しのシーズンは `0`。#383）/ そのシーズンで進めた日数 |
 | `day` | 通算の日数（シーズンをまたいで数える） |
 | `last_date` | 最後に進めた日（JST）。この日以前の日付では進めない（同じ日に再実行しても進まない） |
-| `hero` | レベル、経験値（次のレベルまでの途中の値）、HP、基本の最大 HP・攻撃力・防御力（装備なし）、所持金、丸薬、溜めた行動力（`stored`。シーズンが変わると 0） |
+| `hero` | レベル、経験値（次のレベルまでの途中の値）、HP、基本の最大 HP（装備なし。体力 × 10）、所持金、丸薬、溜めた行動力（`stored`。シーズンが変わると 0）。攻撃などの能力は書かず、レベル・特性・装備からその場で作る（#446。前の形式の `base_atk` などは、読み込むときに消す） |
 | `inventory` | 持っている装備（1 つずつ `{"id": 武具, "skill": スキルか null}`）。部位ごとに `season.json` の `carry` の数まで。**シーズンをまたいで持ち越す**。ふだん着ける装備は、持ち物から部位ごとにいちばん強いものを毎回選ぶ（状態には持たない）。前の形式（ID → 個数）も読める |
 | `stones` | 地方ごとの原石の個数（`{地方: 個数}`）。シーズンをまたいで持ち越す |
 | `shards` | 地方ごとの原石のかけらの個数（`{地方: 個数}`。町の鍛冶屋で `season.json` の `shards` の `per_stone` 個と `price` 文を払うと原石 1 個になり、その分を引く。1 日 1 回。#401・#408）。シーズンをまたいで持ち越す |
