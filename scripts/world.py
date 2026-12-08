@@ -1530,9 +1530,10 @@ def _num_ok(value, low: float = 0.0) -> bool:
 
 def road_forms(season: dict) -> dict:
   """道の物の怪の形（season.json の combat.monsters.road.forms。#453）。形が違えば空。"""
-  road = ((season.get("combat") or {}).get("monsters") or {}).get("road")
-  forms = road.get("forms") if isinstance(road, dict) else None
-  return forms if isinstance(forms, dict) else {}
+  node = season
+  for key in ("combat", "monsters", "road", "forms"):
+    node = node.get(key) if isinstance(node, dict) else None
+  return node if isinstance(node, dict) else {}
 
 
 def _check_combat(c: _Check):

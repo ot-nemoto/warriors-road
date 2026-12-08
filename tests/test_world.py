@@ -540,6 +540,8 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: forms(r).__setitem__("bad", 1), ["forms の bad"])
     self.assertError(lambda r: road_monster(r, "wild_dog").update(form="giant"), ["wild_dog", "form"])
     self.assertError(lambda r: den_lord(r).update(form="sturdy"), ["den_lord", "form"])  # 主・大物には形がない
+    # combat が壊れていても、物の怪の検査は最後まで動く（形は空として扱う）
+    self.assertError(lambda r: r["season"]["combat"].__setitem__("monsters", [1]), ["wild_dog", "form"])
 
   def test_every_road_monster_has_a_form(self):
     # 道の物の怪は、どれも形を書く（#453）。粘りは、再生・群れ・縛りの物の怪には付けない（Lv10 でも重くなりすぎる）
