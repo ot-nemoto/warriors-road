@@ -15,7 +15,7 @@
   {"id": "sever", "name": "断ち切り", "slot": "weapon", "text": "再生する物の怪の傷を断つ", "logic": "性質「再生」の物の怪が HP を戻さなくなる（何人かで戦うときは、誰か 1 人が持っていれば効く）", "counter": {"trait": "regen"}},
   {"id": "silence", "name": "口封じ", "slot": "weapon", "text": "仲間を呼ばせない", "logic": "性質「呼び寄せ」の物の怪が、仲間を呼ばない（倒したときの武器に付いていれば効く）", "counter": {"trait": "summon"}},
   {"id": "antidote", "name": "毒よけ", "slot": "helmet", "text": "毒にかからない", "logic": "毒の、倒したあとの HP の減りを 0 にする", "counter": {"trait": "poison"}},
-  {"id": "insight", "name": "見切り", "slot": "helmet", "text": "先手の物の怪の先手を許さない", "logic": "性質「先手」を打ち消す", "counter": {"trait": "first_strike"}},
+  {"id": "insight", "name": "機先", "slot": "helmet", "text": "先手の物の怪の先手を許さない", "logic": "性質「先手」を打ち消す", "counter": {"trait": "first_strike"}},
   {"id": "element_guard", "name": "魔除け", "slot": "helmet", "text": "属性のある物の怪の攻撃に強い", "logic": "属性のある物の怪から受けるダメージ × value（炎・氷・雷のどれでも）", "value": 0.77, "counter": {"element": true}},
   {"id": "focus", "name": "心眼", "slot": "helmet", "text": "会心の一撃が出やすい", "logic": "会心の確率を「器用さ ÷ 150」から「器用さ ÷ value」にする", "value": 120},
   {"id": "calm", "name": "平常心", "slot": "helmet", "text": "追い詰められても崩れない", "logic": "HP が 30% 未満のとき、受けるダメージ −value", "value": 2},
