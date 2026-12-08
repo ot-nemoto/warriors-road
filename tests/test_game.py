@@ -1476,7 +1476,7 @@ class PartyQuestTest(unittest.TestCase):
 
 
 class TraitTest(unittest.TestCase):
-  """物の怪の性質のうち、勝ったあとに効くもの（毒・盗み・化かし・呼び寄せなど）。戦いの中の性質は #447 で入れ直す。"""
+  """物の怪の性質のうち、勝ったあとに効くもの（毒・盗み・化かし・呼び寄せなど）。戦いの中の性質は SkillTraitCombatTest（#447）。"""
 
   def fight(self, trait, hp=None, potions=3, seed="t"):
     state = G.new_state(WORLD)
@@ -3618,6 +3618,10 @@ class SkillTraitCombatTest(unittest.TestCase):
   def test_wounded_hits_harder_below_half(self):
     pairs = [(self.fight(self.monster(), s)[1], self.fight(self.monster("wounded"), s)[1]) for s in range(30)]
     self.assert_never_worse(pairs)  # 乱数を引かないので、残り HP は性質がないときより多くならない
+    # 一撃で倒せる物の怪は、半分を切ったまま攻撃してこないので、手負いでも性質がないときと同じ
+    self.road(vit=0.01, dex=50)
+    for s in range(20):
+      self.assertEqual(self.fight(self.monster("wounded"), s)[:2], self.fight(self.monster(), s)[:2])
 
   def test_counter_skills_cancel_their_trait(self):
     # 乱数を引かない打ち消し（鎮め・断ち切り・精気封じ・見破り・護符）は、性質のない物の怪と同じ戦いになる
@@ -3646,10 +3650,14 @@ class SkillTraitCombatTest(unittest.TestCase):
     self.assert_better_on_average(pairs)
 
   def test_regen_and_drain_heal_the_monster(self):
-    # 再生 100%・精気吸い 100% なら、毎回 HP が戻るので、まず倒せない
+    # 再生 100% なら、毎回 HP が戻るので、まず倒せない（断ち切りがあれば倒せる）
     self.world["traits"]["regen"]["value"] = 1.0
     self.assertFalse(any(self.fight(self.monster("regen"), s)[0] for s in range(5)))
     self.assertTrue(all(self.fight(self.monster("regen"), s, ("sever",))[0] for s in range(5)))
+    # 精気吸い: 乱数を引かないので、残り HP は性質がないときより多くならず、戻った分だけ長い戦いになる
+    self.world["traits"]["drain"]["value"] = 1.0
+    pairs = [(self.fight(self.monster(), s)[1], self.fight(self.monster("drain"), s)[1]) for s in range(30)]
+    self.assert_never_worse(pairs)
 
   def test_first_strike_insight_and_first_move(self):
     # 一撃で倒し合う強さにすると、先に動いたほうが勝つ（器用さを上げて、どちらもかわせないようにする）
@@ -3705,7 +3713,7 @@ class SkillTraitCombatTest(unittest.TestCase):
     self.assertTrue(state["used_today"]["decoyed"])
     self.assertGreater(hp, self.fight(self.monster(), 1)[1])
     self.assertNotIn("身代わりが攻撃を受けた", self.fight(self.monster(), 1, ("decoy",), used={"decoyed": True})[2])
-    # 踏ん張り: 一撃で倒れるところを HP 1 で耐え、先駆けの次の一撃で倒す
+    # 踏ん張り: 先手の一撃で倒れるところを HP 1 で耐え、次の自分の一撃で倒す
     self.road(atk=50, vit=0.01, dex=50)
     won, hp, events, _ = self.fight(self.monster("first_strike"), 1, ("endure",))
     self.assertEqual((won, hp), (True, 1))

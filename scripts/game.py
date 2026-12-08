@@ -2462,6 +2462,7 @@ def party_battle(days: list[Day], monster: dict) -> bool:
       weapon, rate, s, accessory = d.pick_gear(monster)
       d.gear = [weapon, accessory, worn(d.world, d.state)["helmet"], worn(d.world, d.state)["shield"]]
       sk = d.skill
+      scale = s  # 戦いの規模 G・物差し P は、祟りで下げる前の能力で計算する（性質と同じく、狙った能力だけを変える）
       if d.cursed:  # 祟り: その日の残りの戦いは、攻撃が下がる（#370）
         s = dict(s, atk=s["atk"] * world["traits"]["curse"]["value"])
       guard = m["def"] * ((sk("vital_eye") or 1) if trait == "armored" else 1)  # 急所見（#412）
@@ -2472,6 +2473,7 @@ def party_battle(days: list[Day], monster: dict) -> bool:
           "accessory": accessory,
           "rate": rate,
           "s": s,
+          "scale": scale,
           "party": len(days),
           "guard": guard,  # このもののふが攻めるときの物の怪の防御
           "matk": base["atk"] if trait == "fierce" and sk("deflect") else m["atk"],  # 受け流し: 凶暴の増え分を 0
@@ -2528,8 +2530,8 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
   value = world["traits"].get(trait, {}).get("value")  # 手負い・再生・幻・金縛り・精気吸いの倍率・割合・確率
   hp = full = m["max_hp"]
   big = W.HERO_STATS
-  G = math.sqrt(_gmean([c["s"] for c in sides], big) * _gmean([base], big))
-  P = math.sqrt(_gmean([c["s"] for c in sides], ("dex", "eva")) * _gmean([base], ("dex", "eva")))
+  G = math.sqrt(_gmean([c["scale"] for c in sides], big) * _gmean([base], big))
+  P = math.sqrt(_gmean([c["scale"] for c in sides], ("dex", "eva")) * _gmean([base], ("dex", "eva")))
   mon = {"s": m, "monster": True}
   actors = [*sides, mon]
   for a in actors:

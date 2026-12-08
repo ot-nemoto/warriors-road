@@ -40,7 +40,7 @@
   {"id": "calm_beast", "name": "鎮め", "slot": "shield", "text": "手負いの物の怪の荒れを鎮める", "logic": "性質「手負い」の攻撃の増え分を 0 にする", "counter": {"trait": "wounded"}},
   {"id": "seal_drain", "name": "精気封じ", "slot": "shield", "text": "精気を吸わせない", "logic": "性質「精気吸い」の物の怪が、攻撃で HP を戻さなくなる（受けたもののふが持っていれば効く）", "counter": {"trait": "drain"}},
   {"id": "zanshin", "name": "残心", "slot": "shield", "text": "会心の一撃のあとも隙を見せない", "logic": "会心の一撃を出したら、そのあと物の怪が次にこのもののふを攻撃するときのダメージを value 倍にする", "value": 0.5},
-  {"id": "light_step", "name": "身軽", "slot": "shield", "text": "軽い身のこなしで先に動く", "logic": "続けてもう 1 回攻撃するかを決めるときだけ、素早さを value 倍として比べる", "value": 1.05},
+  {"id": "light_step", "name": "身軽", "slot": "shield", "text": "身のこなしが軽く、続けて攻撃しやすい", "logic": "続けてもう 1 回攻撃するかを決めるときだけ、素早さを value 倍として比べる", "value": 1.05},
   {"id": "anti_theft", "name": "盗みよけ", "slot": "accessory", "text": "お金を盗まれない", "logic": "性質「盗み」で銭を盗まれる確率を 0% にする", "counter": {"trait": "thief"}},
   {"id": "first_move", "name": "先駆け", "slot": "accessory", "text": "最初に必ず攻撃する", "logic": "戦いの始まりに、もののふが最初に動く（性質「先手」の物の怪は、その前に動く）"},
   {"id": "decoy", "name": "身代わり", "slot": "accessory", "text": "1 度だけ攻撃を肩代わりする", "logic": "1 日 1 回、受けたダメージを 0 にする"},
