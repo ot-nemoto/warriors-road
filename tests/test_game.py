@@ -3457,9 +3457,14 @@ class NewCombatTest(unittest.TestCase):
 
     state = self.hero("h1", trait="skilled", gear=("silkvine_charm",))
     self.assertIn("能力", website.hero_stats(self.world, state))
-    line = next(x for x in view.build_text(self.world, state).splitlines() if x.startswith("攻撃 "))
+    line = next(x for x in view.build_text(self.world, state).splitlines() if x.startswith("最大HP "))
     self.assertNotIn(".", line)  # 能力は整数で出す
-    self.assertIn("器用さ 33", line)  # 技巧: 器用さ 27 × 1.19 ＋ 千手の御守（器用さ +1）＝ 33.1
+    self.assertIn("器用さ 33（基本 32）", line)  # 技巧: 器用さ 27 × 1.19 ＋ 千手の御守（器用さ +1）＝ 33.1
+    for name in ("体力", "攻撃", "防御", "素早さ", "見切り", "気力"):  # 7 つの能力（#449）
+      self.assertIn(f"{name} ", line)
+    page = website.hero_stats(self.world, state)
+    for name in ("最大HP", "体力", "見切り", "気力"):
+      self.assertIn(f'<div class="k">{name}</div>', page)
 
   def test_traits_keep_the_stat_they_grow(self):
     # 性格の「伸ばす」で装備を選ぶときの、特性の得意な能力（#244）

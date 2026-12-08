@@ -216,6 +216,7 @@ h2.hp-name{font-size:30px;line-height:1.2;margin:0 0 8px;border:0;padding:0;font
 .hp-sec ul{margin:0;padding-left:1.2em}
 .hp-sec p{margin:8px 0 0}
 .hp-stats,.hp-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.hp-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
 .hp-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
 .hp-stat,.hp-tile,.hp-slot{padding:8px 6px;border-radius:8px;background:var(--bg);min-width:0}
 .hp-stat,.hp-tile{text-align:center}
@@ -261,7 +262,7 @@ h2.hp-name{font-size:30px;line-height:1.2;margin:0 0 8px;border:0;padding:0;font
   .hp-head{grid-template-columns:1fr;justify-items:center;text-align:center}
   .hp-head .hp-chips,.hp-head .hp-facts{justify-content:center}
   .hp-head .hp-meter{text-align:left;width:100%}
-  .hp-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .hp-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
   .hp-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
   .hn-side{width:34px;height:34px;opacity:.75}.hn-side svg{width:18px;height:18px}.hn-side.prev{left:2px}.hn-side.next{right:2px}
   body:has(.hn-side) main.wrap{padding-inline:38px}
@@ -496,7 +497,7 @@ def build_heroes(world: dict, entries: list[tuple[dict, dict]], today: date) -> 
       (f'<div class="card hcard">{por}<div class="txt">' if por else '<div class="card">')
       + f'<h3><a href="{hero_href(h["id"])}">{escape(store.full_name(h))}</a> '
       f"Lv.{hero['level']}</h3><div>{escape(view.location(world, s))}</div>"
-      f"<div>HP {hero['hp']}/{st['max_hp']}　攻{st['atk']} 防{st['def']} 速{st['spd']} 器{st['dex']}　{hero['gold']}文</div>"
+      f"<div>HP {hero['hp']}/{st['max_hp']}　{view.stat_line(st)}　{hero['gold']}文</div>"
       f"<div>"
       f"特性: {escape(game.hero_trait(world, s).get('name', '-'))}　"
       f"性格: {escape(game.personality(world, s).get('name', '-'))}　"
@@ -901,8 +902,14 @@ def build_items(world: dict) -> str:
 
 
 # ---- 物の怪 ---------------------------------------------------------------------------------
-MONSTER_STATS = ("hp", "atk", "def", "spd", "dex", "exp", "gold")  # 物の怪のページの強さの列（Lv は名前の右に出す）
-MONSTER_STAT_NAMES = ("HP", "攻", "防", "速", "器", "EXP", "文")
+# 物の怪のページの強さの列（Lv は名前の右に出す）。能力は戦いの能力（game.battle_monster。性質の効果をかける前。#449）、
+# EXP・文は倒したときの経験値とお金
+MONSTER_STATS = ("max_hp", "atk", "def", "spd", "dex", "eva", "ki", "exp", "gold")
+MONSTER_STAT_NAMES = ("HP", "攻", "防", "速", "器", "見", "気", "EXP", "文")
+MONSTER_NOTE = (  # 物の怪の表の注（#449）
+  "HP・攻・防・速・器・見・気は、戦いの能力で、性質の効果がかかる前の値です（たとえば「硬い」は戦いで防御が上がります。"
+  "性質のしくみは手引き）。今は仮の値で、Lv と、道の物の怪・大物・主の別だけで決まります（#441 で決め直す）。"
+)
 
 
 def terrain_label(terrain: str) -> str:
@@ -1004,7 +1011,7 @@ def build_monsters(world: dict) -> str:
       return (
         f'<div class="card">{note}下の物の怪は、この地方を開放すると道に出ます。</p></div>'
         + monster_table([monster_row(mid) for mid in later])
-        + '<p class="note">HP・攻・防は、性質の効果がかかる前の値です。</p></div>'
+        + f'<p class="note">{MONSTER_NOTE}</p></div>'
       )
     elites = [
       q["monster"]
@@ -1019,8 +1026,7 @@ def build_monsters(world: dict) -> str:
     shown.update(habitat(monsters[m]) for m in road + others)
     rows = [monster_row(mid) for mid in road + others]
     return (
-      monster_table(rows)
-      + '<p class="note">HP・攻・防は、性質の効果がかかる前の値です（たとえば「硬い」は戦いで守りが固くなります）。'
+      monster_table(rows) + f'<p class="note">{MONSTER_NOTE}'
       "道で出会うのは、道の両端の町がある地方の物の怪のうち、道の地形（街道の円グラフ）に住み、もののふの Lv に近い物の怪です"
       "（航路では、その海域の物の怪。海域のタブ）"
       '（<a href="guide.html">手引き</a>）。'
@@ -1032,6 +1038,7 @@ def build_monsters(world: dict) -> str:
   def monster_row(mid: str) -> str:  # 物の怪の 1 行（大物・主の Lv は —。道の物の怪と Lv の意味が違うので）
     m = monsters[mid]
     trait = traits.get(m.get("trait"), {})
+    shown = {k: W.half_up(v) for k, v in game.battle_monster(world, m).items()} | {"exp": m["exp"], "gold": m["gold"]}
     hid = habitat(m)
     level = "—" if hid in HABITATS else m["level"]
     return (
@@ -1041,7 +1048,7 @@ def build_monsters(world: dict) -> str:
         f'<td class="icon"><span class="tag">{escape(trait["name"])}</span></td>' if trait else '<td class="icon"></td>'
       )
       + element_cell(world, m.get("element"))
-      + "".join(f'<td class="num">{m[k]}</td>' for k in MONSTER_STATS)
+      + "".join(f'<td class="num">{shown[k]}</td>' for k in MONSTER_STATS)
       + "</tr>"
     )
 
@@ -1447,7 +1454,7 @@ def build_guide(world: dict) -> str:
 
   coef = cfg["combat"]["coef"]
   per_vit = coef["hp_per_vit"]
-  stats = [  # 戦いの計算は #438 の仕様（くわしい説明は #449 で書く）
+  stats = [  # 戦いの計算は #438 の仕様
     ("HP", f"0 になると力尽きる。最大 HP は体力 × {per_vit:g}"),
     ("体", "体力。最大 HP が決まる"),
     ("攻", "攻撃。与えるダメージが増える（相手の防御との比）"),
@@ -1468,7 +1475,6 @@ def build_guide(world: dict) -> str:
       tag(t["name"]),
       escape(t.get("text", "")),
       escape(stat_names.get(t.get("strong_stat"), "-")),
-      escape(stat_names.get(t.get("weak_stat"), "-")),
     )
     for t in cfg["hero_traits"].values()
   ]
@@ -1618,9 +1624,9 @@ def build_guide(world: dict) -> str:
     ),
     (
       "もののふの特性",
-      table(("特性", "効果", "得意", "不得意"), hero_traits)
+      table(("特性", "効果", "得意"), hero_traits)
       + '<p class="note">旅立ちのときに抽選で決まり、シーズンが変わっても変わらない。'
-      "得意・不得意は、同じ点数の装備のどれを選ぶかに使う（伸ばすか補うかは性格で決まる）</p>",
+      "得意は、同じ点数の装備のどれを選ぶかに使う（性格が「伸ばす」のとき）</p>",
     ),
     ("もののふの性格", personality_table(world, table)),
     ("もののふの流派", style_table(world, table)),
@@ -1919,7 +1925,16 @@ def build_training(world: dict, report: dict | None) -> str:
 # ---- もののふの詳細 ---------------------------------------------------------------------------
 # もののふのページ（#378）。毎日の実行のログ（view.build_text）と同じ情報を、カードとバーで見せる
 JOURNAL_OPEN_DAYS = 7  # 冒険の記録のうち、開いて出す日数（それより前は「もっと見る」で開く）
-HERO_STAT_NAMES = {"atk": "攻撃", "def": "防御", "max_hp": "最大HP", "spd": "素早さ", "dex": "器用さ"}
+HERO_STAT_NAMES = {  # もののふの詳細ページの能力（最大 HP と 7 つの能力。#449）
+  "max_hp": "最大HP",
+  "vit": "体力",
+  "atk": "攻撃",
+  "def": "防御",
+  "spd": "素早さ",
+  "dex": "器用さ",
+  "eva": "見切り",
+  "ki": "気力",
+}
 
 
 def pips(icon: str, have: int, slots: int) -> str:

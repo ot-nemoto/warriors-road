@@ -86,10 +86,26 @@ def personality_text(world: dict, state: dict) -> str:
   return text + f"  流派: {st.get('name', '-')}" + stored
 
 
+STAT_SHORT = {"vit": "体", "atk": "攻", "def": "防", "spd": "速", "dex": "器", "eva": "見", "ki": "気"}
+STAT_LONG = {
+  "vit": "体力",
+  "atk": "攻撃",
+  "def": "防御",
+  "spd": "素早さ",
+  "dex": "器用さ",
+  "eva": "見切り",
+  "ki": "気力",
+}
+
+
+def stat_line(s: dict) -> str:
+  """7 つの能力を短い名前で並べる（体9 攻10 防9 …。#449）。"""
+  return " ".join(f"{name}{s[k]}" for k, name in STAT_SHORT.items())
+
+
 def item_power(item: dict, world: dict | None = None) -> str:
   """装備の性能（攻+2 防+1.5 体+1 速-0.5 炎 など）。world を渡すと、属性を名前で出す。"""
-  names = {"vit": "体", "atk": "攻", "def": "防", "spd": "速", "dex": "器", "eva": "見", "ki": "気"}
-  parts = [f"{names[k]}{item[k]:+g}" for k in W.HERO_STATS if item.get(k)]
+  parts = [f"{STAT_SHORT[k]}{item[k]:+g}" for k in W.HERO_STATS if item.get(k)]
   if item.get("element"):
     parts.append((world or {}).get("elements", {}).get(item["element"], {}).get("name", item["element"]) + "属性")
   return " ".join(parts)
@@ -155,8 +171,8 @@ def build_text(world: dict, state: dict) -> str:
       else f"経験値 {hero['exp']}/{game.exp_need(world, hero['level'])}"
     )
     + f"  丸薬: {hero['potions']}",
-    f"攻撃 {s['atk']}（基本 {base['atk']}）  防御 {s['def']}（基本 {base['def']}）  "
-    f"最大HP {s['max_hp']}（基本 {base['max_hp']}）  素早さ {s['spd']}  器用さ {s['dex']}",
+    f"最大HP {s['max_hp']}（基本 {base['max_hp']}）  "
+    + "  ".join(f"{name} {s[k]}（基本 {base[k]}）" for k, name in STAT_LONG.items()),
     trait_text(world, state),
     personality_text(world, state),
     "",
