@@ -434,10 +434,13 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["elements"]["flame"].update(strong=["ice"]), ["elements", "flame"])  # 落ちずに返す
     self.assertError(lambda r: r["monsters"][0].update(element=["flame"]), ["wild_dog", "element"])
     self.assertError(lambda r: r["season"]["element_rates"].pop("weak"), ["element_rates"])
-    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(growth={"atk": "2"}), ["strong", "growth"])
-    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(growth={"luck": 1}), ["strong", "growth"])
+    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(mult={"atk": "2"}), ["strong", "mult"])
+    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(mult={"hp": 1.2}), ["strong", "mult"])
+    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].pop("mult"), ["strong", "mult"])
     self.assertError(lambda r: r["season"]["growth"]["atk"].pop(), ["growth", "atk"])  # 最大レベルの数だけ要る
     self.assertError(lambda r: r["season"]["growth"]["def"].__setitem__(5, 1), ["growth", "def"])  # 下がらない
+    self.assertError(lambda r: r["season"]["growth"]["ki"].pop(), ["growth", "ki"])  # 7 つの能力すべて（#446）
+    self.assertError(lambda r: r["season"]["growth"].update(hp=[1] * 20), ["growth"])
     self.assertError(lambda r: r["monsters"][0].update(dex=-1), ["wild_dog", "dex"])
     self.assertError(lambda r: r["season"].pop("max_level"), ["max_level"])
     self.assertError(lambda r: r["season"]["level_up"].pop("steep_from"), ["level_up", "steep_from"])
@@ -503,9 +506,15 @@ class ValidateTest(unittest.TestCase):
     self.assertError(both, ["thief", "score"])
     self.assertError(both, ["thief", "gold_rate"])
 
-  def test_critical_is_checked(self):
-    self.assertError(lambda r: r["season"]["critical"].update(dex_divisor=0), ["critical"])
-    self.assertError(lambda r: r["season"].pop("critical"), ["critical"])
+  def test_combat_is_checked(self):
+    # 戦いの計算の係数と、物の怪の仮の能力の作り方（season.json の combat。#446）
+    self.assertError(lambda r: r["season"]["combat"]["coef"].pop("damage"), ["combat.coef"])
+    self.assertError(lambda r: r["season"]["combat"]["coef"].update(spread=1.5), ["combat.coef", "1 以下"])
+    self.assertError(lambda r: r["season"]["combat"]["coef"].update(hp_per_vit=0.5), ["hp_per_vit"])
+    self.assertError(lambda r: r["season"]["combat"]["coef"].update(damage=True), ["combat.coef"])
+    self.assertError(lambda r: r["season"]["combat"]["monsters"]["elite"].pop("level_offset"), ["monsters の elite"])
+    self.assertError(lambda r: r["season"]["combat"]["monsters"]["boss"]["mult"].update(hp=2), ["monsters の boss"])
+    self.assertError(lambda r: r["season"].pop("combat"), ["combat"])
 
   def test_boss_needs_a_dungeon(self):
     self.assertError(lambda r: den_lord(r).update(boss="edo"), ["den_lord", "boss"])
@@ -719,8 +728,10 @@ class ValidateTest(unittest.TestCase):
     self.assertEqual(cfg["max"], {"common": 1, "rare": 2, "epic": 2, "legendary": 3})  # 珍しさごとの上限
     for iid, it in WORLD["items"].items():
       self.assertTrue(0 <= W.item_points(it, cfg) <= cfg["max"][it["rarity"]] + 1e-9, iid)
-    self.assertAlmostEqual(W.item_points({"atk": 2, "spd": -2}, cfg), 1)  # マイナスも同じ点数で引く（速 0.5）
-    self.assertAlmostEqual(W.item_points({"hp": 5, "def": 2, "spd": 2, "dex": 5}, cfg), 4)  # どれも 1 点ぶん
+    self.assertEqual(set(cfg["weights"].values()), {1})  # どの能力も +1 で 1 点（#439）
+    self.assertAlmostEqual(W.item_points({"atk": 2, "spd": -1}, cfg), 1)  # マイナスも同じ点数で引く
+    self.assertAlmostEqual(W.item_points({"vit": 1, "def": 1, "spd": 1, "dex": 1}, cfg), 4)
+    self.assertAlmostEqual(W.item_points({"def": 0.5, "eva": 0.5, "ki": 1}, cfg), 2)
     self.assertEqual(cfg["element"], 1)
     self.assertAlmostEqual(W.item_points({"atk": 1, "element": "flame"}, cfg), 2)  # 属性は 1 点
     self.assertAlmostEqual(W.item_points(WORLD["items"]["crimson_grass_charm"], cfg), 1)
@@ -731,7 +742,7 @@ class ValidateTest(unittest.TestCase):
     self.assertError(strong_common, ["iron_sword", "点数 2", "common", "0〜1"])
 
     def minus_common(r):
-      next(i for i in r["items"] if i["id"] == "iron_axe")["atk"] = 0  # 速 -2 だけで -1 点
+      next(i for i in r["items"] if i["id"] == "iron_axe")["atk"] = 0  # 速 -1 だけで -1 点
 
     self.assertError(minus_common, ["iron_axe", "点数 -1"])
 
@@ -881,9 +892,9 @@ class ValidateTest(unittest.TestCase):
     )
 
     def bad_hero(r):
-      del r["season"]["hero"]["max_hp"]
+      del r["season"]["hero"]["gold"]
 
-    self.assertError(bad_hero, ["hero", "max_hp"])
+    self.assertError(bad_hero, ["hero", "gold"])
 
     def bad_rate(r):
       r["season"]["potion"]["heal_rate"] = 2
@@ -1047,54 +1058,22 @@ class BrokenDataTest(unittest.TestCase):
       self.assertIn("map.json", str(cm.exception))
 
 
-class CombatV2DataTest(unittest.TestCase):
-  """戦いの計算の切り替え（season.json の combat.rules）と、新しい計算の値（combat_v2.json）の検証（#446）。"""
+class ItemStatsTest(unittest.TestCase):
+  """武具の能力の増減（7 つの能力。小数でよい。#446）。"""
 
-  def test_default_is_classic(self):
-    self.assertEqual(WORLD["combat"], "classic")
-    self.assertEqual(W.combat_rules({}), "classic")  # 書かなければ今の計算
-    self.assertEqual(W.combat_rules({"combat": {"rules": "v2"}}), "v2")
-
-  def test_rules_must_be_known(self):
-    errors = errors_after(lambda r: r["season"].update(combat={"rules": "v3"}))
-    self.assertTrue(any("combat" in e for e in errors), errors)
-
-  def test_v2_needs_the_file(self):
-    def change(r):
-      r["season"]["combat"] = {"rules": "v2"}
-      r["combat_v2"] = None
-
-    self.assertTrue(any("combat_v2.json を置いて" in e for e in errors_after(change)))
-    self.assertEqual(errors_after(lambda r: r["season"].update(combat={"rules": "v2"})), [])
-
-  def test_coef_and_growth(self):
-    self.assertTrue(any("coef" in e for e in errors_after(lambda r: r["combat_v2"]["coef"].pop("damage"))))
-    self.assertTrue(any("1 以下" in e for e in errors_after(lambda r: r["combat_v2"]["coef"].update(spread=1.5))))
-    self.assertTrue(
-      any("hp_per_vit" in e for e in errors_after(lambda r: r["combat_v2"]["coef"].update(hp_per_vit=0.5)))
-    )
-    errors = errors_after(lambda r: r["combat_v2"]["traits"]["strong"].update(strong_stat="eva"))
-    self.assertTrue(any("strong_stat" in e for e in errors), errors)  # 装備の能力の名前（hp/atk/def/spd/dex）
-    errors = errors_after(lambda r: r["combat_v2"]["growth"]["ki"].pop())
-    self.assertTrue(any("growth の ki" in e for e in errors), errors)
-
-  def test_traits_and_roster(self):
-    errors = errors_after(lambda r: r["combat_v2"]["traits"]["strong"]["mult"].update(hp=1.2))
-    self.assertTrue(any("traits の strong" in e for e in errors), errors)  # 能力は 7 つのどれか
-    self.assertTrue(any("roster" in e for e in errors_after(lambda r: r["combat_v2"]["roster"].update(h1="lucky"))))
-    errors = errors_after(lambda r: r["combat_v2"].update(default_trait="lucky"))
-    self.assertTrue(any("default_trait" in e for e in errors), errors)
-
-  def test_monsters_and_items(self):
-    errors = errors_after(lambda r: r["combat_v2"]["monsters"]["elite"].pop("level_offset"))
-    self.assertTrue(any("monsters の elite" in e for e in errors), errors)
-    errors = errors_after(lambda r: r["combat_v2"]["monsters"]["overrides"].update(nobody={k: 1 for k in W.V2_STATS}))
-    self.assertTrue(any("nobody" in e for e in errors), errors)
-    errors = errors_after(lambda r: r["combat_v2"]["monsters"]["overrides"].update(wild_dog={"vit": 1}))
-    self.assertTrue(any("7 つの能力すべて" in e for e in errors), errors)  # 物の怪は 7 つとも書く
-    self.assertEqual(errors_after(lambda r: r["combat_v2"]["items"]["overrides"].update(iron_sword={"eva": 1})), [])
-    errors = errors_after(lambda r: r["combat_v2"]["items"]["from"].update(hp=["mp", 1]))
-    self.assertTrue(any("from" in e for e in errors), errors)
+  def test_items_use_the_seven_stats(self):
+    for it in RAW["items"]:
+      self.assertNotIn("hp", it, it["id"])  # HP は体力（vit）にした
+    self.assertEqual(errors_after(lambda r: r["items"][0].update(atk=0.5, eva=0.5)), [])  # 見切りも、小数も書ける
+    errors = errors_after(lambda r: r["items"][0].update(hp=5))
+    self.assertTrue(any("hp はもう使いません" in e for e in errors), errors)
+    errors = errors_after(lambda r: r["items"][0].update({"def": -1}))
+    self.assertTrue(any("def は 0 以上の数" in e for e in errors), errors)
+    self.assertFalse(
+      any("spd" in e for e in errors_after(lambda r: r["items"][0].update(spd=-0.5)))
+    )  # 素早さは減らせる
+    errors = errors_after(lambda r: r["items"][0].update(atk="2"))
+    self.assertTrue(any("atk は 0 以上の数" in e for e in errors), errors)
 
 
 if __name__ == "__main__":

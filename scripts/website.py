@@ -810,7 +810,15 @@ def item_rows(world: dict) -> dict[str, list[dict]]:
 
 
 SLOT_EMOJI = {"weapon": "⚔️", "helmet": "🪖", "shield": "🥋", "accessory": "📿"}  # 部位の名前の先頭に付ける
-ITEM_STATS = (("hp", "HP"), ("atk", "攻"), ("def", "防"), ("spd", "速"), ("dex", "器"))  # 武具ページの能力の列
+ITEM_STATS = (  # 武具ページの能力の列（#446）
+  ("vit", "体"),
+  ("atk", "攻"),
+  ("def", "防"),
+  ("spd", "速"),
+  ("dex", "器"),
+  ("eva", "見"),
+  ("ki", "気"),
+)
 
 
 def slot_label(slot: str) -> str:
@@ -825,10 +833,10 @@ def town_pill(world: dict, town: str) -> str:
   return f'<a class="pill" href="towns.html#{escape(town)}">{escape(label)}</a>'
 
 
-def stat_cell(value: int) -> str:
+def stat_cell(value: float) -> str:
   """能力の値の欄（装備で増える・減る値なので +7・-1 のように符号を付ける。マイナスは赤字、0 は薄く）。"""
   cls = "num minus" if value < 0 else "num zero" if value == 0 else "num"
-  return f'<td class="{cls}">{value:+d}</td>' if value else f'<td class="{cls}">0</td>'
+  return f'<td class="{cls}">{value:+g}</td>' if value else f'<td class="{cls}">0</td>'
 
 
 def element_cell(world: dict, element: str | None) -> str:
@@ -1437,25 +1445,24 @@ def build_guide(world: dict) -> str:
   def tag(name: str) -> str:
     return f'<span class="tag">{escape(name)}</span>'
 
-  hp1, hp_up = cfg["hero"]["max_hp"], cfg["level_up"]["hp"]
-  crit = cfg["critical"]
-  stats = [
-    (
-      "HP",
-      f"体力。0 になると力尽きる。Lv1 で {hp1}、レベルが上がるごとに +{hp_up}（Lv{lv_max} で {hp1 + hp_up * (lv_max - 1)}。"
-      "特性で変わる）",
-    ),
-    ("攻", "攻撃。与えるダメージが増える"),
-    ("防", "防御。受けるダメージが減る（相手の攻撃から、防御の半分を引く）"),
-    ("速", "素早さ。先に攻撃できるか、2 回攻撃できるかが決まる"),
-    ("器", f"器用さ。会心の一撃の出やすさ（器用さ ÷ {crit['dex_divisor']} の確率）"),
+  coef = cfg["combat"]["coef"]
+  per_vit = coef["hp_per_vit"]
+  stats = [  # 戦いの計算は #438 の仕様（くわしい説明は #449 で書く）
+    ("HP", f"0 になると力尽きる。最大 HP は体力 × {per_vit:g}"),
+    ("体", "体力。最大 HP が決まる"),
+    ("攻", "攻撃。与えるダメージが増える（相手の防御との比）"),
+    ("防", "防御。受けるダメージが減る"),
+    ("速", "素早さ。相手より速いと、続けてもう 1 回攻撃することがある"),
+    ("器", "器用さ。会心の一撃の出やすさ"),
+    ("見", "見切り。相手の攻撃をかわす"),
+    ("気", "気力。長い戦いで疲れにくい（動く間隔がのびにくい）"),
   ]
-  names = {"atk": "攻", "def": "防", "spd": "速", "dex": "器"}
+  names = dict(ITEM_STATS)
   stat_note = (
-    "・".join(f"{names[k]}は Lv1 で {growth[k][0]}、Lv{lv_max} で {growth[k][-1]}" for k in names if k in growth)
-    + "。伸びる時期は能力ごとに違い、特性で伸び方が変わる。装備でも増える・減る"
+    "・".join(f"{names[k]}は Lv1 で {growth[k][0]:g}、Lv{lv_max} で {growth[k][-1]:g}" for k in names if k in growth)
+    + "。特性で倍率がかかる。装備でも増える・減る"
   )
-  stat_names = {"hp": "HP", "atk": "攻", "def": "防", "spd": "速", "dex": "器"}
+  stat_names = dict(ITEM_STATS)
   hero_traits = [
     (
       tag(t["name"]),
@@ -1478,13 +1485,14 @@ def build_guide(world: dict) -> str:
     if d.get("shift")
   )
   rules = [
-    ("ダメージ", "攻撃 − 相手の防御 ÷ 2（少しだけ上下する。1 より小さくはならない）"),
+    ("ダメージ", "攻撃 ÷ 相手の防御 に比べて決まる（上下に幅がある。1 より小さくはならない）"),
     (
       "会心の一撃",
-      f"器用さ ÷ {crit['dex_divisor']} の確率で、ダメージが {crit['multiplier']} 倍になる。物の怪にも器用さがある",
+      f"器用さが相手より高いほど出やすい。ダメージが {coef['crit_mult']:g} 倍になる。物の怪にも器用さがある",
     ),
-    ("先に攻撃", "素早いほうが先に攻撃する。性質「先手」の物の怪は、素早さに関係なく先に攻撃する"),
-    ("2 回攻撃", "相手の 2 倍以上素早ければ、1 回の番に 2 回攻撃する（物の怪も同じ）"),
+    ("かわす", "見切りが相手の器用さより高いほど、相手の攻撃をかわしやすい"),
+    ("動く順", "戦いの始まりは順不同。動くたびに疲れて次に動くまでの間がのびる（気力が高いほどのびにくい）"),
+    ("続けて攻撃", "相手より素早ければ、1 回の番にもう 1 回攻撃することがある（差が大きいほど出やすい。物の怪も同じ）"),
     (
       "何体かと戦う",
       "討伐の依頼で物の怪が何体かいたら、1 行動のなかで 1 体ずつ続けて戦う（HP は減ったまま次へ。道の戦いは 1 体だけ）。"
@@ -1586,15 +1594,16 @@ def build_guide(world: dict) -> str:
   ]
   level_rows = "".join(
     f'<tr><td class="num">Lv{lv}</td>'
-    + "".join(f'<td class="num">{v}</td>' for v in (b["max_hp"], b["atk"], b["def"], b["spd"], b["dex"]))
+    + f'<td class="num">{game.hp_of(world, b["vit"])}</td>'
+    + "".join(f'<td class="num">{W.half_up(b[k])}</td>' for k, _ in ITEM_STATS)
     + f'<td class="num">{game.exp_need(world, lv) if lv < lv_max else "—"}</td>'
     + "</tr>"
     for lv in range(1, lv_max + 1)
-    for b in [game.base_stats(world, None, lv)]
+    for b in [game.level_stats(world, None, lv)]
   )
   level_table = (
     '<div class="scroll"><table class="levels"><tr><th class="num">Lv</th>'
-    + "".join(f'<th class="num">{h}</th>' for h in ("HP", "攻", "防", "速", "器", "次の Lv まで"))
+    + "".join(f'<th class="num">{h}</th>' for h in ("HP", *(n for _, n in ITEM_STATS), "次の Lv まで"))
     + "</tr>"
     + level_rows
     + "</table></div>"
@@ -1604,7 +1613,7 @@ def build_guide(world: dict) -> str:
       "能力",
       table(("能力", "説明"), stats)
       + f'<p class="note">{escape(stat_note)}</p>'
-      + '<h4 class="sub">レベルごとの能力（特性の倍率がかかる前の値。強運のもののふと同じ。ほかの特性と装備で変わる）と、'
+      + '<h4 class="sub">レベルごとの能力（特性の倍率がかかる前の値。特性と装備で変わる）と、'
       "次のレベルまでに要る経験値</h4>" + level_table,
     ),
     (
@@ -1655,7 +1664,7 @@ def build_guide(world: dict) -> str:
   sample = next((i for i in items if any(i.get(k, 0) < 0 for k, _ in ITEM_STATS)), items[0])
   parts = [(labels[k], sample[k], points["weights"][k] * sample[k]) for k, _ in ITEM_STATS if sample.get(k)]
   example = (
-    f"例: {sample['name']}（{'・'.join(f'{n} {v:+d}' for n, v, _ in parts)}）は "
+    f"例: {sample['name']}（{'・'.join(f'{n} {v:+g}' for n, v, _ in parts)}）は "
     + " ".join(f"{'−' if p < 0 else '+'} {abs(p):g}" for _, _, p in parts).lstrip("+ ")
     + f" = {W.item_points(sample, points):g} 点"
   )
@@ -1834,7 +1843,7 @@ def build_guide(world: dict) -> str:
       + "<p>宝箱を 1 つ開けたときの中身の割合（行ごとに合計 100%）。1 行動あたりの確率は、宝箱の確率 × 中身の割合。"
       "宝箱から出る武具と原石は散策した町、または出発した町で決まる。</p>"
       + table(("通常依頼の達成報告1回", "★★武具"), quest_loot)
-      + "<p>依頼から出る★★武具は依頼元の町で決まる。特性（強運）を考えない確率。</p>"
+      + "<p>依頼から出る★★武具は依頼元の町で決まる。</p>"
       + table(("討伐成功1回", "一行の褒美", "各自の確率"), party_loot)
       + "<p>原石を受け取る人は参加者の中から均等に決める。原石の地方と武具の候補は依頼元の町で決まる。</p>"
       + '<h4 class="sub">原石のかけら</h4>'

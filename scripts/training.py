@@ -31,7 +31,7 @@ def make_hero(
   state["personality"] = personality
   state["style"] = None  # 流派のないもののふ（優先スキルなし。#414）
   state["hero"]["level"] = level
-  game.set_base_stats(world, state)  # レベルと特性で決まる能力（レベルアップを繰り返したのと同じ）
+  game.set_max_hp(world, state)  # レベルと特性で決まる最大 HP（レベルアップを繰り返したのと同じ）
   state["inventory"] = [{"id": g.partition(":")[0], "skill": g.partition(":")[2] or None} for g in gear]
   state["hero"].update(potions=potions, hp=game.stats(world, state)["max_hp"], exp=0)
   return state
@@ -90,7 +90,7 @@ def fight(
 
 TRIALS = 10_125  # 15 性格の 2 人（225 通り）・3 人（3375 通り）のどちらでも割り切れる（#432）
 POTIONS = 3
-TRAIT = "lucky"
+TRAIT = "versatile"  # 基準勝率は、自在のもののふで測る（#438 の物差し）
 TARGETS = (
   ("sea_monk", 15, 2),
   ("great_eagle", 15, 2),

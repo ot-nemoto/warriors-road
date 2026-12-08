@@ -87,11 +87,9 @@ def personality_text(world: dict, state: dict) -> str:
 
 
 def item_power(item: dict, world: dict | None = None) -> str:
-  """装備の性能（攻+5 防+1 HP+8 速-1 炎 など）。world を渡すと、属性を名前で出す。"""
-  names = {"atk": "攻", "def": "防", "hp": "HP"}
-  parts = [f"{names[k]}+{item[k]}" for k in W.STATS if item.get(k)]
-  if item.get("spd"):
-    parts.append(f"速{item['spd']:+d}")
+  """装備の性能（攻+2 防+1.5 体+1 速-0.5 炎 など）。world を渡すと、属性を名前で出す。"""
+  names = {"vit": "体", "atk": "攻", "def": "防", "spd": "速", "dex": "器", "eva": "見", "ki": "気"}
+  parts = [f"{names[k]}{item[k]:+g}" for k in W.HERO_STATS if item.get(k)]
   if item.get("element"):
     parts.append((world or {}).get("elements", {}).get(item["element"], {}).get("name", item["element"]) + "属性")
   return " ".join(parts)
