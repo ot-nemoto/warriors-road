@@ -100,6 +100,29 @@ class BattleSimTest(unittest.TestCase):
       with self.assertRaises(SystemExit):
         B.main()  # --fit-hp-loss は性格を使わない測り方なので、--personality は指定できない
 
+  def test_rules_option_selects_the_new_rules(self):
+    # --rules v2 で、新しい計算で測る。特性は combat_v2.json のもの（#446）
+    out = self.run_main(
+      "--rules",
+      "v2",
+      "--monster",
+      "wild_dog",
+      "--level",
+      "1",
+      "--potions",
+      "0",
+      "--hp-loss",
+      "--trait",
+      "versatile",
+      "-n",
+      "30",
+    )
+    self.assertIn("自在", out)
+    for args in (["--strength"], ["--fit-hp-loss", "0.2"], ["--trait", "lucky"]):
+      with mock.patch.object(sys, "argv", ["battle_sim.py", "--rules", "v2", *args]):
+        with self.assertRaises(SystemExit):
+          B.main()  # 物の怪の今の値を変えて探す測り方と、新しい計算にない特性は使えない
+
   def test_stat_traits_help_against_the_boss(self):
     boss = WORLD["monsters"]["den_lord"]
     base = B.even_strength(WORLD, boss, "lucky", 15, [], 3, 60)

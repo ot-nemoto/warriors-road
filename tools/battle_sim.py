@@ -18,6 +18,7 @@
   python tools/battle_sim.py --level 20 --party 3 --trait lucky   # 3 人で主と戦う（性格の組み合わせを同じ回数ずつ）
   python tools/battle_sim.py --level 20 --party 3 --trait lucky --strength --goal 0.2  # 勝率 20% の強さ
   python tools/battle_sim.py --personality none        # 性格のないもののふ（ゲームにはない。#432 より前の表はこれで測った）
+  python tools/battle_sim.py --rules v2 --monster wild_dog --level 1 --potions 0 --hp-loss  # 新しい計算で測る（#446）
 """
 
 from __future__ import annotations
@@ -144,6 +145,11 @@ def reach_level(rates: dict[int, float], goal: float = 0.5) -> int | None:
   return next((lv for lv in sorted(rates) if rates[lv] >= goal), None)
 
 
+def trait_table(world: dict) -> dict:
+  """特性の一覧（新しい計算では combat_v2.json の traits。#446）。"""
+  return world["combat_v2"]["traits"] if world["combat"] == "v2" else world["season"]["hero_traits"]
+
+
 def main() -> int:
   ap = argparse.ArgumentParser(description="戦いを何度も試して、勝率を出す")
   ap.add_argument(
@@ -176,8 +182,17 @@ def main() -> int:
     metavar="GOAL",
     help="同じ Lv のもののふ（強運・装備なし・丸薬なし）が勝ったときに減る HP が GOAL（0.2 なら 20%%）になる HP・攻撃・防御を探す",
   )
+  ap.add_argument(
+    "--rules",
+    choices=W.COMBAT_RULES,
+    help="戦いの計算（classic＝今の計算、v2＝新しい計算。既定: season.json の combat.rules。#446）",
+  )
   a = ap.parse_args()
   world = W.load_world()
+  if a.rules:
+    world["combat"] = a.rules
+  if world["combat"] == "v2" and (a.fit_hp_loss is not None or a.strength):
+    raise SystemExit("--fit-hp-loss・--strength は、今の計算（物の怪の hp・atk・def を変えて探す）でだけ使えます")
   if a.fit_hp_loss is not None:
     if (
       a.trait is not None
@@ -212,9 +227,10 @@ def main() -> int:
       raise SystemExit(f"スキル {skill!r} は、{item['name']}に付けられません（部位が違うか、固定のスキルと同じ）")
     if item["rarity"] not in (world.get("skill_prices") or {}):
       raise SystemExit(f"{item['name']}には、追加のスキルが付きません（鍛冶で付けられる珍しさではない）")
-  if a.trait != "all" and a.trait not in world["season"]["hero_traits"]:
-    raise SystemExit(f"特性 {a.trait!r} がありません（{'/'.join(sorted(world['season']['hero_traits']))}）")
-  traits = sorted(world["season"]["hero_traits"]) if a.trait == "all" else [a.trait]
+  table = trait_table(world)
+  if a.trait != "all" and a.trait not in table:
+    raise SystemExit(f"特性 {a.trait!r} がありません（{'/'.join(sorted(table))}）")
+  traits = sorted(table) if a.trait == "all" else [a.trait]
   pers_all = sorted(world["season"].get("personalities") or {})
   if a.personality == "all":
     pers = pers_all
@@ -235,7 +251,7 @@ def main() -> int:
       )
   opt = {"party": a.party, "personalities": pers}
   monster = world["monsters"][a.monster]
-  names = world["season"]["hero_traits"]
+  names = table
   print(
     f"{monster['name']} と戦う（装備: {'・'.join(gear_name(world, g) for g in gear) or 'なし'}、"
     f"丸薬 {a.potions} 個、{a.party} 人、性格 {a.personality}、{a.n} 回ずつ）"
