@@ -384,6 +384,15 @@ const FIELDS = [
   ]],
 ];
 
+// 範囲を確かめる入力欄: [最小, 最大, 整数か]。外れた値は知らせて、使わない
+const LIMITS = {
+  "boss.level": [1, LEVELS, true], "boss.heroLevel": [1, LEVELS, true], "boss.fitSteps": [1, 40, true],
+  "potions": [0, 99, true], "sim.road": [1, 1e6, true], "sim.boss": [1, 1e6, true], "sim.bossFit": [1, 1e6, true],
+  "hpPerVit": [1e-9, Infinity, false], "C": [1e-9, Infinity, false], "critM": [1.0001, Infinity, false],
+  "critP": [0, 1, false], "critMax": [0, 1, false], "evaP": [0, 0.999, false], "evaMax": [0, 1, false],
+  "spread": [0, 1, false], "kiActs": [1e-9, Infinity, false], "potionBelow": [0, 1, false], "heal": [0, 1, false],
+  "roadVit": [1e-9, Infinity, false], "boss.share": [1e-9, Infinity, false], "boss.target": [0.001, 0.999, false],
+};
 function getPath(o, path) { return path.split(".").reduce((x, k) => x[k], o); }
 function setPath(o, path, v) { const ks = path.split("."); const last = ks.pop(); ks.reduce((x, k) => x[k], o)[last] = v; }
 
@@ -391,9 +400,9 @@ let state = loadState();
 function loadState() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE) || "null");
-    if (s && s.cur) return { cur: mergeDefaults(s.cur), base: s.base ? mergeDefaults(s.base) : null, simCur: s.simCur || null, simBase: s.simBase || null, simCurKey: s.simCurKey || null };
+    if (s && s.cur) return { cur: mergeDefaults(s.cur), base: s.base ? mergeDefaults(s.base) : null, simCur: s.simCur || null, simBase: s.simBase || null, simCurKey: s.simCurKey || null, simBaseKey: s.simBaseKey || null };
   } catch (e) { /* 壊れた保存は捨てる */ }
-  return { cur: clone(DEFAULTS), base: null, simCur: null, simBase: null, simCurKey: null };
+  return { cur: clone(DEFAULTS), base: null, simCur: null, simBase: null, simCurKey: null, simBaseKey: null };
 }
 function mergeDefaults(p) {
   const d = clone(DEFAULTS);
@@ -403,6 +412,8 @@ function mergeDefaults(p) {
 }
 function saveState() { localStorage.setItem(STORE, JSON.stringify(state)); }
 const keyOf = (p) => JSON.stringify(p);
+// 基準の計算結果は、いまの基準のパラメータで計算したものだけ使う（計算中に基準を変えた・消したときに、古い結果を使わない）
+const baseSim = () => (state.base && state.simBase && state.simBaseKey === keyOf(state.base)) ? state.simBase : null;
 
 // ---- 入力欄 ----
 const form = document.getElementById("params");
@@ -452,6 +463,11 @@ form.addEventListener("input", (ev) => {
   } else {
     v = Number(inp.value);
     if (!Number.isFinite(v) || inp.value === "") return;
+    const lim = LIMITS[inp.dataset.path];
+    if (lim && (v < lim[0] || v > lim[1] || (lim[2] && !Number.isInteger(v)))) {
+      inp.setCustomValidity(`${lim[2] ? "整数で、" : ""}${lim[0]}〜${lim[1] === Infinity ? "" : lim[1]} の範囲にしてください`); inp.reportValidity(); return;
+    }
+    inp.setCustomValidity("");
   }
   setPath(state.cur, inp.dataset.path, v);
   markChanged(inp);
@@ -590,12 +606,13 @@ function bossInfo(sim) {
 function render() {
   const fc = formulas(state.cur), fb = state.base ? formulas(state.base) : null;
   const simFresh = state.simCur && state.simCurKey === keyOf(state.cur);
+  const sb = baseSim();
   for (const c of CHARTS) {
-    if (c.sim) drawChart(c, simFresh ? state.simCur : null, simFresh ? state.simBase : null);
+    if (c.sim) drawChart(c, simFresh ? state.simCur : null, simFresh ? sb : null);
     else drawChart(c, fc, fb);
   }
   const info = document.querySelector("#card-boss .boss-info");
-  info.textContent = simFresh ? bossInfo(state.simCur) + (state.simBase ? `（基準: HP ${Math.round(state.simBase.boss.unit.vit * state.base.hpPerVit)}・攻撃 ${Math.round(state.simBase.boss.unit.atk)}）` : "") : "";
+  info.textContent = simFresh ? bossInfo(state.simCur) + (sb ? `（基準: HP ${Math.round(sb.boss.unit.vit * state.base.hpPerVit)}・攻撃 ${Math.round(sb.boss.unit.atk)}）` : "") : "";
   setStatus(simFresh ? "" : (state.simCur ? "パラメータが変わったので、6〜8 は「計算」で描き直してください。" : ""));
 }
 
@@ -637,9 +654,13 @@ async function runAll() {
   const t0 = performance.now();
   const p = clone(state.cur);
   const cur = await simulateAsync(p, "今の値");
-  let base = state.simBase;
-  if (state.base && !base) base = await simulateAsync(clone(state.base), "基準");
-  state.simCur = cur; state.simCurKey = keyOf(p); state.simBase = base;
+  state.simCur = cur; state.simCurKey = keyOf(p);
+  // 基準の結果がない（または基準が変わった）ときは、基準も計算する。計算のあいだに基準が変わったら、その結果は捨てる
+  if (state.base && !baseSim()) {
+    const bp = clone(state.base), bk = keyOf(bp);
+    const res = await simulateAsync(bp, "基準");
+    if (state.base && keyOf(state.base) === bk) { state.simBase = res; state.simBaseKey = bk; }
+  }
   saveState();
   progEl.hidden = true; runBtn.disabled = false;
   render();
@@ -651,10 +672,11 @@ document.getElementById("saveBase").addEventListener("click", () => {
   state.base = clone(state.cur);
   const fresh = state.simCur && state.simCurKey === keyOf(state.cur);
   state.simBase = fresh ? state.simCur : null;
+  state.simBaseKey = fresh ? keyOf(state.base) : null;
   saveState(); fillForm(); render();
   setStatus(fresh ? "今の値と計算結果を基準にしました。" : "今の値を基準にしました。6〜8 の基準は、次の「計算」で一緒に計算します。");
 });
-document.getElementById("clearBase").addEventListener("click", () => { state.base = null; state.simBase = null; saveState(); fillForm(); render(); });
+document.getElementById("clearBase").addEventListener("click", () => { state.base = null; state.simBase = null; state.simBaseKey = null; saveState(); fillForm(); render(); });
 document.getElementById("reset").addEventListener("click", () => { state.cur = clone(DEFAULTS); saveState(); fillForm(); render(); });
 document.getElementById("exportJson").addEventListener("click", () => {
   const blob = new Blob([JSON.stringify({ current: state.cur, base: state.base }, null, 2)], { type: "application/json" });
@@ -667,7 +689,7 @@ fileEl.addEventListener("change", async () => {
   try {
     const j = JSON.parse(await f.text());
     state.cur = mergeDefaults(j.current || j);
-    if (j.base !== undefined) { state.base = j.base ? mergeDefaults(j.base) : null; state.simBase = null; }
+    if (j.base !== undefined) { state.base = j.base ? mergeDefaults(j.base) : null; state.simBase = null; state.simBaseKey = null; }
     saveState(); fillForm(); render();
     setStatus("読み込みました。6〜8 は「計算」で描き直してください。");
   } catch (e) { setStatus("JSON を読めませんでした: " + e.message); }
