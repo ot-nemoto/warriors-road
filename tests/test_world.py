@@ -1049,3 +1049,48 @@ class BrokenDataTest(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class CombatV2DataTest(unittest.TestCase):
+  """戦いの計算の切り替え（season.json の combat.rules）と、新しい計算の値（combat_v2.json）の検証（#446）。"""
+
+  def test_default_is_classic(self):
+    self.assertEqual(WORLD["combat"], "classic")
+    self.assertEqual(W.combat_rules({}), "classic")  # 書かなければ今の計算
+    self.assertEqual(W.combat_rules({"combat": {"rules": "v2"}}), "v2")
+
+  def test_rules_must_be_known(self):
+    errors = errors_after(lambda r: r["season"].update(combat={"rules": "v3"}))
+    self.assertTrue(any("combat" in e for e in errors), errors)
+
+  def test_v2_needs_the_file(self):
+    def change(r):
+      r["season"]["combat"] = {"rules": "v2"}
+      r["combat_v2"] = None
+
+    self.assertTrue(any("combat_v2.json を置いて" in e for e in errors_after(change)))
+    self.assertEqual(errors_after(lambda r: r["season"].update(combat={"rules": "v2"})), [])
+
+  def test_coef_and_growth(self):
+    self.assertTrue(any("coef" in e for e in errors_after(lambda r: r["combat_v2"]["coef"].pop("damage"))))
+    self.assertTrue(any("1 以下" in e for e in errors_after(lambda r: r["combat_v2"]["coef"].update(spread=1.5))))
+    errors = errors_after(lambda r: r["combat_v2"]["growth"]["ki"].pop())
+    self.assertTrue(any("growth の ki" in e for e in errors), errors)
+
+  def test_traits_and_roster(self):
+    errors = errors_after(lambda r: r["combat_v2"]["traits"]["strong"]["mult"].update(hp=1.2))
+    self.assertTrue(any("traits の strong" in e for e in errors), errors)  # 能力は 7 つのどれか
+    self.assertTrue(any("roster" in e for e in errors_after(lambda r: r["combat_v2"]["roster"].update(h1="lucky"))))
+    errors = errors_after(lambda r: r["combat_v2"].update(default_trait="lucky"))
+    self.assertTrue(any("default_trait" in e for e in errors), errors)
+
+  def test_monsters_and_items(self):
+    errors = errors_after(lambda r: r["combat_v2"]["monsters"]["elite"].pop("level_offset"))
+    self.assertTrue(any("monsters の elite" in e for e in errors), errors)
+    errors = errors_after(lambda r: r["combat_v2"]["monsters"]["overrides"].update(nobody={k: 1 for k in W.V2_STATS}))
+    self.assertTrue(any("nobody" in e for e in errors), errors)
+    errors = errors_after(lambda r: r["combat_v2"]["monsters"]["overrides"].update(wild_dog={"vit": 1}))
+    self.assertTrue(any("7 つの能力すべて" in e for e in errors), errors)  # 物の怪は 7 つとも書く
+    self.assertEqual(errors_after(lambda r: r["combat_v2"]["items"]["overrides"].update(iron_sword={"eva": 1})), [])
+    errors = errors_after(lambda r: r["combat_v2"]["items"]["from"].update(hp=["mp", 1]))
+    self.assertTrue(any("from" in e for e in errors), errors)

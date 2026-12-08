@@ -62,6 +62,26 @@ TRAITS = (
 )
 # value（倍率・割合・確率）を使う性質（#362・#364・#368・#370）
 VALUE_TRAITS = ("wounded", "regen", "phantom", "thief", "bind", "drain", "trick", "summon", "curse")
+COMBAT_RULES = ("classic", "v2")  # 戦いの計算（season.json の combat.rules。既定は classic。#446）
+V2_STATS = ("vit", "atk", "def", "spd", "dex", "eva", "ki")  # 新しい計算（v2）の能力（#438）
+V2_COEF = (  # 新しい計算の係数（combat_v2.json の coef。どれも正の数）
+  "damage",
+  "spread",
+  "hp_per_vit",
+  "crit_mult",
+  "crit_base",
+  "crit_low_pow",
+  "crit_k",
+  "crit_pow",
+  "crit_max",
+  "evade_base",
+  "evade_max",
+  "extra_k",
+  "extra_pow",
+  "fatigue_acts",
+  "fatigue_pow",
+)
+V2_MONSTER_KINDS = ("road", "elite", "boss")  # 物の怪の仮の値の作り方（道・大物・主。combat_v2.json の monsters）
 REWARD_STATS = ("hp", "atk", "def", "spd", "dex")  # 物の怪の強さ点に使う能力（season.json の monster_reward）
 QUEST_TYPES = ("hunt", "deliver")
 ROAD_EVENTS = ("battle", "treasure", "nothing")
@@ -158,8 +178,10 @@ def load_raw(directory: Path | None = None) -> dict:
   if isinstance(name, str) and name and "/" not in name and "\\" not in name:
     path = d / name
     background = {"name": name, "bytes": path.read_bytes() if path.is_file() else None}
+  v2 = d / "combat_v2.json"  # 新しい戦いの計算の値（#446。なくてもよい）
   return {
     "season": read_json(d / "season.json"),
+    "combat_v2": read_json(v2) if v2.is_file() else None,
     "map": mp,
     "background": background,
     "monsters": _need(monsters, "monsters", "monsters.json"),
@@ -1535,6 +1557,107 @@ def _run(c: _Check, check, *args):
     return None
 
 
+def combat_rules(season: dict) -> str:
+  """戦いの計算（season.json の combat.rules。書かなければ今の計算 classic）。"""
+  combat = season.get("combat")
+  return combat.get("rules", "classic") if isinstance(combat, dict) else "classic"
+
+
+def _num_ok(value, low: float = 0.0) -> bool:
+  """low より大きい数（真偽値は数にしない）。"""
+  return isinstance(value, (int, float)) and not isinstance(value, bool) and value > low
+
+
+def _check_combat(c: _Check):
+  """season.json の combat（戦いの計算の切り替え）と、combat_v2.json（新しい計算の値。#446）。"""
+  err, season, v2 = c.err, c.season, c.raw.get("combat_v2")
+  combat = season.get("combat")
+  if combat is not None and (not isinstance(combat, dict) or combat.get("rules", "classic") not in COMBAT_RULES):
+    err(f'season.json: combat は {{"rules": {" か ".join(COMBAT_RULES)}}} にしてください')
+    return
+  if v2 is None:
+    if combat_rules(season) == "v2":
+      err("season.json: combat.rules が v2 のときは、world/combat_v2.json を置いてください")
+    return
+  where = "combat_v2.json"
+  if not isinstance(v2, dict):
+    err(f"{where} は {{ ... }}（辞書）の形にしてください")
+    return
+  coef = v2.get("coef")
+  if not isinstance(coef, dict) or any(not _num_ok(coef.get(k)) for k in V2_COEF):
+    err(f"{where}: coef には {'・'.join(V2_COEF)}（正の数）を書いてください")
+  elif any(coef[k] > 1 for k in ("spread", "crit_base", "crit_max", "evade_base", "evade_max")):
+    err(f"{where}: coef の spread・crit_base・crit_max・evade_base・evade_max は 1 以下にしてください")
+  levels = season.get("max_level") if isinstance(season.get("max_level"), int) else 0
+  growth = v2.get("growth")
+  for stat in V2_STATS:
+    table = growth.get(stat) if isinstance(growth, dict) else None
+    if not isinstance(table, list) or len(table) != levels or not all(_num_ok(x) for x in table):
+      err(f"{where}: growth の {stat} は、Lv1〜{levels} の値（正の数）の一覧にしてください")
+  traits = v2.get("traits")
+  if not isinstance(traits, dict) or not traits:
+    err(f"{where}: traits を 1 つ以上書いてください")
+    traits = {}
+  for tid, t in traits.items():
+    mult = t.get("mult") if isinstance(t, dict) else None
+    if (
+      not isinstance(t, dict)
+      or not isinstance(t.get("name"), str)
+      or not t["name"]
+      or not isinstance(t.get("text"), str)
+      or not isinstance(mult, dict)
+      or any(k not in V2_STATS or not _num_ok(x) for k, x in mult.items())
+    ):
+      err(f"{where} の traits の {tid}: name・text（文字列）と mult（{{能力: 正の倍率}}）を書いてください")
+  if v2.get("default_trait") not in traits:
+    err(f"{where}: default_trait は traits のどれかにしてください")
+  roster = v2.get("roster", {})
+  if not isinstance(roster, dict) or any(x not in traits for x in roster.values()):
+    err(f"{where}: roster は {{もののふの ID: traits の特性}} にしてください")
+  monsters = v2.get("monsters")
+  if not isinstance(monsters, dict):
+    err(f"{where}: monsters がありません")
+    monsters = {}
+  for kind in V2_MONSTER_KINDS:
+    m = monsters.get(kind)
+    mult = m.get("mult") if isinstance(m, dict) else None
+    if (
+      not isinstance(m, dict)
+      or not isinstance(m.get("level_offset"), int)
+      or isinstance(m["level_offset"], bool)
+      or not isinstance(mult, dict)
+      or any(k not in V2_STATS or not _num_ok(x) for k, x in mult.items())
+    ):
+      err(f"{where} の monsters の {kind}: level_offset（整数）と mult（{{能力: 正の倍率}}）を書いてください")
+  for section, known in (("monsters", c.monsters), ("items", c.items)):
+    table = v2.get(section)
+    over = table.get("overrides", {}) if isinstance(table, dict) else None
+    if not isinstance(over, dict):
+      err(f"{where} の {section}: overrides は {{ID: {{能力: 値}}}} にしてください")
+      continue
+    for oid, o in over.items():
+      if oid not in known:
+        err(f"{where} の {section} の overrides: {oid} は {section}.json にありません")
+      elif (
+        not isinstance(o, dict)
+        or any(k not in V2_STATS or isinstance(x, bool) or not isinstance(x, (int, float)) for k, x in o.items())
+        or (section == "monsters" and (set(o) != set(V2_STATS) or any(x <= 0 for x in o.values())))
+      ):
+        need = "7 つの能力すべて（正の数）" if section == "monsters" else "能力の増減（数）"
+        err(f"{where} の {section} の overrides の {oid}: {{能力: 値}}（{need}）にしてください")
+  conv = v2.get("items", {}).get("from") if isinstance(v2.get("items"), dict) else None
+  if not isinstance(conv, dict) or any(
+    k not in REWARD_STATS
+    or not isinstance(x, list)
+    or len(x) != 2
+    or x[0] not in V2_STATS
+    or isinstance(x[1], bool)
+    or not isinstance(x[1], (int, float))
+    for k, x in conv.items()
+  ):
+    err(f"{where} の items: from は {{今の能力: [新しい能力, 掛ける数]}} にしてください")
+
+
 def validate(raw: dict) -> list[str]:
   """データの誤りの一覧（空なら問題なし）。データがどんな形でも、例外ではなく誤りの一覧を返す。"""
   c = _Check(raw)
@@ -1572,6 +1695,7 @@ def validate(raw: dict) -> list[str]:
   _run(c, _check_hunt_texts)
   _run(c, _check_town_quests, ranks)
   _run(c, _check_item_points)
+  _run(c, _check_combat)
   return c.errors
 
 
@@ -1797,4 +1921,6 @@ def build(raw: dict) -> dict:
     "deliveries": raw.get("deliveries"),
     "hunts": raw.get("hunts"),
     "town_quests": raw.get("town_quests", {}),
+    "combat": combat_rules(raw["season"]),  # 戦いの計算（classic か v2。#446）
+    "combat_v2": raw.get("combat_v2"),
   }

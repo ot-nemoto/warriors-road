@@ -1,6 +1,7 @@
 {
   "start": null,
   "months": 3,
+  "combat": {"rules": "classic"},
   "hero": {"max_hp": 30, "gold": 60, "potions": 1},
   "level_up": {"hp": 8, "exp_base": 10, "exp_power": 1.5, "steep_from": 11, "steep_rate": 1.05},
   "growth": {
