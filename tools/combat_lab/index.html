@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>戦闘ロジックの試作（#438 試作 8）を Lv ごとに比べる</title>
+<!--
+  #443: #438 の戦闘ロジックの試作（試作 8）を、Lv1〜20 のグラフで見て、パラメータを変えたときに基準と比べるページ。
+  ブラウザで開くだけで動く（サーバー・ネット接続・外部のライブラリなし）。シミュレーションは Web Worker で動かす。
+  ゲーム本体（scripts/）の戦闘ロジックとは別物。新しいロジックをゲームに入れるのは #439。
+-->
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-0: #f6f6f4;
+  --surface-1: #ffffff;
+  --border: #dcdcd8;
+  --grid: #ececea;
+  --axis: #8a8a86;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --accent: #257de0;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --diff-up: #0f6b20;
+  --diff-down: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-0: #111111;
+    --surface-1: #191919;
+    --border: #333333;
+    --grid: #2a2a2a;
+    --axis: #8a8a8a;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --accent: #338ced;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
+    --series-7: #9887ef;
+    --diff-up: #5fd27a;
+    --diff-down: #ff8a80;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.5 system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+.viz-root { background: var(--surface-0); color: var(--text-primary); min-height: 100vh; display: grid; grid-template-columns: 330px 1fr; }
+aside { background: var(--surface-1); border-right: 1px solid var(--border); padding: 12px 14px; height: 100vh; overflow-y: auto; position: sticky; top: 0; }
+main { padding: 12px 18px 40px; min-width: 0; }
+h1 { font-size: 16px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 0; }
+p.note { color: var(--text-secondary); font-size: 12px; margin: 4px 0 10px; }
+fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 0 0 10px; padding: 6px 10px 8px; }
+legend { font-weight: 600; font-size: 13px; padding: 0 4px; }
+label.row { display: grid; grid-template-columns: 1fr 86px; gap: 6px; align-items: center; margin: 3px 0; font-size: 13px; }
+label.row small { color: var(--text-secondary); display: block; font-size: 11px; line-height: 1.3; }
+input[type=number], input[type=text] { width: 100%; padding: 2px 4px; font: inherit; font-size: 13px; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 4px; }
+input.changed { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+button { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); color: var(--text-primary); cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .5; cursor: default; }
+#status { font-size: 12px; color: var(--text-secondary); min-height: 1.5em; }
+progress { width: 100%; height: 8px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(520px, 1fr)); gap: 14px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px 8px; min-width: 0; }
+.card .sub { color: var(--text-secondary); font-size: 12px; margin: 2px 0 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-primary); margin: 0 0 4px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { display: inline-block; width: 16px; height: 0; border-top: 2px solid; }
+.legend i.dash { border-top-style: dashed; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.15); white-space: nowrap; display: none; z-index: 5; }
+.chart .tip b { display: block; margin-bottom: 2px; }
+.chart .tip .sw { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 4px; }
+.chart .empty { color: var(--text-secondary); font-size: 13px; padding: 40px 0; text-align: center; }
+details { margin-top: 4px; }
+details summary { cursor: pointer; font-size: 12px; color: var(--text-secondary); }
+.tbl { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+th, td { border-bottom: 1px solid var(--grid); padding: 2px 5px; text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; position: sticky; left: 0; background: var(--surface-1); }
+td .d { display: block; font-size: 10px; }
+td .up { color: var(--diff-up); } td .down { color: var(--diff-down); }
+.svg-text { fill: var(--text-secondary); font-size: 11px; }
+.boss-info { font-size: 12px; color: var(--text-secondary); margin: 2px 0 4px; }
+@media (max-width: 900px) { .viz-root { grid-template-columns: 1fr; } aside { position: static; height: auto; } .cards { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<aside>
+  <h1>戦闘ロジックの試作を比べる</h1>
+  <p class="note">#438 の試作 8（Lv を使わない式・器用さは会心・見切りは回避）。値を変えると 1〜5 のグラフはすぐ描き直す。6〜8（シミュレーション）は「計算」で描き直す。基準は点線、今の値は実線。</p>
+  <div class="buttons">
+    <button id="run" class="primary">計算（6〜8）</button>
+    <button id="saveBase" title="今のパラメータと計算結果を、比べる基準にする">基準として保存</button>
+    <button id="clearBase">基準を消す</button>
+  </div>
+  <div class="buttons">
+    <button id="exportJson">JSON 書き出し</button>
+    <button id="importJson">JSON 読み込み</button>
+    <button id="reset">初期値に戻す</button>
+    <input id="importFile" type="file" accept="application/json,.json" hidden>
+  </div>
+  <div id="status"></div>
+  <progress id="progress" value="0" max="1" hidden></progress>
+  <form id="params" autocomplete="off"></form>
+</aside>
+<main>
+  <div class="cards" id="cards"></div>
+</main>
+</div>
+
+<!-- 計算の本体。画面（このページ）と Web Worker の両方で同じコードを使う（file:// では別ファイルの Worker を読めないので、Blob で作る）。 -->
+<script id="core" type="text/plain">
+"use strict";
+const STATS = ["vit", "atk", "def", "spd", "dex", "eva", "ki"];
+const LEVELS = 20;
+
+// Python の round と同じ（0.5 は偶数に寄せる）。試作 8（tables13.py）と同じ伸びの表にするため
+function roundHalfEven(x) {
+  const f = Math.floor(x), r = x - f;
+  if (Math.abs(r - 0.5) < 1e-9) return f % 2 === 0 ? f : f + 1;
+  return Math.round(x);
+}
+
+// 伸びの表: 能力 k の Lv l（0 始まり）の値 = BASE[l] ×（1 ＋ 係数 × DELTA × sin(π l ÷ 19)）を四捨五入
+function tables(p) {
+  const T = {};
+  for (const k of STATS) {
+    T[k] = p.growth.base.map((b, l) => roundHalfEven(b * (1 + p.growth.coef[k] * p.growth.delta * Math.sin(Math.PI * l / (LEVELS - 1)))));
+  }
+  return T;
+}
+
+function unit(T, lv, f) {
+  const u = { lv };
+  for (const k of STATS) u[k] = T[k][lv - 1] * ((f && f[k] !== undefined) ? f[k] : 1);
+  return u;
+}
+
+function gmeanOf(us, keys) {
+  let s = 0, n = 0;
+  for (const u of us) for (const k of keys) { s += Math.log(u[k]); n++; }
+  return Math.exp(s / n);
+}
+
+// 戦いの規模 G: 味方側・敵側それぞれ、全員の 7 つの能力の相乗平均をとり、その 2 つの相乗平均
+function scale(heroes, m) { return Math.sqrt(gmeanOf(heroes, STATS) * gmeanOf([m], STATS)); }
+// 会心・回避の物差し P: 同じ求め方で、器用さと見切りだけ
+function pscale(heroes, m) { return Math.sqrt(gmeanOf(heroes, ["dex", "eva"]) * gmeanOf([m], ["dex", "eva"])); }
+
+function clamp(x, lo, hi) { return Math.min(hi, Math.max(lo, x)); }
+// 会心の発生率: 平均の倍率 1 ＋ p ×（倍率 − 1）が、器用さ ÷ P に比例する（攻撃と同じ効き方）
+function crit(p, u, P) {
+  const F = (1 + p.critP * (p.critM - 1)) * u.dex / P;
+  return clamp((F - 1) / (p.critM - 1), 0, p.critMax);
+}
+// 回避率: 当たる割合 1 − q が、見切り ÷ P に反比例する（防御と同じ効き方）
+function evade(p, u, P) { return clamp(1 - (1 - p.evaP) * P / u.eva, 0, p.evaMax); }
+// 疲れにくさ τ =（気力 ÷ G）^指数 × 疲れの速さ
+function tau(p, u, G) { return Math.pow(u.ki / G, p.kiPow) * p.kiActs; }
+// 動く速さ ＝ 素早さ ÷（1 ＋ t × G ÷ τ）を、t から次の行動まで積み上げて 1 になる時刻
+function nextTime(p, u, t, G) {
+  const ta = tau(p, u, G);
+  return ((1 + t * G / ta) * Math.exp(G / (u.spd * ta)) - 1) * ta / G;
+}
+
+// 種を決められる乱数（mulberry32）。同じパラメータ・同じ種なら、同じ結果になる
+function rng(seed) {
+  let a = (seed * 2654435761 + 0x9e3779b9) >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// 1 回の戦い（試作 8 の fight と同じ）。[勝ったか, 残り HP の割合（味方の合計。負けは 0）, 味方 1 人あたりの行動回数]
+function fight(p, heroes, m, seed, potions) {
+  const R = rng(seed);
+  const G = scale(heroes, m), P = pscale(heroes, m);
+  const units = heroes.map(h => Object.assign({}, h, { side: "h", hp: h.vit * p.hpPerVit, max: h.vit * p.hpPerVit, pot: potions, big: 0 }));
+  const mon = Object.assign({}, m, { side: "m", hp: m.vit * p.hpPerVit, max: m.vit * p.hpPerVit });
+  const all = units.concat([mon]);
+  for (const u of all) { u.t = R() / u.spd; u.crit = crit(p, u, P); u.eva_ = evade(p, u, P); }
+  const total = units.reduce((s, u) => s + u.max, 0);
+  let acts = 0;
+  for (let step = 0; step < 200000; step++) {
+    const alive = units.filter(u => u.hp > 0);
+    if (!alive.length) return [false, 0, acts / units.length];
+    let a = null;
+    for (const u of all) if ((u.side === "m" || u.hp > 0) && (a === null || u.t < a.t)) a = u;
+    if (a.side === "h") acts++;
+    const d = a.side === "h" ? mon : alive[Math.floor(R() * alive.length)];
+    if (!(R() < d.eva_)) {
+      let x = p.C * G * a.atk / d.def * (1 + (R() * 2 - 1) * p.spread);
+      if (R() < a.crit) x *= p.critM;
+      d.hp -= x;
+      if (d === mon) {
+        if (mon.hp <= 0) return [true, units.reduce((s, u) => s + Math.max(u.hp, 0), 0) / total, acts / units.length];
+      } else {
+        d.big = Math.max(d.big, x);
+        if (d.hp <= 0) d.hp = 0;
+        else if (d.pot > 0 && (d.hp < d.max * p.potionBelow || d.hp <= d.big)) { d.pot--; d.hp = Math.min(d.max, d.hp + d.max * p.heal); }
+      }
+    }
+    a.t = nextTime(p, a, a.t, G);
+  }
+  return [false, 0, acts / units.length];
+}
+
+function runMany(p, heroes, m, n, potions) {
+  let win = 0, rem = 0, acts = 0;
+  const xs = new Float64Array(n);
+  for (let s = 0; s < n; s++) { const r = fight(p, heroes, m, s, potions); win += r[0]; rem += r[1]; acts += r[2]; xs[s] = r[1]; }
+  xs.sort();
+  return { win: win / n, remain: rem / n, acts: acts / n, p10: xs[Math.floor(n / 10)] };
+}
+
+// 計算で決まる値（シミュレーションなし）。道中の、同じ Lv の物の怪（体力 × roadVit）との 1 対 1
+function formulas(p) {
+  const T = tables(p);
+  const out = { T, hp: [], G: [], P: [], crit: [], eva: [], mcrit: [], meva: [], dmg: [], toKill: [], toFall: [], tau: [], speed8: [] };
+  for (let lv = 1; lv <= LEVELS; lv++) {
+    const h = unit(T, lv), m = unit(T, lv, { vit: p.roadVit });
+    const G = scale([h], m), P = pscale([h], m);
+    const c = crit(p, h, P), e = evade(p, h, P), me = evade(p, m, P), mc = crit(p, m, P);
+    const dmg = p.C * G * h.atk / m.def * (1 + c * (p.critM - 1)) * (1 - me);
+    const mdmg = p.C * G * m.atk / h.def * (1 + mc * (p.critM - 1)) * (1 - e);
+    let t = 0;
+    for (let i = 0; i < 8; i++) t = nextTime(p, h, t, G);
+    const ta = tau(p, h, G);
+    out.hp.push(h.vit * p.hpPerVit); out.G.push(G); out.P.push(P);
+    out.crit.push(c); out.eva.push(e); out.mcrit.push(mc); out.meva.push(me);
+    out.dmg.push(dmg); out.toKill.push(m.vit * p.hpPerVit / dmg); out.toFall.push(h.vit * p.hpPerVit / mdmg);
+    out.tau.push(ta); out.speed8.push(1 / (1 + t * G / ta));
+  }
+  return out;
+}
+
+// 基準の大物: 能力は boss.level の標準。攻撃は、平均の一撃（会心・ばらつき・回避なし）が heroLevel のもののふの HP の share になる倍率
+function bossUnit(p, T, vit) {
+  const h = unit(T, p.boss.heroLevel);
+  let a = 1;
+  for (let i = 0; i < 60; i++) {
+    const m = unit(T, p.boss.level, { atk: a, vit });
+    const x = p.C * scale([h], m) * m.atk / h.def;
+    a *= Math.pow(p.boss.share * p.hpPerVit * h.vit / x, 0.8);
+  }
+  return unit(T, p.boss.level, { atk: a, vit });
+}
+
+// シミュレーション。report(段階の名前, 進み具合 0〜1) で進み具合を知らせる
+function simulate(p, report) {
+  const T = tables(p);
+  const n = p.sim;
+  const road = { remain: [], p10: [], acts: [] }, value = {};
+  for (const k of STATS) value[k] = [];
+  const steps = LEVELS * (1 + STATS.length) + p.boss.fitSteps + 2 * (LEVELS - p.boss.level + 1);
+  let done = 0;
+  const tick = (what) => { done++; if (report) report(what, done / steps); };
+  for (let lv = 1; lv <= LEVELS; lv++) {
+    const h0 = unit(T, lv), m = unit(T, lv, { vit: p.roadVit });
+    const r0 = runMany(p, [h0], m, n.road, 0);
+    road.remain.push(r0.remain); road.p10.push(r0.p10); road.acts.push(r0.acts);
+    tick("道中");
+    const d = {};
+    for (const k of STATS) {
+      const h = Object.assign({}, h0); h[k] += 2;
+      d[k] = runMany(p, [h], m, n.road, 0).remain - r0.remain;
+      tick("能力 +2 の効き目");
+    }
+    for (const k of STATS) value[k].push(d.atk > 0 ? d[k] / d.atk : NaN);
+  }
+  // 大物: heroLevel の 3 人で勝率 target になる体力の倍率を、二分探索で探す
+  const heroes3 = Array(3).fill(unit(T, p.boss.heroLevel));
+  let lo = Math.log(0.3), hi = Math.log(100);
+  for (let i = 0; i < p.boss.fitSteps; i++) {
+    const v = Math.exp((lo + hi) / 2);
+    if (runMany(p, heroes3, bossUnit(p, T, v), n.bossFit, p.potions).win > p.boss.target) lo = Math.log(v); else hi = Math.log(v);
+    tick("大物の HP を合わせる");
+  }
+  const bm = bossUnit(p, T, Math.exp((lo + hi) / 2));
+  const boss = { levels: [], win3: [], win2: [], acts3: [], unit: bm };
+  for (let lv = 1; lv <= LEVELS; lv++) {
+    if (lv < p.boss.level) { boss.win3.push(null); boss.win2.push(null); boss.acts3.push(null); continue; }
+    const h = unit(T, lv);
+    const r3 = runMany(p, [h, h, h], bm, n.boss, p.potions); tick("大物の勝率");
+    const r2 = runMany(p, [h, h], bm, n.boss, p.potions); tick("大物の勝率");
+    boss.win3.push(r3.win); boss.win2.push(r2.win); boss.acts3.push(r3.acts);
+  }
+  return { road, value, boss };
+}
+
+const DEFAULTS = {
+  growth: {
+    base: [6, 7.43, 8.86, 10.29, 11.71, 13.14, 14.57, 16, 17.43, 18.86, 20.29, 21.71, 23.14, 24.57, 26, 27, 28, 29, 29.5, 30],
+    delta: 0.12,
+    coef: { vit: -0.4, atk: 1.0, def: 0.0, spd: -1.0, dex: 0.4, eva: 0.0, ki: -0.6 },
+  },
+  C: 0.25, hpPerVit: 10,
+  critP: 0.175, critM: 2.25, critMax: 0.9,
+  evaP: 0.10, evaMax: 0.6,
+  spread: 0.5,
+  kiActs: 8, kiPow: 1.25,
+  potions: 3, potionBelow: 0.3, heal: 0.5,
+  roadVit: 0.2,
+  boss: { level: 13, heroLevel: 15, share: 0.35, target: 0.20, fitSteps: 12 },
+  sim: { road: 4000, bossFit: 1500, boss: 4000 },
+};
+</script>
+
+<script>
+"use strict";
+// 計算の本体（#core）を、このページでも読み込む（ふつうの <script> として足すと、中の const・function がこのページから見える）
+{ const el = document.createElement("script"); el.textContent = document.getElementById("core").textContent; document.head.appendChild(el); }
+// 伸びの表の BASE は、試作 8（tables13.py）と同じく Lv1〜15 を 6 → 26 の直線で作る（小数をそのまま持つ）
+DEFAULTS.growth.base = Array.from({ length: 15 }, (_, l) => 6 + 20 * l / 14).concat([27, 28, 29, 29.5, 30]);
+
+const NAMES = { vit: "体力", atk: "攻撃", def: "防御", spd: "素早さ", dex: "器用さ", eva: "見切り", ki: "気力" };
+const STORE = "combat-lab-443";
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
+// 入力欄の定義: [パス, 名前, 説明, 刻み]
+const FIELDS = [
+  ["会心（器用さ）", [
+    ["critP", "基準の発生率", "器用さ ＝ 物差し P のときの確率", 0.005],
+    ["critM", "倍率", "会心のダメージの倍率", 0.05],
+    ["critMax", "発生率の上限", "", 0.05],
+  ]],
+  ["回避（見切り）", [
+    ["evaP", "基準の回避率", "見切り ＝ 物差し P のときの確率", 0.01],
+    ["evaMax", "回避率の上限", "", 0.05],
+  ]],
+  ["ダメージ", [
+    ["spread", "ばらつき（±）", "0.5 なら ×0.5〜×1.5", 0.025],
+    ["C", "係数", "ダメージ ＝ 係数 × G × 攻撃 ÷ 防御", 0.01],
+    ["hpPerVit", "HP ÷ 体力", "", 1],
+  ]],
+  ["疲れ（気力）", [
+    ["kiActs", "疲れにくさの係数", "τ ＝ 係数 ×（気力 ÷ G）^指数", 0.5],
+    ["kiPow", "指数", "", 0.05],
+  ]],
+  ["丸薬（大物戦だけ）", [
+    ["potions", "1 人の個数", "", 1],
+    ["potionBelow", "使う目安（HP の割合）", "これを下回るか、受けた最大の一撃以下で使う", 0.05],
+    ["heal", "回復（最大 HP の割合）", "", 0.05],
+  ]],
+  ["道中の物の怪", [
+    ["roadVit", "体力の倍率", "同じ Lv の標準の能力で、体力だけ × これ", 0.05],
+  ]],
+  ["基準の大物", [
+    ["boss.level", "大物の Lv", "能力はこの Lv の標準", 1],
+    ["boss.heroLevel", "合わせるもののふの Lv", "この Lv の 3 人で勝率を合わせる", 1],
+    ["boss.share", "一撃の重さ", "もののふの HP に対する割合", 0.01],
+    ["boss.target", "合わせる勝率", "", 0.01],
+  ]],
+  ["伸びの表", [
+    ["growth.delta", "DELTA", "能力ごとの伸び方の差の大きさ", 0.01],
+    ...["vit", "atk", "def", "spd", "dex", "eva", "ki"].map(k => ["growth.coef." + k, NAMES[k] + "の係数", "", 0.1]),
+    ["growth.base", "BASE（Lv1〜20、カンマ区切り）", "標準の伸び", null],
+  ]],
+  ["計算の回数", [
+    ["sim.road", "道中（1 Lv・1 条件あたり）", "", 500],
+    ["sim.boss", "大物の勝率（1 Lv あたり）", "", 500],
+    ["sim.bossFit", "大物の HP を合わせる（1 回あたり）", "", 500],
+    ["boss.fitSteps", "大物の HP を合わせる回数", "二分探索の回数", 1],
+  ]],
+];
+
+function getPath(o, path) { return path.split(".").reduce((x, k) => x[k], o); }
+function setPath(o, path, v) { const ks = path.split("."); const last = ks.pop(); ks.reduce((x, k) => x[k], o)[last] = v; }
+
+let state = loadState();
+function loadState() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE) || "null");
+    if (s && s.cur) return { cur: mergeDefaults(s.cur), base: s.base ? mergeDefaults(s.base) : null, simCur: s.simCur || null, simBase: s.simBase || null, simCurKey: s.simCurKey || null };
+  } catch (e) { /* 壊れた保存は捨てる */ }
+  return { cur: clone(DEFAULTS), base: null, simCur: null, simBase: null, simCurKey: null };
+}
+function mergeDefaults(p) {
+  const d = clone(DEFAULTS);
+  const walk = (dst, src) => { for (const k in src) { if (dst[k] && typeof dst[k] === "object" && !Array.isArray(dst[k])) walk(dst[k], src[k]); else if (k in dst) dst[k] = src[k]; } };
+  walk(d, p || {});
+  return d;
+}
+function saveState() { localStorage.setItem(STORE, JSON.stringify(state)); }
+const keyOf = (p) => JSON.stringify(p);
+
+// ---- 入力欄 ----
+const form = document.getElementById("params");
+function buildForm() {
+  form.innerHTML = "";
+  for (const [title, rows] of FIELDS) {
+    const fs = document.createElement("fieldset");
+    fs.innerHTML = `<legend>${title}</legend>`;
+    for (const [path, name, desc, step] of rows) {
+      const lab = document.createElement("label");
+      lab.className = "row";
+      const isList = step === null;
+      lab.innerHTML = `<span>${name}${desc ? `<small>${desc}</small>` : ""}</span>`;
+      const inp = document.createElement("input");
+      inp.type = isList ? "text" : "number";
+      if (!isList) inp.step = step;
+      inp.dataset.path = path;
+      if (isList) { lab.style.gridTemplateColumns = "1fr"; }
+      lab.appendChild(inp);
+      fs.appendChild(lab);
+    }
+    form.appendChild(fs);
+  }
+  fillForm();
+}
+function fmtList(a) { return a.map(x => Math.round(x * 100) / 100).join(", "); }
+function fillForm() {
+  for (const inp of form.querySelectorAll("input")) {
+    const v = getPath(state.cur, inp.dataset.path);
+    inp.value = Array.isArray(v) ? fmtList(v) : v;
+    markChanged(inp);
+  }
+}
+function markChanged(inp) {
+  if (!state.base) { inp.classList.remove("changed"); return; }
+  const a = getPath(state.cur, inp.dataset.path), b = getPath(state.base, inp.dataset.path);
+  inp.classList.toggle("changed", JSON.stringify(a) !== JSON.stringify(b));
+}
+form.addEventListener("input", (ev) => {
+  const inp = ev.target;
+  if (!inp.dataset.path) return;
+  let v;
+  if (inp.type === "text") {
+    const xs = inp.value.split(/[,、\s]+/).filter(Boolean).map(Number);
+    if (xs.length !== LEVELS || xs.some(x => !(x > 0))) { inp.setCustomValidity("Lv1〜20 の 20 個の正の数"); inp.reportValidity(); return; }
+    inp.setCustomValidity(""); v = xs;
+  } else {
+    v = Number(inp.value);
+    if (!Number.isFinite(v) || inp.value === "") return;
+  }
+  setPath(state.cur, inp.dataset.path, v);
+  markChanged(inp);
+  saveState();
+  render();
+});
+
+// ---- グラフ ----
+const COLORS = ["--series-1", "--series-2", "--series-3", "--series-4", "--series-5", "--series-6", "--series-7"];
+const STAT_COLOR = {}; STATS.forEach((k, i) => STAT_COLOR[k] = COLORS[i]);
+const cssVar = (v) => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(v).trim();
+const pct = (d = 1) => (x) => (x * 100).toFixed(d) + "%";
+const num = (d = 2) => (x) => x.toFixed(d);
+const XS = Array.from({ length: LEVELS }, (_, i) => i + 1);
+
+const CHARTS = [
+  { id: "stats", title: "1. 能力値（伸びの表）", sub: "Lv ごとの標準の能力値。HP ＝ 体力 × HP÷体力。", fmt: num(0),
+    series: (f) => STATS.map(k => ({ name: NAMES[k], color: STAT_COLOR[k], data: f.T[k] })) },
+  { id: "hp", title: "1b. HP", sub: "もののふ（標準の伸び）の最大 HP。", fmt: num(0),
+    series: (f) => [{ name: "HP", color: COLORS[0], data: f.hp }] },
+  { id: "gp", title: "2. 戦いの規模 G と、会心・回避の物差し P", sub: "道中（同じ Lv の物の怪）との 1 対 1。G はダメージと疲れ、P は会心と回避の物差し。", fmt: num(2),
+    series: (f) => [{ name: "G", color: COLORS[0], data: f.G }, { name: "P", color: COLORS[1], data: f.P }] },
+  { id: "rate", title: "3. 会心の発生率・回避率", sub: "道中（同じ Lv の物の怪）との 1 対 1。物の怪は体力以外が同じなので、確率ももののふと同じ。", fmt: pct(1), yMin: 0,
+    series: (f) => [{ name: "会心の発生率", color: COLORS[0], data: f.crit }, { name: "回避率", color: COLORS[1], data: f.eva }] },
+  { id: "dmg", title: "4a. 1 回の平均ダメージ", sub: "会心・回避を入れた平均（ばらつきの平均は 1）。道中の物の怪への 1 回。", fmt: num(2), yMin: 0,
+    series: (f) => [{ name: "平均ダメージ", color: COLORS[0], data: f.dmg }] },
+  { id: "hits", title: "4b. 倒すまでの攻撃の回数（平均）", sub: "物の怪の HP ÷ 平均ダメージと、もののふの HP ÷ 物の怪の平均ダメージ。", fmt: num(1), yMin: 0,
+    series: (f) => [{ name: "物の怪を倒すまで", color: COLORS[0], data: f.toKill }, { name: "もののふが倒れるまで", color: COLORS[1], data: f.toFall }] },
+  { id: "tau", title: "5a. 疲れにくさ τ", sub: "τ ＝ 係数 ×（気力 ÷ G）^指数。大きいほど疲れにくい。", fmt: num(2), yMin: 0,
+    series: (f) => [{ name: "τ", color: COLORS[0], data: f.tau }] },
+  { id: "speed8", title: "5b. 8 回動いたあとの動く速さ", sub: "最初の速さに対する割合（疲れで落ちる）。", fmt: pct(0), yMin: 0, yMax: 1,
+    series: (f) => [{ name: "8 回動いたあと", color: COLORS[0], data: f.speed8 }] },
+  { id: "road", title: "6. 道中の残り HP", sub: "同じ Lv の物の怪（体力 × 倍率）と 1 対 1、丸薬なし。目安は 80%。", fmt: pct(1), sim: true,
+    series: (s) => [{ name: "平均", color: COLORS[0], data: s.road.remain }, { name: "運の悪い戦い（下位 10%）", color: COLORS[1], data: s.road.p10 }] },
+  { id: "value", title: "7. 能力 +2 の効き目（攻撃 ＝ 1）", sub: "道中で、その能力だけ +2 したときの残り HP の伸び ÷ 攻撃 +2 の伸び。気力を除いて 1.3 倍以内が目安。", fmt: num(2), sim: true,
+    series: (s) => STATS.map(k => ({ name: NAMES[k], color: STAT_COLOR[k], data: s.value[k] })) },
+  { id: "boss", title: "8. 基準の大物の勝率", sub: "もののふの Lv ごと（丸薬あり）。大物の HP は「合わせるもののふの Lv」の 3 人で「合わせる勝率」になるように合わせる。", fmt: pct(1), yMin: 0, yMax: 1, sim: true,
+    series: (s) => [{ name: "3 人", color: COLORS[0], data: s.boss.win3 }, { name: "2 人", color: COLORS[1], data: s.boss.win2 }] },
+];
+
+const cards = document.getElementById("cards");
+for (const c of CHARTS) {
+  const div = document.createElement("section");
+  div.className = "card"; div.id = "card-" + c.id;
+  div.innerHTML = `<h2>${c.title}</h2><div class="sub">${c.sub}</div>${c.id === "boss" ? '<div class="boss-info"></div>' : ""}<div class="legend"></div><div class="chart"></div><details><summary>数値の表</summary><div class="tbl"></div></details>`;
+  cards.appendChild(div);
+}
+
+function niceTicks(lo, hi, n = 5) {
+  if (!(hi > lo)) { hi = lo + 1; }
+  const span = hi - lo, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(x => x * mag).find(x => span / x <= n) || 10 * mag;
+  const t0 = Math.floor(lo / step) * step, ticks = [];
+  for (let t = t0; t <= hi + step * 1e-9; t += step) ticks.push(+t.toFixed(10));
+  if (ticks[ticks.length - 1] < hi) ticks.push(ticks[ticks.length - 1] + step);
+  return ticks;
+}
+
+function drawChart(c, cur, base) {
+  const card = document.getElementById("card-" + c.id);
+  const box = card.querySelector(".chart"), leg = card.querySelector(".legend"), tbl = card.querySelector(".tbl");
+  if (!cur) {
+    box.innerHTML = `<div class="empty">「計算（6〜8）」を押すと描きます。</div>`;
+    leg.innerHTML = ""; tbl.innerHTML = "";
+    return;
+  }
+  const S = c.series(cur), B = base ? c.series(base) : null;
+  const W = 560, H = 250, ml = 52, mr = 14, mt = 10, mb = 28;
+  const vals = [];
+  for (const s of S.concat(B || [])) for (const v of s.data) if (v !== null && Number.isFinite(v)) vals.push(v);
+  let lo = c.yMin !== undefined ? c.yMin : Math.min(...vals), hi = c.yMax !== undefined ? Math.max(c.yMax, ...vals) : Math.max(...vals);
+  if (c.yMin === undefined) { const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; lo -= pad; hi += pad; }
+  const ticks = niceTicks(lo, hi); lo = Math.min(lo, ticks[0]); hi = Math.max(hi, ticks[ticks.length - 1]);
+  const x = (lv) => ml + (lv - 1) * (W - ml - mr) / (LEVELS - 1);
+  const y = (v) => mt + (hi - v) * (H - mt - mb) / (hi - lo);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${c.title}">`;
+  for (const t of ticks) svg += `<line x1="${ml}" x2="${W - mr}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)"/><text class="svg-text" x="${ml - 6}" y="${y(t) + 4}" text-anchor="end">${c.fmt(t)}</text>`;
+  for (const lv of XS) if (lv === 1 || lv % 5 === 0) svg += `<text class="svg-text" x="${x(lv)}" y="${H - 8}" text-anchor="middle">Lv${lv}</text>`;
+  svg += `<line x1="${ml}" x2="${W - mr}" y1="${H - mb}" y2="${H - mb}" stroke="var(--axis)"/>`;
+  const path = (data) => {
+    let d = "", pen = false;
+    data.forEach((v, i) => { if (v === null || !Number.isFinite(v)) { pen = false; return; } d += (pen ? "L" : "M") + x(i + 1).toFixed(1) + "," + y(v).toFixed(1); pen = true; });
+    return d;
+  };
+  if (B) for (const s of B) svg += `<path d="${path(s.data)}" fill="none" stroke="var(${s.color})" stroke-width="2" stroke-dasharray="5 4" opacity=".75"/>`;
+  for (const s of S) svg += `<path d="${path(s.data)}" fill="none" stroke="var(${s.color})" stroke-width="2" stroke-linejoin="round"/>`;
+  svg += `<line class="cross" x1="0" x2="0" y1="${mt}" y2="${H - mb}" stroke="var(--axis)" stroke-dasharray="2 3" visibility="hidden"/>`;
+  svg += `<rect x="${ml}" y="${mt}" width="${W - ml - mr}" height="${H - mt - mb}" fill="transparent" class="hit"/>`;
+  svg += `</svg><div class="tip"></div>`;
+  box.innerHTML = svg;
+  leg.innerHTML = S.map(s => `<span><i style="border-color:var(${s.color})"></i>${s.name}</span>`).join("") + (B ? `<span><i class="dash" style="border-color:var(--text-secondary)"></i>基準（点線）</span>` : "");
+  // 吹き出し（縦線と、その Lv の値）
+  const svgEl = box.querySelector("svg"), tip = box.querySelector(".tip"), cross = box.querySelector(".cross");
+  const show = (ev) => {
+    const r = svgEl.getBoundingClientRect(), sx = (ev.clientX - r.left) * W / r.width;
+    const lv = Math.min(LEVELS, Math.max(1, Math.round((sx - ml) / ((W - ml - mr) / (LEVELS - 1))) + 1));
+    cross.setAttribute("x1", x(lv)); cross.setAttribute("x2", x(lv)); cross.setAttribute("visibility", "visible");
+    let html = `<b>Lv${lv}</b>`;
+    S.forEach((s, i) => {
+      const v = s.data[lv - 1]; if (v === null || v === undefined) return;
+      const bv = B ? B[i].data[lv - 1] : null;
+      html += `<div><span class="sw" style="background:var(${s.color})"></span>${s.name}: ${c.fmt(v)}${bv !== null && bv !== undefined ? `（基準 ${c.fmt(bv)}）` : ""}</div>`;
+    });
+    tip.innerHTML = html; tip.style.display = "block";
+    const px = ev.clientX - box.getBoundingClientRect().left;
+    tip.style.left = (px > box.clientWidth / 2 ? px - tip.offsetWidth - 12 : px + 12) + "px";
+    tip.style.top = "8px";
+  };
+  svgEl.querySelector(".hit").addEventListener("mousemove", show);
+  svgEl.querySelector(".hit").addEventListener("mouseleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); });
+  // 数値の表（今の値と、基準との差）
+  let t = `<table><tr><th></th>${XS.map(l => `<th>Lv${l}</th>`).join("")}</tr>`;
+  S.forEach((s, i) => {
+    t += `<tr><td>${s.name}</td>`;
+    s.data.forEach((v, j) => {
+      if (v === null || !Number.isFinite(v)) { t += "<td>—</td>"; return; }
+      let cell = c.fmt(v);
+      const bv = B ? B[i].data[j] : null;
+      if (bv !== null && bv !== undefined && Number.isFinite(bv)) {
+        const dv = v - bv;
+        if (c.fmt(Math.abs(dv)) !== c.fmt(0)) cell +=`<span class="d ${dv > 0 ? "up" : "down"}">${dv > 0 ? "+" : "−"}${c.fmt(Math.abs(dv))}</span>`;
+      }
+      t += `<td>${cell}</td>`;
+    });
+    t += "</tr>";
+  });
+  tbl.innerHTML = t + "</table>";
+}
+
+function bossInfo(sim) {
+  if (!sim) return "";
+  const u = sim.boss.unit;
+  return `基準の大物: HP ${Math.round(u.vit * state.cur.hpPerVit)}・攻撃 ${Math.round(u.atk)}・防御 ${u.def}・素早さ ${u.spd}・器用さ ${u.dex}・見切り ${u.eva}・気力 ${u.ki}`;
+}
+
+function render() {
+  const fc = formulas(state.cur), fb = state.base ? formulas(state.base) : null;
+  const simFresh = state.simCur && state.simCurKey === keyOf(state.cur);
+  for (const c of CHARTS) {
+    if (c.sim) drawChart(c, simFresh ? state.simCur : null, simFresh ? state.simBase : null);
+    else drawChart(c, fc, fb);
+  }
+  const info = document.querySelector("#card-boss .boss-info");
+  info.textContent = simFresh ? bossInfo(state.simCur) + (state.simBase ? `（基準: HP ${Math.round(state.simBase.boss.unit.vit * state.base.hpPerVit)}・攻撃 ${Math.round(state.simBase.boss.unit.atk)}）` : "") : "";
+  setStatus(simFresh ? "" : (state.simCur ? "パラメータが変わったので、6〜8 は「計算」で描き直してください。" : ""));
+}
+
+// ---- シミュレーション（Web Worker。作れないときは、この画面で少しずつ計算する） ----
+const statusEl = document.getElementById("status"), progEl = document.getElementById("progress");
+function setStatus(s) { statusEl.textContent = s; }
+let worker = null;
+function makeWorker() {
+  const src = document.getElementById("core").textContent + `
+self.onmessage = (ev) => {
+  const { id, p } = ev.data;
+  const res = simulate(p, (what, f) => self.postMessage({ id, progress: f, what }));
+  self.postMessage({ id, done: res });
+};`;
+  try { return new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" }))); } catch (e) { return null; }
+}
+let jobId = 0;
+function simulateAsync(p, label) {
+  return new Promise((resolve) => {
+    const id = ++jobId;
+    if (!worker) worker = makeWorker();
+    if (worker) {
+      worker.onmessage = (ev) => {
+        if (ev.data.id !== id) return;
+        if (ev.data.done) { resolve(ev.data.done); return; }
+        progEl.value = ev.data.progress; setStatus(`${label}: ${ev.data.what}…（${Math.round(ev.data.progress * 100)}%）`);
+      };
+      worker.onerror = () => { worker = null; setStatus("Web Worker が使えないので、この画面で計算します（計算中は操作が重くなります）。"); setTimeout(() => resolve(simulate(p)), 30); };
+      worker.postMessage({ id, p });
+    } else {
+      setTimeout(() => resolve(simulate(p)), 30);
+    }
+  });
+}
+
+const runBtn = document.getElementById("run");
+async function runAll() {
+  runBtn.disabled = true; progEl.hidden = false; progEl.value = 0;
+  const t0 = performance.now();
+  const p = clone(state.cur);
+  const cur = await simulateAsync(p, "今の値");
+  let base = state.simBase;
+  if (state.base && !base) base = await simulateAsync(clone(state.base), "基準");
+  state.simCur = cur; state.simCurKey = keyOf(p); state.simBase = base;
+  saveState();
+  progEl.hidden = true; runBtn.disabled = false;
+  render();
+  setStatus(`計算しました（${((performance.now() - t0) / 1000).toFixed(1)} 秒）。`);
+}
+runBtn.addEventListener("click", runAll);
+
+document.getElementById("saveBase").addEventListener("click", () => {
+  state.base = clone(state.cur);
+  const fresh = state.simCur && state.simCurKey === keyOf(state.cur);
+  state.simBase = fresh ? state.simCur : null;
+  saveState(); fillForm(); render();
+  setStatus(fresh ? "今の値と計算結果を基準にしました。" : "今の値を基準にしました。6〜8 の基準は、次の「計算」で一緒に計算します。");
+});
+document.getElementById("clearBase").addEventListener("click", () => { state.base = null; state.simBase = null; saveState(); fillForm(); render(); });
+document.getElementById("reset").addEventListener("click", () => { state.cur = clone(DEFAULTS); saveState(); fillForm(); render(); });
+document.getElementById("exportJson").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify({ current: state.cur, base: state.base }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "combat-lab-params.json"; a.click();
+});
+const fileEl = document.getElementById("importFile");
+document.getElementById("importJson").addEventListener("click", () => fileEl.click());
+fileEl.addEventListener("change", async () => {
+  const f = fileEl.files[0]; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    state.cur = mergeDefaults(j.current || j);
+    if (j.base !== undefined) { state.base = j.base ? mergeDefaults(j.base) : null; state.simBase = null; }
+    saveState(); fillForm(); render();
+    setStatus("読み込みました。6〜8 は「計算」で描き直してください。");
+  } catch (e) { setStatus("JSON を読めませんでした: " + e.message); }
+  fileEl.value = "";
+});
+
+buildForm();
+render();
+</script>
+</body>
+</html>
