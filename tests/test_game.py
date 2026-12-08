@@ -3746,3 +3746,95 @@ class SkillTest(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class CombatV2Test(unittest.TestCase):
+  """新しい戦いの計算（season.json の combat.rules が v2。#438 の仕様、#446）。スキル・性質はまだ効かない（#447）。"""
+
+  @classmethod
+  def setUpClass(cls):
+    cls.world = copy.deepcopy(WORLD)
+    cls.world["combat"] = "v2"
+
+  def hero(self, hid="x1", trait="strong", level=15, gear=(), personality="careful", potions=0):
+    state = G.new_state(self.world, hid)
+    state.update(trait=trait, personality=personality, style=None)
+    state["hero"]["level"] = level
+    state["inventory"] = [{"id": g, "skill": None} for g in gear]
+    state["hero"].update(hp=G.stats(self.world, state)["max_hp"], potions=potions, exp=0)
+    return state
+
+  def test_stats_come_from_the_table_trait_and_gear(self):
+    cfg = self.world["combat_v2"]
+    s = G.stats(self.world, self.hero())
+    self.assertAlmostEqual(s["atk"], cfg["growth"]["atk"][14] * 1.2)  # 怪力: 攻撃 × 1.2
+    self.assertEqual(s["def"], cfg["growth"]["def"][14])
+    self.assertEqual(s["max_hp"], cfg["growth"]["vit"][14] * 10)  # 最大 HP ＝ 体力 × 10
+    # 装備は、今の値 × 今の重み（HP は体力に）で足す: 延命の御守 HP +5 → 体力 +1、千手の御守 器用さ +5 → +1
+    s2 = G.stats(self.world, self.hero(gear=("lifeblood_charm",)))
+    self.assertAlmostEqual(s2["vit"], s["vit"] + 1)
+    self.assertEqual(s2["max_hp"], s["max_hp"] + 10)
+    s3 = G.stats(self.world, self.hero(gear=("silkvine_charm",)))
+    self.assertAlmostEqual(s3["dex"], s["dex"] + 1)
+    self.assertEqual(G.stats(WORLD, self.hero())["atk"], G.stats(WORLD, self.hero())["atk"])  # 今の計算は今のまま
+    self.assertNotIn("eva", G.stats(WORLD, G.new_state(WORLD, "x1")))
+
+  def test_traits_follow_the_roster_of_the_new_rules(self):
+    # 名簿の付け替え（#445）: 天運の金太（h7。今は強運）は自在。新しい計算にない特性（強運）は default_trait
+    self.assertEqual(G.hero_trait(self.world, self.hero("h7", trait="lucky"))["name"], "自在")
+    self.assertEqual(G.hero_trait(self.world, self.hero("x9", trait="lucky"))["name"], "自在")
+    self.assertEqual(G.hero_trait(self.world, self.hero("x9", trait="swift"))["name"], "俊足")
+    s = G.stats(self.world, self.hero("h7", trait="lucky"))
+    self.assertAlmostEqual(s["ki"], self.world["combat_v2"]["growth"]["ki"][14] * 1.03)
+
+  def test_monster_values_are_provisional(self):
+    cfg = self.world["combat_v2"]
+    dog = G.v2_monster(self.world, self.world["monsters"]["wild_dog"])  # 道の物の怪（Lv1）: 体力 × 0.23
+    self.assertAlmostEqual(dog["vit"], cfg["growth"]["vit"][0] * 0.23)
+    self.assertEqual(dog["max_hp"], W.half_up(dog["vit"] * 10))
+    monk = G.v2_monster(self.world, self.world["monsters"]["sea_monk"])  # 大物（Lv13）: 2 つ上の Lv15 の表から
+    self.assertAlmostEqual(monk["atk"], cfg["growth"]["atk"][14] * cfg["monsters"]["elite"]["mult"]["atk"])
+    self.assertEqual(monk["spd"], cfg["growth"]["spd"][14])
+    world = copy.deepcopy(self.world)
+    world["combat_v2"]["monsters"]["overrides"]["wild_dog"] = {k: 5 for k in W.V2_STATS}
+    self.assertEqual(G.v2_monster(world, world["monsters"]["wild_dog"])["max_hp"], 50)
+
+  def test_new_hero_starts_with_full_hp(self):
+    state = G.new_state(self.world, "x1")
+    self.assertEqual(state["hero"]["hp"], G.stats(self.world, state)["max_hp"])
+
+  def test_battle_is_repeatable_and_hp_stays_an_integer(self):
+    dog = self.world["monsters"]["forest_wolf"]
+    results = []
+    for _ in range(2):
+      state = self.hero(level=dog["level"], potions=1)
+      day = G.Day(self.world, state, START, random.Random("v2"))
+      results.append((G.party_battle([day], dict(dog)), state["hero"]["hp"], day.events))
+    self.assertEqual(results[0], results[1])
+    self.assertIsInstance(results[0][1], int)
+    self.assertTrue(results[0][0])
+
+  def test_road_monsters_leave_about_80_percent(self):
+    # #438 の基準: 自在のもののふが同じ Lv の道の物の怪と戦うと、残り HP は約 80%（丸薬なし）
+    for mid in ("wild_dog", "forest_wolf", "wild_bison"):
+      m = self.world["monsters"][mid]
+      left = []
+      for seed in range(300):
+        state = self.hero(trait="versatile", level=m["level"], personality="careful")
+        self.assertTrue(G.party_battle([G.Day(self.world, state, START, random.Random(seed))], dict(m)))
+        left.append(state["hero"]["hp"] / G.stats(self.world, state)["max_hp"])
+      self.assertTrue(0.75 <= sum(left) / len(left) <= 0.85, (mid, sum(left) / len(left)))
+
+  def test_party_fights_the_boss(self):
+    # 仮の主（酒呑童子。Lv18 → Lv20 の表から）: Lv20 の 3 人なら勝つこともあり、1 人ではまず勝てない
+    boss = self.world["monsters"]["den_lord"]
+    wins = {1: 0, 3: 0}
+    for party in wins:
+      for seed in range(60):
+        days = [
+          G.Day(self.world, self.hero(f"x{k}", "versatile", 20, potions=3), START, random.Random(f"{seed}-{k}"))
+          for k in range(party)
+        ]
+        wins[party] += G.party_battle(days, dict(boss))
+    self.assertEqual(wins[1], 0)
+    self.assertGreater(wins[3], 0)

@@ -360,7 +360,7 @@ def stored_max(world: dict) -> int:
 
 def new_state(world: dict, hero_id: str = "h1", name: str = "もののふ") -> dict:
   town = start_town(world, hero_id, None)
-  return {
+  state = {
     "id": hero_id,
     "name": name,
     "trait": pick_trait(world, hero_id),
@@ -387,6 +387,9 @@ def new_state(world: dict, hero_id: str = "h1", name: str = "もののふ") -> d
     "journal": [],
     "seasons": [],
   }
+  if is_v2(world):  # 新しい計算では、最大 HP が体力から決まる（#446）
+    state["hero"]["hp"] = stats(world, state)["max_hp"]
+  return state
 
 
 def load_state(world: dict, path: Path, hero_id: str = "h1", name: str = "もののふ") -> dict:
@@ -734,12 +737,16 @@ def equipment(world: dict, state: dict) -> dict[str, str | None]:
 
 
 def hero_trait(world: dict, state: dict) -> dict:
+  if is_v2(world):  # 新しい計算では、combat_v2.json の特性（#446）
+    return world["combat_v2"]["traits"][v2_trait_id(world, state)]
   return world["season"]["hero_traits"].get(state.get("trait"), {})
 
 
 def stats(world: dict, state: dict, held: dict[str, str | None] | None = None) -> dict[str, int]:
   """装備を足した能力値（素早さは 1 より下にはならない）。特性は、レベルで決まる基本の能力に効く（base_stats）。
   held を渡すと、その部位だけ持ち替えた能力（{"weapon": ID か None}。戦いで武器を持ち替えたとき）。"""
+  if is_v2(world):
+    return v2_stats(world, state, held)
   hero = state["hero"]
   worn = [world["items"][i] for i in (equipment(world, state) | (held or {})).values() if i]
   return {
@@ -1446,6 +1453,8 @@ class Day:
         crits = 1 + (mult - 1) * s["dex"] / divisor
         hunt = (self.skill("beast_hunt", [acc]) or 1) if beast else 1  # 狩人の守り（#412）
         damage = max(1, s["atk"] - guard // 2) * rate * hits * crits * (pierce or 1) * hunt
+        if is_v2(self.world):  # 新しい計算（#446）: スキルはまだ効かないので、攻撃と属性の倍率だけで比べる
+          damage = s["atk"] * rate
         weapon_counter = 0 if pierce else self.counters(w, monster)
         key = (weapon_counter + self.counters(acc, monster), damage, acc is usual_acc, w is usual_wpn)
         if best is None or key > best[0]:
@@ -2497,7 +2506,10 @@ def party_battle(days: list[Day], monster: dict) -> bool:
   - 物の怪の HP は 1 つ。もののふはそれぞれ自分の番に攻撃する（物の怪より速い・先手の心得なら物の怪の前、遅ければ後）
   - 物の怪は毎回、倒れていないもののふから 1 人を選んで攻撃する（攻撃の回数・強さは、選んだもののふとの素早さ・スキルで決まる）
   - 丸薬は、それぞれの性格のとおりに使う。倒れたもののふは、その戦いではもう動かない
-  - 勝てば、倒れたもののふも含めて全員がもらう。経験値は満額、お金は人数で割る（倒れていたもののふは HP 1 で起き上がる）"""
+  - 勝てば、倒れたもののふも含めて全員がもらう。経験値は満額、お金は人数で割る（倒れていたもののふは HP 1 で起き上がる）
+  season.json の combat.rules が v2 なら、新しい計算で戦う（_party_battle_v2。#446）。"""
+  if is_v2(days[0].world):
+    return _party_battle_v2(days, monster)
   effect = W.trait_effect(monster)  # 凶暴・硬い・群れで変わる値
   try:
     sides = []
@@ -2631,6 +2643,173 @@ def _fight(sides: list[dict], monster: dict, hp: int) -> bool:
         return True
 
 
+# ---- 新しい戦いの計算（v2。#438 の仕様、#446） -------------------------------------------
+# season.json の combat.rules が v2 のときだけ使う。値は world/combat_v2.json。スキルと物の怪の性質は、まだ効かない（#447）。
+def is_v2(world: dict) -> bool:
+  return world.get("combat") == "v2"
+
+
+def v2_trait_id(world: dict, state: dict) -> str:
+  """新しい計算での特性: combat_v2.json の roster で付け替えた特性、なければ今の特性（combat_v2.json にあれば）、
+  それもなければ default_trait。"""
+  cfg = world["combat_v2"]
+  tid = cfg.get("roster", {}).get(state.get("id")) or state.get("trait")
+  return tid if tid in cfg["traits"] else cfg["default_trait"]
+
+
+def v2_item(world: dict, iid: str) -> dict[str, float]:
+  """装備の、新しい計算での能力の増減（overrides か、今の値を from で置き換えたもの）。"""
+  cfg = world["combat_v2"]["items"]
+  if iid in cfg.get("overrides", {}):
+    return dict(cfg["overrides"][iid])
+  out: dict[str, float] = {}
+  for stat, (to, rate) in cfg["from"].items():
+    if world["items"][iid].get(stat):
+      out[to] = out.get(to, 0) + world["items"][iid][stat] * rate
+  return out
+
+
+def v2_stats(world: dict, state: dict, held: dict[str, str | None] | None = None) -> dict:
+  """新しい計算の能力: 伸びの表（Lv）× 特性の倍率 ＋ 装備（小数のまま。どれも 1 より下にはならない）と、
+  最大 HP（体力 × hp_per_vit を四捨五入）。状態には書かず、その場で作る。"""
+  cfg = world["combat_v2"]
+  level = max(1, min(state["hero"]["level"], world["season"]["max_level"]))
+  mult = cfg["traits"][v2_trait_id(world, state)]["mult"]
+  out = {k: cfg["growth"][k][level - 1] * mult.get(k, 1) for k in W.V2_STATS}
+  for iid in (equipment(world, state) | (held or {})).values():
+    if iid:
+      for k, x in v2_item(world, iid).items():
+        out[k] += x
+  out = {k: max(1.0, x) for k, x in out.items()}
+  out["max_hp"] = W.half_up(out["vit"] * cfg["coef"]["hp_per_vit"])
+  return out
+
+
+def v2_monster(world: dict, monster: dict) -> dict:
+  """物の怪の、新しい計算での能力と最大 HP。overrides があればその値、なければ仮の値（#446）:
+  道・大物・主ごとに、Lv ＋ level_offset の伸びの表の値に mult を掛けたもの。"""
+  cfg = world["combat_v2"]
+  over = cfg["monsters"]["overrides"].get(monster.get("id"))
+  if over:
+    out = {k: float(over[k]) for k in W.V2_STATS}
+  else:
+    kind = "boss" if monster.get("boss") else "elite" if monster.get("elite") else "road"
+    rule = cfg["monsters"][kind]
+    level = max(1, min(monster["level"] + rule["level_offset"], world["season"]["max_level"]))
+    out = {k: cfg["growth"][k][level - 1] * rule["mult"].get(k, 1) for k in W.V2_STATS}
+  out["max_hp"] = W.half_up(out["vit"] * cfg["coef"]["hp_per_vit"])
+  return out
+
+
+def _gmean(units: list[dict], keys: tuple[str, ...]) -> float:
+  return math.exp(sum(math.log(u[k]) for u in units for k in keys) / (len(units) * len(keys)))
+
+
+def _party_battle_v2(days: list[Day], monster: dict) -> bool:
+  """party_battle の新しい計算（#438 の仕様）。装備は今と同じく選ぶ（武器・御守）。"""
+  try:
+    sides = []
+    for d in days:
+      weapon, rate, s, accessory = d.pick_gear(monster, monster["def"])
+      d.gear = [weapon, accessory, worn(d.world, d.state)["helmet"], worn(d.world, d.state)["shield"]]
+      sides.append(
+        {
+          "day": d,
+          "weapon": weapon,
+          "accessory": accessory,
+          "rate": rate,
+          "s": s,
+          "party": len(days),
+          "taken": 0,
+          "max_hp": d.stats["max_hp"],
+          "biggest": 0,
+          "killing_crit": False,
+          "down": False,
+        }
+      )
+    won = _fight_v2(sides, monster)
+    if won:
+      for c in sides:
+        if c["down"]:
+          c["day"].hero["hp"] = 1
+          c["day"].log("仲間が物の怪を討ち取り、起き上がった")
+        c["day"].win(monster, c)
+    return won
+  finally:
+    for d in days:
+      d.gear = None
+
+
+def _fight_v2(sides: list[dict], monster: dict) -> bool:
+  """新しい計算の戦い（勝てば True）。#438 の仕様のとおり:
+  - 戦いの規模 G（双方の 7 つの能力の相乗平均の相乗平均）と、会心・回避の物差し P（器用さ・見切りで同じく）
+  - 動く順は「次に動く時刻」の早い順。疲れで、動くたびに間隔がのびる（気力が高いほどのびにくい）
+  - 1 回の行動で 1 回攻撃し、相手より速ければ、確率で 2 回。攻撃ごとに、回避 → ダメージ（四捨五入、最低 1）→ 会心
+  乱数は 1 人目のもののふのもの（d.rng）を使う。"""
+  world, rng = sides[0]["day"].world, sides[0]["day"].rng
+  cf = world["combat_v2"]["coef"]
+  m = v2_monster(world, monster)
+  hp = m["max_hp"]
+  big = W.V2_STATS
+  G = math.sqrt(_gmean([c["s"] for c in sides], big) * _gmean([m], big))
+  P = math.sqrt(_gmean([c["s"] for c in sides], ("dex", "eva")) * _gmean([m], ("dex", "eva")))
+  mon = {"s": m, "monster": True}
+  actors = [*sides, mon]
+  for a in actors:
+    a["t"] = rng.random() / G
+  alive = list(sides)
+
+  def extra(spd: float, foe: float) -> float:  # 続けて攻撃する確率
+    return min(1.0, cf["extra_k"] * max(0.0, spd / foe - 1) ** cf["extra_pow"])
+
+  def strike(a: dict, d: dict, rate: float) -> tuple[int, bool]:  # (ダメージ。かわされたら 0, 会心か)
+    if rng.random() < min(cf["evade_max"], max(0.0, 1 - (1 - cf["evade_base"]) * P / d["eva"])):
+      return 0, False
+    x = cf["damage"] * G * a["atk"] / d["def"] * (1 + rng.uniform(-cf["spread"], cf["spread"]))
+    r = a["dex"] / P
+    p = cf["crit_base"] * min(1.0, r) ** cf["crit_low_pow"] + cf["crit_k"] * max(0.0, r - 1) ** cf["crit_pow"]
+    crit = rng.random() < min(cf["crit_max"], p)
+    return max(1, W.half_up(x * (cf["crit_mult"] if crit else 1) * rate)), crit
+
+  while True:
+    a = min((x for x in actors if x is mon or not x["down"]), key=lambda x: x["t"])
+    if a is mon:
+      c = alive[0] if len(alive) == 1 else rng.choice(alive)
+      d, hero = c["day"], c["day"].hero
+      for _ in range(1 + (rng.random() < extra(m["spd"], c["s"]["spd"]))):
+        dmg, _ = strike(m, c["s"], 1.0)
+        if not dmg:
+          continue
+        hero["hp"] -= dmg
+        c["taken"] += dmg
+        c["biggest"] = max(c["biggest"], dmg)
+        below = personality(d.world, d.state).get("potion_below")
+        if below is None and hero["hp"] <= 0 and hero["potions"]:  # 性格がなければ、倒れる前に丸薬を使う
+          d.spend_potion()
+          hero["hp"] = max(1, int(d.stats["max_hp"] * (d.skill("revive_art") or d.cfg["potion"]["heal_rate"])))
+          continue
+        if hero["hp"] <= 0:
+          hero["hp"] = 0
+          c["down"] = True
+          alive.remove(c)
+          d.log(f"{d.monster_name(monster)}に敗れた" if len(sides) == 1 else f"{d.monster_name(monster)}に倒された")
+          if not alive:
+            return False
+          break
+        d.use_potion(c["biggest"])
+    else:
+      for _ in range(1 + (rng.random() < extra(a["s"]["spd"], m["spd"]))):
+        dmg, crit = strike(a["s"], m, a["rate"])
+        hp -= dmg
+        if dmg:
+          a["killing_crit"] = crit
+        if hp <= 0:
+          a["killer"] = True
+          return True
+    tau = cf["fatigue_acts"] * (a["s"]["ki"] / G) ** cf["fatigue_pow"]
+    a["t"] = ((1 + a["t"] * G / tau) * math.exp(1 / tau) - 1) * tau / G
+
+
 def deliver_events(state: dict, events: list[str], today: date) -> None:
   """ほかのもののふの番で起きた出来事（一緒に戦った、など）を、そのもののふの日誌に届ける。
   今日の分をもう進めていれば今日の日誌に足し、まだなら次に進めるときの最初に足す（inbox）。"""
@@ -2672,6 +2851,8 @@ def start_season(world: dict, state: dict, season: int) -> None:
     stay=None,
     renown={},
   )
+  if is_v2(world):  # 新しい計算では、最大 HP が体力から決まる（#446）
+    state["hero"]["hp"] = stats(world, state)["max_hp"]
 
 
 def advance(
