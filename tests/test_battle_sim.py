@@ -16,6 +16,7 @@ import training  # noqa: E402
 import world as W  # noqa: E402
 
 WORLD = W.load_world()
+LOW_LEVEL = 5  # これより低い Lv の道の物の怪は、減る HP のずれを受け入れる（#453）
 
 
 class BattleSimTest(unittest.TestCase):
@@ -106,29 +107,30 @@ class BattleSimTest(unittest.TestCase):
 
   def test_road_monsters_meet_the_hp_loss_goal(self):
     # 道の物の怪は、同じ Lv のもののふ（自在・装備なし・丸薬なし）が勝つと HP が 20% ほど減る強さ（#438 の物差し）。
-    # 今は Lv から作る仮の値（season.json の combat.monsters。#446）。勝率 99% 以上・減る HP 18〜22% を確かめる。
-    # 性質のある物の怪は、その分だけ手強い（#447）ので、減る HP は 18〜35%（Lv1 の群れがいちばん多い）。
-    # 毒は、勝ったあとに HP が減るので除く
+    # 形（#453）ごとに、Lv10 で合わせた。勝率 99% 以上・減る HP 18〜22% を確かめる。
+    # 性質のある物の怪は、その分だけ手強い（#447）ので、減る HP は 18〜35%。毒は、勝ったあとに HP が減るので除く
     ids = {m for i in WORLD["road_info"].values() for m, _ in i["monsters"]}
     for mid in ids:
-      m = WORLD["monsters"][mid]
-      if m.get("trait") == "poison":
-        continue
-      rate, lost = B.fight(WORLD, m, "versatile", m["level"], [], 0, 2000)
-      self.assertGreaterEqual(rate, 0.99, mid)
+      self.assert_hp_loss(mid)
+
+  def assert_hp_loss(self, mid):
+    m = WORLD["monsters"][mid]
+    if m.get("trait") == "poison":
+      return
+    rate, lost = B.fight(WORLD, m, "versatile", m["level"], [], 0, 2000)
+    self.assertGreaterEqual(rate, 0.99, mid)
+    if m["level"] >= LOW_LEVEL:
       high = 0.35 if m.get("trait") else 0.22
-      self.assertTrue(lost is not None and 0.18 <= lost <= high, (mid, lost))
+    else:  # 低い Lv は、攻撃の小さい形や群れで手強くなる。補正しないと決めた（#453。docs/BALANCE.md）
+      high = 0.7 if m.get("trait") else 0.3
+    self.assertTrue(lost is not None and 0.18 <= lost <= high, (mid, lost))
 
   @unittest.skipUnless(os.environ.get("CRYEPIS_SLOW_TESTS"), "遅いテスト（1 分ほど）。CRYEPIS_SLOW_TESTS=1 で動かす")
   def test_every_road_monster_meets_the_hp_loss_goal(self):
     # 開放していない地方・海域の物の怪も、同じ基準
     for mid, m in WORLD["monsters"].items():
-      if not W.on_road(m) or m.get("trait") == "poison":
-        continue
-      rate, lost = B.fight(WORLD, m, "versatile", m["level"], [], 0, 2000)
-      self.assertGreaterEqual(rate, 0.99, mid)
-      high = 0.35 if m.get("trait") else 0.22
-      self.assertTrue(lost is not None and 0.18 <= lost <= high, (mid, lost))
+      if W.on_road(m):
+        self.assert_hp_loss(mid)
 
   def test_reach_level(self):
     self.assertEqual(B.reach_level({14: 0.0, 15: 0.55, 16: 1.0}), 15)

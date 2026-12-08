@@ -3480,11 +3480,20 @@ class NewCombatTest(unittest.TestCase):
     self.assertNotIn("lucky", roster.values())
     self.assertEqual(set(roster.values()), set(self.world["season"]["hero_traits"]))  # どの特性も誰かが持つ
 
-  def test_monster_values_are_provisional(self):
+  def test_monster_values_come_from_level_and_form(self):
     season = self.world["season"]
-    dog = G.battle_monster(self.world, self.world["monsters"]["wild_dog"])  # 道の物の怪（Lv1）: 体力 × 0.23
-    self.assertAlmostEqual(dog["vit"], season["growth"]["vit"][0] * 0.23)
-    self.assertEqual(dog["max_hp"], W.half_up(dog["vit"] * 10))
+    road = season["combat"]["monsters"]["road"]
+    dog = self.world["monsters"]["wild_dog"]  # 道の物の怪（Lv1。息切れ）: 体力 × 0.23 に、形の倍率を掛ける（#453）
+    self.assertEqual(dog["form"], "winded")
+    got = G.battle_monster(self.world, dog)
+    form = road["forms"]["winded"]["mult"]
+    self.assertAlmostEqual(got["vit"], season["growth"]["vit"][0] * 0.23 * form["vit"])
+    self.assertAlmostEqual(got["atk"], season["growth"]["atk"][0] * form["atk"])
+    self.assertAlmostEqual(got["ki"], season["growth"]["ki"][0] * form["ki"])
+    self.assertEqual(got["max_hp"], W.half_up(got["vit"] * 10))
+    # 形を書いていない物の怪は標準
+    plain = {k: v for k, v in dog.items() if k != "form"}
+    self.assertEqual(G.battle_monster(self.world, plain), G.battle_monster(self.world, dict(dog, form="standard")))
     monk = G.battle_monster(self.world, self.world["monsters"]["sea_monk"])  # 大物（Lv13）: 2 つ上の Lv15 の表から
     self.assertAlmostEqual(
       monk["atk"], season["growth"]["atk"][14] * season["combat"]["monsters"]["elite"]["mult"]["atk"]
@@ -3507,15 +3516,18 @@ class NewCombatTest(unittest.TestCase):
     self.assertTrue(results[0][0])
 
   def test_road_monsters_leave_about_80_percent(self):
-    # #438 の基準: 自在のもののふが同じ Lv の道の物の怪と戦うと、残り HP は約 80%（丸薬なし）
-    for mid in ("wild_dog", "forest_wolf", "wild_bison"):
-      m = self.world["monsters"][mid]
+    # #438 の基準: 自在のもののふが同じ Lv の道の物の怪と戦うと、残り HP は約 80%（丸薬なし）。
+    # どの形も、Lv10 で合わせた（#453）。性質のない Lv10 の物の怪（輪入道）を、形だけ変えて確かめる
+    base = self.world["monsters"]["wild_bison"]
+    self.assertEqual((base["level"], base.get("trait")), (10, None))
+    for form in W.road_forms(self.world["season"]):
+      m = dict(base, form=form)
       left = []
       for seed in range(300):
         state = self.hero(trait="versatile", level=m["level"], personality="careful")
         self.assertTrue(G.party_battle([G.Day(self.world, state, START, random.Random(seed))], dict(m)))
         left.append(state["hero"]["hp"] / G.stats(self.world, state)["max_hp"])
-      self.assertTrue(0.75 <= sum(left) / len(left) <= 0.85, (mid, sum(left) / len(left)))
+      self.assertTrue(0.75 <= sum(left) / len(left) <= 0.85, (form, sum(left) / len(left)))
 
   def test_party_fights_the_boss(self):
     # 仮の主（酒呑童子。Lv18 → Lv20 の表から）: Lv20 の 3 人なら勝つこともあり、1 人ではまず勝てない
@@ -3558,7 +3570,7 @@ class SkillTraitCombatTest(unittest.TestCase):
     return state
 
   def monster(self, trait=None, level=10, **kw):
-    m = dict(self.world["monsters"]["wild_dog"], level=level, **kw)
+    m = dict(self.world["monsters"]["wild_dog"], level=level, form="standard", **kw)  # 形は標準（#453）
     m.pop("trait", None)
     if trait:
       m["trait"] = trait

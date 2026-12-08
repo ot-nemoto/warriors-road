@@ -2411,14 +2411,24 @@ class Day:
 
 
 # ---- 戦い（#438 の仕様、#446） ---------------------------------------------------------
+def monster_form(monster: dict) -> str:
+  """道の物の怪の形の ID（monsters.json の form。書いていなければ標準。#453）。"""
+  return monster.get("form", "standard")
+
+
 def battle_monster(world: dict, monster: dict) -> dict:
-  """物の怪の、戦いでの能力と最大 HP。今は仮の値（#446。本当の値は #441）: 道・大物・主ごとに、
-  Lv ＋ level_offset の伸びの表の値に mult を掛けたもの（season.json の combat.monsters）。"""
+  """物の怪の、戦いでの能力と最大 HP: 道・大物・主ごとに、Lv ＋ level_offset の伸びの表の値に mult を掛けたもの
+  （season.json の combat.monsters）。道の物の怪は、さらに形（form。書いていなければ標準）の倍率を掛ける（#453）。
+  大物・主は今は仮の値（#446。本当の値は #454）。"""
   season = world["season"]
   kind = "boss" if monster.get("boss") else "elite" if monster.get("elite") else "road"
   rule = season["combat"]["monsters"][kind]
   level = max(1, min(monster["level"] + rule["level_offset"], season["max_level"]))
-  out = {k: season["growth"][k][level - 1] * rule["mult"].get(k, 1) for k in W.HERO_STATS}
+  mult = dict(rule["mult"])
+  if kind == "road":
+    for k, v in rule["forms"][monster_form(monster)]["mult"].items():
+      mult[k] = mult.get(k, 1) * v
+  out = {k: season["growth"][k][level - 1] * mult.get(k, 1) for k in W.HERO_STATS}
   out["max_hp"] = hp_of(world, out["vit"])
   return out
 

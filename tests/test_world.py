@@ -17,6 +17,11 @@ RAW_MONSTERS = {m["id"]: m for m in RAW["monsters"]}
 WORLD = W.build(copy.deepcopy(RAW))
 
 
+def road_monster(raw: dict, mid: str) -> dict:
+  """読み込む前のデータの、道の物の怪。"""
+  return next(m for m in raw["monsters"] if m["id"] == mid)
+
+
 def den_lord(raw: dict) -> dict:
   """読み込む前のデータの、酒呑童子（主）。"""
   return next(m for m in raw["monsters"] if m["id"] == "den_lord")
@@ -524,6 +529,27 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"]["combat"]["monsters"]["elite"].pop("level_offset"), ["monsters の elite"])
     self.assertError(lambda r: r["season"]["combat"]["monsters"]["boss"]["mult"].update(hp=2), ["monsters の boss"])
     self.assertError(lambda r: r["season"].pop("combat"), ["combat"])
+
+  def test_monster_forms_are_checked(self):
+    # 道の物の怪の形（season.json の combat.monsters.road.forms と、monsters.json の form。#453）
+    forms = lambda r: r["season"]["combat"]["monsters"]["road"]["forms"]  # noqa: E731
+    self.assertError(lambda r: forms(r).pop("standard"), ["road", "forms", "standard"])
+    self.assertError(lambda r: forms(r)["sturdy"]["mult"].update(hp=2), ["forms の sturdy"])
+    self.assertError(lambda r: forms(r)["sturdy"]["mult"].update(atk=0), ["forms の sturdy"])
+    self.assertError(lambda r: forms(r)["sturdy"].pop("name"), ["forms の sturdy"])
+    self.assertError(lambda r: forms(r).__setitem__("bad", 1), ["forms の bad"])
+    self.assertError(lambda r: road_monster(r, "wild_dog").update(form="giant"), ["wild_dog", "form"])
+    self.assertError(lambda r: den_lord(r).update(form="sturdy"), ["den_lord", "form"])  # 主・大物には形がない
+
+  def test_every_road_monster_has_a_form(self):
+    # 道の物の怪は、どれも形を書く（#453）。粘りは、再生・群れ・縛りの物の怪には付けない（Lv10 でも重くなりすぎる）
+    for mid, m in WORLD["monsters"].items():
+      if W.on_road(m):
+        self.assertIn(m.get("form"), W.road_forms(WORLD["season"]), mid)
+        if m["form"] == "tenacious":
+          self.assertNotIn(m.get("trait"), ("regen", "swarm", "bind"), mid)
+      else:
+        self.assertNotIn("form", m, mid)
 
   def test_boss_needs_a_dungeon(self):
     self.assertError(lambda r: den_lord(r).update(boss="edo"), ["den_lord", "boss"])

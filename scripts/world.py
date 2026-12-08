@@ -1182,6 +1182,8 @@ def _check_monsters(c: _Check, area_ids: set | None):
       )
     elif not on_road(m) and "area" in m:
       err(f"monsters.json の {mid}: 主・大物には area を書かないでください（道に出ないため）")
+    if "form" in m and (not on_road(m) or m["form"] not in road_forms(c.season)):
+      err(f"monsters.json の {mid}: form は道の物の怪だけに、combat.monsters.road.forms の ID で書いてください（#453）")
     if "trait" in m and m["trait"] not in TRAITS:
       err(f"monsters.json の {mid}: trait は {'/'.join(TRAITS)} のどれかにしてください")
     for key, low in (("level", 1), ("hp", 1), ("atk", 0), ("def", 0), ("spd", 1), ("dex", 0)):
@@ -1526,6 +1528,13 @@ def _num_ok(value, low: float = 0.0) -> bool:
   return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > low
 
 
+def road_forms(season: dict) -> dict:
+  """道の物の怪の形（season.json の combat.monsters.road.forms。#453）。形が違えば空。"""
+  road = ((season.get("combat") or {}).get("monsters") or {}).get("road")
+  forms = road.get("forms") if isinstance(road, dict) else None
+  return forms if isinstance(forms, dict) else {}
+
+
 def _check_combat(c: _Check):
   """season.json の combat（戦いの計算の係数と、物の怪の仮の能力の作り方。#438・#446）。"""
   err, season = c.err, c.season
@@ -1555,6 +1564,23 @@ def _check_combat(c: _Check):
       or any(k not in HERO_STATS or not _num_ok(x) for k, x in mult.items())
     ):
       err(f"season.json: combat.monsters の {kind}: level_offset（整数）と mult（{{能力: 正の倍率}}）を書いてください")
+  forms = road_forms(season)
+  if "standard" not in forms:
+    err(
+      "season.json: combat.monsters の road に forms（{形の ID: {name, text, mult}}。standard を入れる）を書いてください"
+    )
+  for fid, f in forms.items():
+    mult = f.get("mult") if isinstance(f, dict) else None
+    if (
+      not isinstance(f, dict)
+      or not isinstance(f.get("name"), str)
+      or not isinstance(f.get("text"), str)
+      or not isinstance(mult, dict)
+      or any(k not in HERO_STATS or not _num_ok(x) for k, x in mult.items())
+    ):
+      err(
+        f"season.json: combat.monsters.road.forms の {fid}: name・text（文字列）と mult（{{能力: 正の倍率}}）を書いてください"
+      )
 
 
 def validate(raw: dict) -> list[str]:
