@@ -43,15 +43,22 @@ class BattleSimTest(unittest.TestCase):
 
   def test_boss_and_elites_need_a_party(self):
     # 自在・装備なし・丸薬 3 個、性格は 1 人ずつ順に（#72・#438）:
-    # 主は Lv20 の 3 人で 2 割くらい、大物は Lv15 の 2 人で 2 割くらい。どちらも 1 人では勝てない
+    # 性質のない主は Lv20 の 3 人で 2 割くらい、大物は Lv15 の 2 人で 2 割くらい。どちらも 1 人では勝てない。
+    # 性質は、Lv が 0.5〜1 上の物の怪と同じくらいの手強さにする（#447）ので、性質を外して物差しを確かめる
     pers = sorted(WORLD["season"]["personalities"])
-    boss = WORLD["monsters"]["den_lord"]
+    plain = lambda mid: {k: v for k, v in WORLD["monsters"][mid].items() if k != "trait"}  # noqa: E731
+    boss = plain("den_lord")
     self.assertTrue(0.12 <= B.win_rate(WORLD, boss, "versatile", 20, [], 3, 600, 3, pers) <= 0.3)
     self.assertLess(B.win_rate(WORLD, boss, "versatile", 20, [], 3, 200, 1, pers), 0.02)
     for mid in ("yeti", "rock_golem", "great_eagle"):
-      elite = WORLD["monsters"][mid]
+      elite = plain(mid)
       self.assertTrue(0.12 <= B.win_rate(WORLD, elite, "versatile", 15, [], 3, 600, 2, pers) <= 0.3, mid)
       self.assertLess(B.win_rate(WORLD, elite, "versatile", 15, [], 3, 200, 1, pers), 0.02, mid)
+    # 性質のある大物は、性質のないときより勝ちにくいが、Lv が 1〜2 上がれば勝てる
+    for mid in ("yeti", "rock_golem"):
+      elite = WORLD["monsters"][mid]
+      self.assertLess(B.win_rate(WORLD, elite, "versatile", 15, [], 3, 600, 2, pers), 0.2, mid)
+      self.assertGreater(B.win_rate(WORLD, elite, "versatile", 17, [], 3, 600, 2, pers), 0.5, mid)
 
   def test_personality_combinations_are_even(self):
     # 性格の数 ** 人数 回戦えば、並びも含めたすべての組み合わせがちょうど 1 回ずつ出る（#432）
@@ -100,7 +107,8 @@ class BattleSimTest(unittest.TestCase):
   def test_road_monsters_meet_the_hp_loss_goal(self):
     # 道の物の怪は、同じ Lv のもののふ（自在・装備なし・丸薬なし）が勝つと HP が 20% ほど減る強さ（#438 の物差し）。
     # 今は Lv から作る仮の値（season.json の combat.monsters。#446）。勝率 99% 以上・減る HP 18〜22% を確かめる。
-    # 毒は、勝ったあとに HP が減るので除く（#447 で見直す）
+    # 性質のある物の怪は、その分だけ手強い（#447）ので、減る HP は 18〜35%（Lv1 の群れがいちばん多い）。
+    # 毒は、勝ったあとに HP が減るので除く
     ids = {m for i in WORLD["road_info"].values() for m, _ in i["monsters"]}
     for mid in ids:
       m = WORLD["monsters"][mid]
@@ -108,7 +116,8 @@ class BattleSimTest(unittest.TestCase):
         continue
       rate, lost = B.fight(WORLD, m, "versatile", m["level"], [], 0, 2000)
       self.assertGreaterEqual(rate, 0.99, mid)
-      self.assertTrue(lost is not None and 0.18 <= lost <= 0.22, (mid, lost))
+      high = 0.35 if m.get("trait") else 0.22
+      self.assertTrue(lost is not None and 0.18 <= lost <= high, (mid, lost))
 
   @unittest.skipUnless(os.environ.get("CRYEPIS_SLOW_TESTS"), "遅いテスト（1 分ほど）。CRYEPIS_SLOW_TESTS=1 で動かす")
   def test_every_road_monster_meets_the_hp_loss_goal(self):
@@ -118,7 +127,8 @@ class BattleSimTest(unittest.TestCase):
         continue
       rate, lost = B.fight(WORLD, m, "versatile", m["level"], [], 0, 2000)
       self.assertGreaterEqual(rate, 0.99, mid)
-      self.assertTrue(lost is not None and 0.18 <= lost <= 0.22, (mid, lost))
+      high = 0.35 if m.get("trait") else 0.22
+      self.assertTrue(lost is not None and 0.18 <= lost <= high, (mid, lost))
 
   def test_reach_level(self):
     self.assertEqual(B.reach_level({14: 0.0, 15: 0.55, 16: 1.0}), 15)

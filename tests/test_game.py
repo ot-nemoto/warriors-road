@@ -683,7 +683,6 @@ class RoadTest(unittest.TestCase):
 
   def test_hunt_takes_go_hunt_and_back(self):
     state = play(1, actions=0)
-    state["hero"].update(max_hp=999, hp=999)  # 負けないようにして、段取りどおりに進むか確かめる
     state.update(place="kofu", home_town="kofu")  # 甲府から出る道は、どれも 3 行動
     quest = next(  # 長い道（3 行動）の、弱い物の怪の討伐（道の長さによらず 3 行動になるか）
       q
@@ -698,10 +697,12 @@ class RoadTest(unittest.TestCase):
     state["quest"] = quest
     day = day_of(state)
     target = WORLD["monsters"][quest["monster"]]["name"]
-    for _ in range(quest["cost"]):
-      self.assertIsNotNone(state["quest"])
-      self.assertTrue(day.act())
-      self.assertEqual(state["place"], town)  # 町からは動かない（狩り場は町の近く）
+    weak = {"vit": 0.01, "atk": 0.01}  # 道の物の怪を弱くして負けないようにし、段取りどおりに進むか確かめる
+    with mock.patch.dict(WORLD["season"]["combat"]["monsters"]["road"], mult=weak):
+      for _ in range(quest["cost"]):
+        self.assertIsNotNone(state["quest"])
+        self.assertTrue(day.act())
+        self.assertEqual(state["place"], town)  # 町からは動かない（狩り場は町の近く）
     self.assertIsNone(state["quest"])  # ちょうど必要な行動力で終わる
     self.assertEqual(sum(f"{target}" in e and "を倒した" in e for e in day.events), quest["count"])
     self.assertEqual(state["season_stats"]["quests_done"], 1)
@@ -935,7 +936,7 @@ class PartyBattleTest(unittest.TestCase):
     self.assertEqual([d.hero["exp"] for d in days], [W.half_up(100 * factor), 100, 100])
 
   def test_together_they_win_and_share_the_gold(self):
-    boss = dict(WORLD["monsters"]["den_lord"], hp=900)
+    boss = WORLD["monsters"]["den_lord"]
     wins = 0
     for seed in range(30):
       days = self.party(3, seed=seed)
@@ -965,7 +966,7 @@ class PartyBattleTest(unittest.TestCase):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
     import battle_sim as B
 
-    boss = dict(WORLD["monsters"]["den_lord"], hp=900)
+    boss = {k: v for k, v in WORLD["monsters"]["den_lord"].items() if k != "trait"}  # 性質のない主（#447）
     pers = sorted(WORLD["season"]["personalities"])
     a = B.fight(WORLD, boss, "versatile", 20, [], 3, 20, party=3, personalities=pers)
     self.assertEqual(a, B.fight(WORLD, boss, "versatile", 20, [], 3, 20, party=3, personalities=pers))
@@ -977,6 +978,10 @@ class PartyQuestTest(unittest.TestCase):
 
   def setUp(self):
     self.world = copy.deepcopy(WORLD)
+
+  def easy(self, kind: str) -> None:
+    """大物・主（kind）を、必ず勝てる弱さにする（戦いの能力は season.json の combat.monsters から作る。#446）。"""
+    self.world["season"]["combat"]["monsters"][kind]["mult"] = {"vit": 0.01, "atk": 0.01}
 
   def hero(self, hid, level=20, place="nagano"):
     state = G.new_state(self.world, hid, hid)
@@ -1242,7 +1247,7 @@ class PartyQuestTest(unittest.TestCase):
     self.assertEqual(self.auction(guild, {"broken": broken, "a": a})["bidders"], ["a"])
 
   def test_together_at_the_hunting_ground(self):
-    self.world["monsters"]["yeti"].update(hp=50, atk=10)  # 必ず勝てる大物
+    self.easy("elite")  # 必ず勝てる大物
     guild = G.new_guild()
     entry = self.elite_entry(guild)
     entry.update(members=["a", "b"], status="held", gather_until=START.isoformat())
@@ -1339,7 +1344,7 @@ class PartyQuestTest(unittest.TestCase):
 
   def win_elite(self, guild, mid="yeti", town="nagano"):
     """a と b の 2 人で、town の大物 mid を討つ（必ず勝てるように弱くする）。"""
-    self.world["monsters"][mid].update(hp=50, atk=10)
+    self.easy("elite")
     entry = self.elite_entry(guild, mid, town)
     entry.update(members=["a", "b"], status="held", arrived=["a"], gather_until=START.isoformat())
     a, b = self.hero("a", place=town), self.hero("b", place=town)
@@ -1399,7 +1404,7 @@ class PartyQuestTest(unittest.TestCase):
     guild = G.new_guild()
     G.refresh_guild(self.world, guild, START, 1)
     guild.update(elite_kills={"bando": 3, "tokai": 4}, awake=["den_lord", "akiba_sanjakubo"])
-    self.world["monsters"]["akiba_sanjakubo"].update(hp=50, atk=10)
+    self.easy("boss")
     entry = G.make_boss_quest(self.world, "akiba_sanjakubo", START)
     entry.update(posted=START.isoformat(), status="held", holder=None, returned=False)
     entry.update(members=["a", "b", "c"], arrived=["a", "b"], gather_until=START.isoformat())
@@ -1471,7 +1476,7 @@ class PartyQuestTest(unittest.TestCase):
 
 
 class TraitTest(unittest.TestCase):
-  """物の怪の性質のうち、勝ったあとに効くもの（毒・盗み・化かし・呼び寄せなど）。戦いの中の性質は #447 で入れ直す。"""
+  """物の怪の性質のうち、勝ったあとに効くもの（毒・盗み・化かし・呼び寄せなど）。戦いの中の性質は SkillTraitCombatTest（#447）。"""
 
   def fight(self, trait, hp=None, potions=3, seed="t"):
     state = G.new_state(WORLD)
@@ -3364,7 +3369,7 @@ class SkillTest(unittest.TestCase):
       ("road_guard_charm", "haggle"),
     )
     day = day_of(state)
-    self.assertEqual((day.skill("pierce"), day.skill("crit_art"), day.skill("focus")), (1.1, 4, 120))
+    self.assertEqual((day.skill("pierce"), day.skill("crit_art"), day.skill("focus")), (1.1, 3, 1.25))
     self.assertTrue(day.skill("insight"))
     self.assertEqual(day.skill("second_wind"), 0.05)
     self.assertEqual(day.event_weights(False)["battle"], WORLD["season"]["road_events"]["battle"] * 0.75)
@@ -3402,7 +3407,7 @@ class SkillTest(unittest.TestCase):
 
 
 class NewCombatTest(unittest.TestCase):
-  """戦いの計算（#438 の仕様、#446）。スキル・性質は、まだ戦いの中では効かない（#447）。"""
+  """戦いの計算（#438 の仕様、#446）。スキル・性質は SkillTraitCombatTest（#447）。"""
 
   world = WORLD
 
@@ -3520,6 +3525,232 @@ class NewCombatTest(unittest.TestCase):
         wins[party] += G.party_battle(days, dict(boss))
     self.assertEqual(wins[1], 0)
     self.assertGreater(wins[3], 0)
+
+
+class SkillTraitCombatTest(unittest.TestCase):
+  """戦いの中のスキルと物の怪の性質（#447）。同じ乱数の種で、スキル・性質のあり・なしを比べる
+  （乱数を引かないスキル・性質は、効き目のほかは同じ戦いになる）。"""
+
+  BASE = ("steel_sword", "steel_helm", "steel_shield", "harae_charm")
+  SLOT = {"weapon": 0, "helmet": 1, "shield": 2, "accessory": 3}
+
+  def setUp(self):
+    self.world = copy.deepcopy(WORLD)
+
+  def hero(self, skills=(), level=10, trait="versatile", gear=None, used=None):
+    state = G.new_state(self.world, "x1")
+    state.update(trait=trait, personality="careful", style=None)
+    state["hero"]["level"] = level
+    G.set_max_hp(self.world, state)
+    gear = list(gear or self.BASE)
+    inv = [{"id": g, "skill": None} for g in gear]
+    for sid in skills:
+      inv[self.SLOT[self.world["skills"][sid]["slot"]]]["skill"] = sid
+    state["inventory"] = inv
+    state["hero"].update(hp=G.stats(self.world, state)["max_hp"], potions=0, exp=0)
+    if used:
+      state["used_today"] = {"date": START.isoformat(), **used}
+    return state
+
+  def monster(self, trait=None, level=10, **kw):
+    m = dict(self.world["monsters"]["wild_dog"], level=level, **kw)
+    m.pop("trait", None)
+    if trait:
+      m["trait"] = trait
+    return m
+
+  def road(self, **mult):
+    self.world["season"]["combat"]["monsters"]["road"]["mult"].update(mult)
+
+  def fight(self, monster, seed, skills=(), **kw):
+    """(勝ったか, 残り HP, 日誌, 状態)。"""
+    state = self.hero(skills, **kw)
+    day = G.Day(self.world, state, START, random.Random(seed))
+    day.gain_exp = lambda exp: None
+    won = G.party_battle([day], dict(monster))
+    return won, state["hero"]["hp"], day.events, state
+
+  def compare(self, monster, skills, seeds=range(40), monster_without=None, **kw):
+    """種ごとの (スキルありの残り HP, なしの残り HP)。"""
+    return [
+      (self.fight(monster, s, skills, **kw)[1], self.fight(monster_without or monster, s, (), **kw)[1]) for s in seeds
+    ]
+
+  def assert_never_worse(self, pairs, better=True):
+    self.assertTrue(all(a >= b for a, b in pairs), pairs)
+    if better:
+      self.assertGreater(sum(a for a, _ in pairs), sum(b for _, b in pairs))
+
+  def assert_better_on_average(self, pairs):
+    self.assertGreater(sum(a for a, _ in pairs), sum(b for _, b in pairs))
+
+  # 物の怪の性質 --------------------------------------------------------------------
+  def test_traits_change_the_monster_stats(self):
+    base = G.battle_monster(self.world, self.monster())
+    for trait, change, hits in (
+      ("fierce", {"atk": 1.3, "def": 0.8}, 1),
+      ("armored", {"atk": 0.9, "def": 1.3}, 1),
+      ("swarm", {"vit": 1.2, "atk": 0.5}, 2),
+      ("regen", {}, 1),
+    ):
+      m, n = G.trait_battle_monster(self.world, self.monster(trait))
+      self.assertEqual(n, hits)
+      for k in W.HERO_STATS:
+        self.assertAlmostEqual(m[k], base[k] * change.get(k, 1), msg=(trait, k))
+      self.assertEqual(m["max_hp"], G.hp_of(self.world, m["vit"]))
+    self.assertGreater(G.trait_battle_monster(self.world, self.monster("swarm"))[0]["max_hp"], base["max_hp"])
+
+  def test_scale_comes_from_the_stats_before_traits(self):
+    # 決めたこと 1（#447）: 戦いの規模 G・物差し P は、性質で変える前の物の怪の能力で計算する
+    m = self.monster("armored")
+    with mock.patch.object(G, "_gmean", wraps=G._gmean) as gmean:
+      self.fight(m, 1)
+    monsters = [c.args[0] for c in gmean.call_args_list if c.args[0] and "monster" not in c.args[0][0]]
+    self.assertIn([G.battle_monster(self.world, m)], monsters)
+    self.assertNotIn([G.trait_battle_monster(self.world, m)[0]], monsters)
+
+  def test_monster_traits_make_the_fight_harder(self):
+    # 凶暴・硬い・群れ・手負い・再生・幻・金縛り・精気吸いは、性質のない物の怪よりもののふの残り HP が減る
+    for trait in ("fierce", "armored", "swarm", "wounded", "regen", "phantom", "bind", "drain"):
+      pairs = [(self.fight(self.monster(), s)[1], self.fight(self.monster(trait), s)[1]) for s in range(40)]
+      self.assert_better_on_average(pairs)
+
+  def test_wounded_hits_harder_below_half(self):
+    pairs = [(self.fight(self.monster(), s)[1], self.fight(self.monster("wounded"), s)[1]) for s in range(30)]
+    self.assert_never_worse(pairs)  # 乱数を引かないので、残り HP は性質がないときより多くならない
+    # 一撃で倒せる物の怪は、半分を切ったまま攻撃してこないので、手負いでも性質がないときと同じ
+    self.road(vit=0.01, dex=50)
+    for s in range(20):
+      self.assertEqual(self.fight(self.monster("wounded"), s)[:2], self.fight(self.monster(), s)[:2])
+
+  def test_counter_skills_cancel_their_trait(self):
+    # 乱数を引かない打ち消し（鎮め・断ち切り・精気封じ・見破り・護符）は、性質のない物の怪と同じ戦いになる
+    for trait, sid in (
+      ("wounded", "calm_beast"),
+      ("regen", "sever"),
+      ("drain", "seal_drain"),
+      ("phantom", "see_through"),
+      ("bind", "ward_bind"),
+    ):
+      for s in range(10):
+        self.assertEqual(self.fight(self.monster(trait), s, (sid,))[:2], self.fight(self.monster(), s)[:2], trait)
+
+  def test_phantom_and_bind_are_logged_once(self):
+    self.world["traits"]["phantom"]["value"] = 0.9
+    events = self.fight(self.monster("phantom"), 1)[2]
+    self.assertEqual(events.count("攻撃がすり抜けた"), 1)
+    self.world["traits"]["bind"]["value"] = 1.0
+    events = self.fight(self.monster("bind"), 1)[2]
+    self.assertEqual(events.count("金縛りで体が動かなくなった"), 1)
+
+  def test_bind_skips_the_next_action(self):
+    # 金縛りが必ずかかると、もののふは物の怪の攻撃のあと、1 回おきにしか動けない → 残り HP が減る
+    self.world["traits"]["bind"]["value"] = 1.0
+    pairs = [(self.fight(self.monster(), s)[1], self.fight(self.monster("bind"), s)[1]) for s in range(30)]
+    self.assert_better_on_average(pairs)
+
+  def test_regen_and_drain_heal_the_monster(self):
+    # 再生 100% なら、毎回 HP が戻るので、まず倒せない（断ち切りがあれば倒せる）
+    self.world["traits"]["regen"]["value"] = 1.0
+    self.assertFalse(any(self.fight(self.monster("regen"), s)[0] for s in range(5)))
+    self.assertTrue(all(self.fight(self.monster("regen"), s, ("sever",))[0] for s in range(5)))
+    # 精気吸い: 乱数を引かないので、残り HP は性質がないときより多くならず、戻った分だけ長い戦いになる
+    self.world["traits"]["drain"]["value"] = 1.0
+    pairs = [(self.fight(self.monster(), s)[1], self.fight(self.monster("drain"), s)[1]) for s in range(30)]
+    self.assert_never_worse(pairs)
+
+  def test_first_strike_insight_and_first_move(self):
+    # 一撃で倒し合う強さにすると、先に動いたほうが勝つ（器用さを上げて、どちらもかわせないようにする）
+    self.road(atk=50, vit=0.01, dex=50)
+    first = self.monster("first_strike")
+    self.assertFalse(any(self.fight(first, s)[0] for s in range(10)))  # 先手: 物の怪が最初に動く
+    self.assertFalse(any(self.fight(first, s, ("first_move",))[0] for s in range(10)))  # 先駆けより先
+    self.assertTrue(all(self.fight(self.monster(), s, ("first_move",))[0] for s in range(10)))  # 先駆け: もののふが最初
+    plain = [self.fight(self.monster(), s)[0] for s in range(40)]
+    self.assertEqual([self.fight(first, s, ("insight",))[0] for s in range(40)], plain)  # 機先: 先手を打ち消す
+    self.assertTrue(any(plain) and not all(plain))
+
+  def test_curse_lowers_attack_for_the_rest_of_the_day(self):
+    won, _, events, state = self.fight(self.monster("curse"), 1)
+    self.assertTrue(won)
+    self.assertIn("祟られて、力が出なくなった", events)
+    self.assertTrue(state["used_today"]["cursed"])
+    _, _, events, state = self.fight(self.monster("curse"), 1, ("purify",))
+    self.assertNotIn("祟られて、力が出なくなった", events)
+    self.assertNotIn("cursed", state.get("used_today") or {})
+    pairs = [
+      (self.fight(self.monster(), s)[1], self.fight(self.monster(), s, used={"cursed": True})[1]) for s in range(30)
+    ]
+    self.assert_better_on_average(pairs)  # 祟られていると、攻撃 × 0.9
+
+  # スキル ------------------------------------------------------------------------
+  def test_guard_skills_lower_the_damage(self):
+    # 受け太刀（素早さが相手以上）・魔除け（属性のある物の怪）・守りの心得・残心・金剛は、乱数を引かない
+    fire = self.monster(element="flame")
+    self.assert_never_worse(self.compare(self.monster(), ("parry",)))
+    self.assert_never_worse(self.compare(fire, ("element_guard",)))
+    self.assert_never_worse(self.compare(self.monster(), ("crit_guard",)))
+    self.assert_never_worse(self.compare(self.monster(), ("zanshin",)))
+    self.assertEqual(self.compare(self.monster(), ("element_guard",)), self.compare(self.monster(), ()))
+    self.road(spd=2)  # 物の怪のほうが速ければ、受け太刀は効かない
+    self.assertEqual(
+      self.compare(self.monster(), ("parry",), seeds=range(10)), self.compare(self.monster(), (), seeds=range(10))
+    )
+
+  def test_calm_works_below_30_percent(self):
+    self.road(vit=1, atk=2)  # 長い戦いにして、HP が 30% を切るようにする
+    pairs = self.compare(self.monster(), ("calm",))
+    self.assert_never_worse(pairs)
+
+  def test_sturdy_can_take_no_damage(self):
+    self.road(atk=0.001)  # どの攻撃も四捨五入で 0
+    self.assertEqual(self.fight(self.monster(), 1, ("sturdy",))[1], G.stats(self.world, self.hero())["max_hp"])
+    self.assertLess(self.fight(self.monster(), 1)[1], G.stats(self.world, self.hero())["max_hp"])
+
+  def test_decoy_and_endure_once_a_day(self):
+    _, hp, events, state = self.fight(self.monster(), 1, ("decoy",))
+    self.assertIn("身代わりが攻撃を受けた", events)
+    self.assertTrue(state["used_today"]["decoyed"])
+    self.assertGreater(hp, self.fight(self.monster(), 1)[1])
+    self.assertNotIn("身代わりが攻撃を受けた", self.fight(self.monster(), 1, ("decoy",), used={"decoyed": True})[2])
+    # 踏ん張り: 先手の一撃で倒れるところを HP 1 で耐え、次の自分の一撃で倒す
+    self.road(atk=50, vit=0.01, dex=50)
+    won, hp, events, _ = self.fight(self.monster("first_strike"), 1, ("endure",))
+    self.assertEqual((won, hp), (True, 1))
+    self.assertIn("踏ん張って倒れずに耐えた", events)
+    self.assertFalse(self.fight(self.monster("first_strike"), 1, ("endure",), used={"endured": True})[0])
+
+  def test_attack_skills_end_the_fight_sooner(self):
+    # 会心の心得・心眼・とどめ・二の太刀・身軽・返し技は、ダメージか攻撃の回数が増えて、受けるダメージが減る
+    self.road(vit=1)
+    for sid in ("crit_art", "focus", "finisher", "combo", "light_step", "counter"):
+      self.assert_better_on_average(self.compare(self.monster(), (sid,), seeds=range(60), trait="swift"))
+    for trait, sid in (("armored", "pierce"), ("armored", "vital_eye"), ("fierce", "beast_hunt")):
+      self.assert_never_worse(self.compare(self.monster(trait), (sid,)))
+    self.assertEqual(
+      self.compare(self.monster(), ("pierce",)), self.compare(self.monster(), ())
+    )  # 硬くなければ効かない
+
+  def test_deflect_and_swarm_guard(self):
+    # 受け流し: 凶暴の攻撃の増え分がなくなる（防御は下がったまま）ので、性質のない物の怪より楽になる
+    self.assert_never_worse(self.compare(self.monster("fierce"), ("deflect",), monster_without=self.monster()))
+    self.assert_better_on_average(self.compare(self.monster("swarm"), ("swarm_guard",)))
+
+  def test_skill_values(self):
+    sk = {s["id"]: s.get("value") for s in json.loads((ROOT / "world" / "items.json").read_text())["skills"]}
+    self.assertEqual(
+      [sk[k] for k in ("crit_art", "focus", "crit_guard", "combo", "parry", "calm")], [3, 1.25, 1.5, 1.1, 0.9, 0.8]
+    )
+
+  def test_weak_point_raises_the_element_rate(self):
+    charm = "crimson_grass_charm"
+    enemy = next(e for e in self.world["elements"] if G.element_rate(self.world, "flame", e) > 1)
+    m = self.monster(element=enemy)
+    gear = ("steel_sword", "steel_helm", "steel_shield", charm)
+    day = G.Day(self.world, self.hero(gear=gear), START, random.Random(1))
+    self.assertEqual(day.pick_gear(m)[1], self.world["season"]["element_rates"]["strong"])
+    day = G.Day(self.world, self.hero(("weak_point",), gear=gear), START, random.Random(1))
+    self.assertEqual(day.pick_gear(m)[1], 1.4)
 
 
 if __name__ == "__main__":

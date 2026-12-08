@@ -1228,7 +1228,7 @@ def skill_logic(sk: dict) -> str:
   text, v = sk["logic"], sk.get("value")
   if v is None:
     return text
-  pct = f"{v:.0%}"
+  pct = f"{v * 100:.4f}".rstrip("0").rstrip(".") + "%"  # 1.5% のような小数も出す（再生。#447）
   num = str(int(v)) if float(v).is_integer() else str(v)
   for a, b in (
     ("value の確率", f"{pct} の確率"),

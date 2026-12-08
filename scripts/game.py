@@ -63,7 +63,7 @@ def season_range(world: dict, season: int) -> tuple[date | None, date | None]:
 
 
 # ---- 状態 -----------------------------------------------------------------------------
-# 狩人の守りが効く、獣の性質（#412）。戦いの中のスキルは今は効かない（#447 で入れ直す。手引きの検査で使う）
+# 狩人の守りが効く、獣の性質（#412）
 BEAST_TRAITS = ("armored", "regen", "swarm", "fierce", "wounded")
 
 
@@ -1412,7 +1412,7 @@ class Day:
   def pick_gear(self, monster: dict) -> tuple[dict | None, float, dict, dict | None]:
     """この物の怪に、いちばん効く武器（持ち物の武器か、持たないか。持ち物は部位ごとに carry の数までなので、
     今は持ち替えはなく、外すかどうかだけ。#405）と、属性の倍率と、その武器を持ったときの能力（stats）と、
-    その戦いで着ける御守。効き目は、攻撃 × 属性の倍率で比べる（スキルは #447 で入れる）。
+    その戦いで着ける御守。効き目は、攻撃 × 属性の倍率（弱点突きなら、その倍率）で比べる。
     武器を持たない（None）ほうが効くとき（苦手な属性の武器しかないとき）は、武器を持たずに戦う。
     攻める属性は武器の属性。武器に属性がなければ（素手も）、御守の属性（attack_element）。
     御守は、ふだんの御守（worn）のまま戦う。ただし、物の怪の弱点を突ける属性の御守か、物の怪の性質に効くスキル（対策）の
@@ -1436,6 +1436,8 @@ class Day:
         wid, aid = (w["id"] if w else None), (acc["id"] if acc else None)
         s = stats(self.world, self.state, {"weapon": wid, "accessory": aid})
         rate = element_rate(self.world, attack_element(self.world, wid, aid), enemy)
+        if rate > 1 and self.skill("weak_point", [w]):  # 弱点突き
+          rate = self.skill("weak_point", [w])
         key = (
           self.counters(w, monster) + self.counters(acc, monster),
           s["atk"] * rate,
@@ -1459,7 +1461,7 @@ class Day:
     return party_battle([self], monster)
 
   def win(self, monster: dict, c: dict) -> None:
-    """物の怪を倒したあと（経験値・お金・スキル・毒・盗み・化かし・呼び寄せ）。c は party_battle の支度。
+    """物の怪を倒したあと（経験値・お金・スキル・毒・盗み・化かし・呼び寄せ・祟り）。c は party_battle の支度。
     何人かで戦ったときは、経験値は全員が満額、お金は物の怪のお金を人数で割った額（切り捨て。合計が物の怪のお金を超えない。#72）。"""
     hero, trait, sk = self.hero, monster.get("trait"), self.skill
     value = self.world["traits"].get(trait, {}).get("value")  # 化かし・呼び寄せの確率（#370）
@@ -1512,7 +1514,10 @@ class Day:
     elif trait == "summon" and self.on_road and not sk("silence") and self.rng.random() < value:  # 呼び寄せ
       self.summoned = True
       self.log("倒れぎわに、仲間を呼んだ")
-    # 祟り（その日の残りの戦いで攻撃が下がる）は、戦いの中で効く性質なので #447 で入れ直す
+    elif trait == "curse" and not sk("purify") and not self.cursed:  # 祟り: その日の残りの戦いで攻撃が下がる
+      self.cursed = True
+      self.remember("cursed")
+      self.log("祟られて、力が出なくなった")
     elif (  # 盗み: 盗む確率と銭の範囲は traits.thief（#364）
       trait == "thief"
       and not sk("anti_theft")
@@ -2422,17 +2427,45 @@ def _gmean(units: list[dict], keys: tuple[str, ...]) -> float:
   return math.exp(sum(math.log(u[k]) for u in units for k in keys) / (len(units) * len(keys)))
 
 
+# 性質で変わる、物の怪の能力の倍率と、1 回の行動での攻撃の回数（凶暴・硬い・群れ）。
+# どの性質も、Lv が 0.5〜1 上の物の怪と同じくらいの手強さになるように、#447 で測って決めた
+TRAIT_STATS = {
+  "fierce": ({"atk": 1.3, "def": 0.8}, 1),
+  "armored": ({"atk": 0.9, "def": 1.3}, 1),
+  "swarm": ({"vit": 1.2, "atk": 0.5}, 2),
+}
+
+
+def trait_battle_monster(world: dict, monster: dict) -> tuple[dict, int]:
+  """性質で変えた、物の怪の戦いでの能力と最大 HP と、1 回の行動での攻撃の回数（TRAIT_STATS。#447）。
+  戦いの規模 G・物差し P は、変える前の能力（battle_monster）で計算する（#447 の決定）。"""
+  m = dict(battle_monster(world, monster))
+  mult, hits = TRAIT_STATS.get(monster.get("trait"), ({}, 1))
+  for k, v in mult.items():
+    m[k] *= v
+  m["max_hp"] = hp_of(world, m["vit"])
+  return m, hits
+
+
 def party_battle(days: list[Day], monster: dict) -> bool:
   """もののふ（days。1 人でも何人でも）が力を合わせて物の怪と戦う。誰かが物の怪を倒せば True（全員の勝ち）、
-  全員が倒れたら False（#438 の仕様。スキルと物の怪の性質は、まだ効かない。#447）。
+  全員が倒れたら False（#438 の仕様。スキルと物の怪の性質は #447）。
   - 武器と御守は、それぞれが選ぶ（pick_gear）。丸薬は、それぞれの性格のとおりに使う
   - 倒れたもののふは、その戦いではもう動かない
   - 勝てば、倒れたもののふも含めて全員がもらう。経験値は満額、お金は人数で割る（倒れていたもののふは HP 1 で起き上がる）"""
+  world, trait = days[0].world, monster.get("trait")
+  base = battle_monster(world, monster)
+  m, hits = trait_battle_monster(world, monster)
   try:
     sides = []
     for d in days:
       weapon, rate, s, accessory = d.pick_gear(monster)
       d.gear = [weapon, accessory, worn(d.world, d.state)["helmet"], worn(d.world, d.state)["shield"]]
+      sk = d.skill
+      scale = s  # 戦いの規模 G・物差し P は、祟りで下げる前の能力で計算する（性質と同じく、狙った能力だけを変える）
+      if d.cursed:  # 祟り: その日の残りの戦いは、攻撃が下がる（#370）
+        s = dict(s, atk=s["atk"] * world["traits"]["curse"]["value"])
+      guard = m["def"] * ((sk("vital_eye") or 1) if trait == "armored" else 1)  # 急所見（#412）
       sides.append(
         {
           "day": d,
@@ -2440,7 +2473,29 @@ def party_battle(days: list[Day], monster: dict) -> bool:
           "accessory": accessory,
           "rate": rate,
           "s": s,
+          "scale": scale,
           "party": len(days),
+          "guard": guard,  # このもののふが攻めるときの物の怪の防御
+          "matk": base["atk"] if trait == "fierce" and sk("deflect") else m["atk"],  # 受け流し: 凶暴の増え分を 0
+          "hits": max(1, hits - 1) if trait == "swarm" and sk("swarm_guard") else hits,  # 群れ払い
+          "quick": (sk("combo") or 1) * (sk("light_step") or 1),  # 二の太刀・身軽: 続けて攻撃するかの判定だけ
+          "crit_mult": sk("crit_art") or None,  # 会心の心得
+          "crit_p": sk("focus") or 1,  # 心眼
+          "crit_guard": sk("crit_guard") or None,  # 守りの心得
+          "pierce": (sk("pierce") or 1) if trait == "armored" else 1,  # 鎧通し
+          "beast_hunt": (sk("beast_hunt") or 1) if trait in BEAST_TRAITS else 1,  # 狩人の守り（#412）
+          "zanshin": sk("zanshin"),  # 残心（#412）
+          "after_crit": False,  # 自分の会心のあと、まだ物の怪に攻撃されていないか（残心）
+          "calm_beast": trait == "wounded" and bool(sk("calm_beast")),  # 鎮め
+          "sever": trait == "regen" and bool(sk("sever")),  # 断ち切り
+          "see_through": trait == "phantom" and bool(sk("see_through")),  # 見破り
+          "ward_bind": trait == "bind" and bool(sk("ward_bind")),  # 護符（#368）
+          "seal_drain": trait == "drain" and bool(sk("seal_drain")),  # 精気封じ
+          "insight": bool(sk("insight")),  # 機先
+          "first_move": bool(sk("first_move")),  # 先駆け
+          "bound": False,  # 金縛りで、次の自分の行動を休むか
+          "was_bound": False,  # 金縛りにかかったか（日誌に 1 回だけ残す）
+          "missed": False,  # 幻で攻撃が外れたか（日誌に 1 回だけ残す）
           "taken": 0,
           "max_hp": d.stats["max_hp"],
           "biggest": 0,
@@ -2448,8 +2503,8 @@ def party_battle(days: list[Day], monster: dict) -> bool:
           "down": False,
         }
       )
-    won = _fight(sides, monster)
-    if won:
+    won = _fight(sides, monster, base, m)
+    if won:  # 勝ったあとも、その戦いの装備のスキルで（self.gear を入れたまま）
       for c in sides:
         if c["down"]:
           c["day"].hero["hp"] = 1
@@ -2461,71 +2516,155 @@ def party_battle(days: list[Day], monster: dict) -> bool:
       d.gear = None
 
 
-def _fight(sides: list[dict], monster: dict) -> bool:
+def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
   """party_battle の戦いの部分（勝てば True）。#438 の仕様のとおり:
-  - 戦いの規模 G（双方の 7 つの能力の相乗平均の相乗平均）と、会心・回避の物差し P（器用さ・見切りで同じく）
+  - 戦いの規模 G（双方の 7 つの能力の相乗平均の相乗平均）と、会心・回避の物差し P（器用さ・見切りで同じく）。
+    物の怪は、性質で変える前の能力（base）で計算する。戦うときの能力は、性質で変えたもの（m）
   - 動く順は「次に動く時刻」の早い順。疲れで、動くたびに間隔がのびる（気力が高いほどのびにくい）
   - 1 回の行動で 1 回攻撃し、相手より速ければ、確率で 2 回。攻撃ごとに、回避 → ダメージ（四捨五入、最低 1）→ 会心
+  - スキルと物の怪の性質（#447）
   乱数は 1 人目のもののふのもの（d.rng）を使う。"""
   world, rng = sides[0]["day"].world, sides[0]["day"].rng
   cf = world["season"]["combat"]["coef"]
-  m = battle_monster(world, monster)
-  hp = m["max_hp"]
+  trait = monster.get("trait")
+  value = world["traits"].get(trait, {}).get("value")  # 手負い・再生・幻・金縛り・精気吸いの倍率・割合・確率
+  hp = full = m["max_hp"]
   big = W.HERO_STATS
-  G = math.sqrt(_gmean([c["s"] for c in sides], big) * _gmean([m], big))
-  P = math.sqrt(_gmean([c["s"] for c in sides], ("dex", "eva")) * _gmean([m], ("dex", "eva")))
+  G = math.sqrt(_gmean([c["scale"] for c in sides], big) * _gmean([base], big))
+  P = math.sqrt(_gmean([c["scale"] for c in sides], ("dex", "eva")) * _gmean([base], ("dex", "eva")))
   mon = {"s": m, "monster": True}
   actors = [*sides, mon]
   for a in actors:
     a["t"] = rng.random() / G
+  for c in sides:  # 先駆け: 戦いの始まりに、もののふが最初に動く
+    if c["first_move"]:
+      c["t"] = 0.0
+  # 先手: 戦いの始まりに、物の怪が最初に動く（先駆けより先。誰かが機先を持っていれば打ち消す）
+  first = trait == "first_strike" and not any(c["insight"] for c in sides)
+  if first:
+    mon["t"] = 0.0
   alive = list(sides)
 
   def extra(spd: float, foe: float) -> float:  # 続けて攻撃する確率
     return min(1.0, cf["extra_k"] * max(0.0, spd / foe - 1) ** cf["extra_pow"])
 
-  def strike(a: dict, d: dict, rate: float) -> tuple[int, bool]:  # (ダメージ。かわされたら 0, 会心か)
+  def strike(a: dict, d: dict, guard: float, mult: float, crit_mult: float, crit_p: float, least: int):
+    """1 回の攻撃。(ダメージ, 会心か)。かわされたら (None, False)。mult はスキル・性質・属性の倍率、
+    crit_mult は会心の倍率、crit_p は会心の確率の倍率、least はダメージの最小。"""
     if rng.random() < min(cf["evade_max"], max(0.0, 1 - (1 - cf["evade_base"]) * P / d["eva"])):
-      return 0, False
-    x = cf["damage"] * G * a["atk"] / d["def"] * (1 + rng.uniform(-cf["spread"], cf["spread"]))
+      return None, False
+    x = cf["damage"] * G * a["atk"] / guard * (1 + rng.uniform(-cf["spread"], cf["spread"]))
     r = a["dex"] / P
     p = cf["crit_base"] * min(1.0, r) ** cf["crit_low_pow"] + cf["crit_k"] * max(0.0, r - 1) ** cf["crit_pow"]
-    crit = rng.random() < min(cf["crit_max"], p)
-    return max(1, W.half_up(x * (cf["crit_mult"] if crit else 1) * rate)), crit
+    crit = rng.random() < min(cf["crit_max"], p * crit_p)
+    return max(least, W.half_up(x * (crit_mult if crit else 1) * mult)), crit
+
+  def hero_hit(c: dict) -> bool:  # もののふの 1 回の攻撃。物の怪を倒したら True
+    nonlocal hp
+    d = c["day"]
+    if trait == "phantom" and not c["see_through"] and rng.random() < value:  # 幻: 外れる（回避とは別）
+      c["killing_crit"] = False
+      if not c["missed"]:
+        c["missed"] = True
+        d.log("攻撃がすり抜けた")
+      return False
+    mult = c["rate"] * c["pierce"] * c["beast_hunt"]
+    if d.skill("finisher") and hp <= full * 0.2:  # とどめ
+      mult *= d.skill("finisher")
+    dmg, crit = strike(c["s"], m, c["guard"], mult, c["crit_mult"] or cf["crit_mult"], c["crit_p"], 1)
+    if dmg is None:
+      return False
+    hp -= dmg
+    c["killing_crit"] = crit  # 最後の攻撃が会心か（とどめを刺したもののふのものだけ、悟りに使う）
+    c["after_crit"] = c["after_crit"] or crit
+    if hp <= 0:
+      c["killer"] = True
+      return True
+    return False
+
+  def monster_hit(
+    c: dict, zanshin: bool
+  ) -> bool | None:  # 物の怪の 1 回の攻撃。物の怪を倒したら True、全員倒れたら False
+    nonlocal hp
+    d, hero, sk = c["day"], c["day"].hero, c["day"].skill
+    atk = c["matk"]
+    if trait == "wounded" and hp <= full * 0.5 and not c["calm_beast"]:  # 手負い: 半分を切ると攻撃が強くなる
+      atk *= value
+    mult = 1.0
+    if sk("element_guard") and monster.get("element"):  # 魔除け
+      mult *= sk("element_guard")
+    if sk("parry") and c["s"]["spd"] >= m["spd"]:  # 受け太刀
+      mult *= sk("parry")
+    if sk("calm") and hero["hp"] < c["max_hp"] * 0.3:  # 平常心
+      mult *= sk("calm")
+    if zanshin:  # 残心
+      mult *= c["zanshin"]
+    least = 0 if sk("sturdy") else 1  # 金剛
+    dmg, _ = strike(dict(m, atk=atk), c["s"], c["s"]["def"], mult, c["crit_guard"] or cf["crit_mult"], 1, least)
+    if not dmg:  # かわした（金剛でダメージ 0 のときも、何も起きない）
+      return None
+    if sk("decoy") and not d.decoyed:  # 身代わり: 1 日 1 回、受けたダメージを 0
+      d.decoyed = True
+      d.remember("decoyed")
+      d.log("身代わりが攻撃を受けた")
+      return None
+    hero["hp"] -= dmg
+    c["taken"] += dmg
+    c["biggest"] = max(c["biggest"], dmg)  # その戦いで受けたいちばん大きな一撃（丸薬を使う目安。#433）
+    if trait == "drain" and not c["seal_drain"]:  # 精気吸い: 与えたダメージの一部だけ戻る（#368）
+      hp = min(full, hp + dmg * value)
+    if hero["hp"] <= 0 and sk("endure") and not d.endured:  # 踏ん張り: 1 日 1 回、HP 1 で耐える
+      d.endured = True
+      d.remember("endured")
+      hero["hp"] = 1
+      d.log("踏ん張って倒れずに耐えた")
+    below = personality(d.world, d.state).get("potion_below")
+    if below is None and hero["hp"] <= 0 and hero["potions"]:  # 性格がなければ、倒れる前に丸薬を使う
+      d.spend_potion()
+      hero["hp"] = max(1, int(d.stats["max_hp"] * (sk("revive_art") or d.cfg["potion"]["heal_rate"])))
+      return None
+    if hero["hp"] <= 0:  # 性格があれば、HP が 0 になったら丸薬があっても倒れる
+      hero["hp"] = 0
+      c["down"] = True
+      alive.remove(c)
+      d.log(f"{d.monster_name(monster)}に敗れた" if len(sides) == 1 else f"{d.monster_name(monster)}に倒された")
+      return False
+    if trait == "bind" and not c["ward_bind"] and rng.random() < value:  # 金縛り: 次の行動を休むことがある
+      if not c["was_bound"]:
+        c["was_bound"] = True
+        d.log("金縛りで体が動かなくなった")
+      c["bound"] = True
+    d.use_potion(c["biggest"])
+    if not c["bound"] and sk("counter") and rng.random() < sk("counter"):  # 返し技（金縛りの間は出ない）
+      if hero_hit(c):
+        return True
+    return None
 
   while True:
-    a = min((x for x in actors if x is mon or not x["down"]), key=lambda x: x["t"])
+    a = min((x for x in actors if x is mon or not x["down"]), key=lambda x: (x["t"], not (x is mon and first)))
     if a is mon:
       c = alive[0] if len(alive) == 1 else rng.choice(alive)
-      d, hero = c["day"], c["day"].hero
+      zanshin = bool(c["zanshin"] and c["after_crit"])  # 残心: 自分の会心のあと、次にこのもののふが攻撃されるとき
+      c["after_crit"] = False
+      result = None
       for _ in range(1 + (rng.random() < extra(m["spd"], c["s"]["spd"]))):
-        dmg, _ = strike(m, c["s"], 1.0)
-        if not dmg:
-          continue
-        hero["hp"] -= dmg
-        c["taken"] += dmg
-        c["biggest"] = max(c["biggest"], dmg)
-        below = personality(d.world, d.state).get("potion_below")
-        if below is None and hero["hp"] <= 0 and hero["potions"]:  # 性格がなければ、倒れる前に丸薬を使う
-          d.spend_potion()
-          hero["hp"] = max(1, int(d.stats["max_hp"] * (d.skill("revive_art") or d.cfg["potion"]["heal_rate"])))
-          continue
-        if hero["hp"] <= 0:
-          hero["hp"] = 0
-          c["down"] = True
-          alive.remove(c)
-          d.log(f"{d.monster_name(monster)}に敗れた" if len(sides) == 1 else f"{d.monster_name(monster)}に倒された")
-          if not alive:
-            return False
+        for _ in range(c["hits"]):
+          result = monster_hit(c, zanshin)
+          if result is not None or c["down"]:
+            break
+        if result is not None or c["down"]:
           break
-        d.use_potion(c["biggest"])
+      if result is True:
+        return True
+      if result is False and not alive:
+        return False
+      if trait == "regen" and hp < full and not any(x["sever"] for x in alive):  # 再生: 物の怪が動くたびに戻る
+        hp = min(full, hp + full * value)
+    elif a["bound"]:  # 金縛り: この行動は休む（時刻は進む）
+      a["bound"] = False
     else:
-      for _ in range(1 + (rng.random() < extra(a["s"]["spd"], m["spd"]))):
-        dmg, crit = strike(a["s"], m, a["rate"])
-        hp -= dmg
-        if dmg:
-          a["killing_crit"] = crit
-        if hp <= 0:
-          a["killer"] = True
+      for _ in range(1 + (rng.random() < extra(a["s"]["spd"] * a["quick"], m["spd"]))):
+        if hero_hit(a):
           return True
     tau = cf["fatigue_acts"] * (a["s"]["ki"] / G) ** cf["fatigue_pow"]
     a["t"] = ((1 + a["t"] * G / tau) * math.exp(1 / tau) - 1) * tau / G

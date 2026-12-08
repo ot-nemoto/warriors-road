@@ -1709,7 +1709,7 @@ def _num(v) -> bool:
 
 def trait_effect(monster: dict) -> dict:
   """性質で変わる値 {hp, atk, guard, hits}（凶暴・硬い・群れ）。今は報酬の計算（monster_score）だけで使う
-  （戦いの中の性質は #447 で入れ直す）。"""
+  （戦いの中の性質は game.trait_battle_monster。#447）。"""
   hp, atk, guard, hits = monster["hp"], monster["atk"], monster["def"], 1
   trait = monster.get("trait")
   if trait == "fierce":  # 凶暴: 攻撃が強いが、守りが弱い
