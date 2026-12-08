@@ -477,6 +477,9 @@ class SiteTest(unittest.TestCase):
     for h, _ in entries:  # もののふの一覧（詳細のページへのリンク）
       self.assertIn(f'<a href="heroes/{h["id"]}.html">{h["name"]}</a>', html)
     self.assertIn("流派: ", html)  # 性格と並べて流派も出す（#414）
+    st = game.shown_stats(WORLD, entries[0][1])[0]
+    self.assertIn(view.stat_line(st), html)  # 7 つの能力を短い名前で（#449）
+    self.assertRegex(html, r"体\d+ 攻\d+ 防\d+ 速\d+ 器\d+ 見\d+ 気\d+")
     self.assertNotIn("<h2>もののふたち</h2>", website.build_ranking(WORLD, entries, today))  # 番付からは移した
     self.assertIn("まだもののふがいません", website.build_heroes(WORLD, [], today))
 
@@ -654,7 +657,17 @@ class SiteTest(unittest.TestCase):
     self.assertIn('<td class="icon"><span class="tag">群れ</span></td>', south)  # 性質は名前だけの枠の札
     self.assertNotIn("数が多く", south)  # 性質の説明は出さない
     self.assertIn('<th class="icon">属性</th><th class="num">HP</th>', html)
-    self.assertIn('<th class="num">速</th><th class="num">器</th><th class="num">EXP</th>', html)  # 器用さ
+    # 能力は戦いの能力（性質の効果をかける前。#449）。見切り・気力の列もある
+    self.assertIn(
+      '<th class="num">速</th><th class="num">器</th><th class="num">見</th><th class="num">気</th><th class="num">EXP</th>',
+      html,
+    )
+    monk = {k: W.half_up(v) for k, v in game.battle_monster(WORLD, WORLD["monsters"]["sea_monk"]).items()}
+    row = html[html.index("<td>海坊主</td>") :].split("</tr>")[0]
+    self.assertIn(f'<td class="num">{monk["max_hp"]}</td><td class="num">{monk["atk"]}</td>', row)
+    self.assertNotIn('<td class="num">1160</td>', row)  # monsters.json の hp（経験値・お金の計算だけに使う）は出さない
+    for panel in html.split('id="panel-')[1:]:  # 地方・海域のどのタブにも、仮の値だという注を出す
+      self.assertIn("#441 で決め直す", panel)
     self.assertIn('<th>名前</th><th class="num">Lv</th><th>生息地</th><th class="icon">性質</th>', html)
     self.assertIn('<td class="icon"><span class="tag">氷属性</span></td>', south)  # 雪狼（武具と同じ枠の札）
     for name in ("雪女", "だいだらぼっち", "大天狗"):  # 大物（長野・甲府の討伐の依頼）も 1 度ずつ
