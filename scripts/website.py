@@ -905,7 +905,8 @@ MONSTER_STATS = ("max_hp", "atk", "def", "spd", "dex", "eva", "ki", "exp", "gold
 MONSTER_STAT_NAMES = ("HP", "攻", "防", "速", "器", "見", "気", "EXP", "文")
 MONSTER_NOTE = (  # 物の怪の表の注（#449）
   "HP・攻・防・速・器・見・気は、戦いの能力で、性質の効果がかかる前の値です（たとえば「硬い」は戦いで防御が上がります。"
-  "性質のしくみは手引き）。今は仮の値で、Lv と、道の物の怪・大物・主の別だけで決まります（#441 で決め直す）。"
+  "性質のしくみは手引き）。道の物の怪は、Lv と形で決まります（形は手引き）。"
+  "大物・主は今は仮の値で、Lv だけで決まります（#454 で決め直す）。"
 )
 
 
@@ -973,6 +974,7 @@ def build_monsters(world: dict) -> str:
   道で出会う物の怪はもののふの Lv でも変わるので、物の怪ごとの「出る道と割合」は出さない。道は、両端の町の地方に入れる。
   大物と主も同じ表に、道の物の怪のあとに出す（開放した町のある地方だけ。Lv は —）。"""
   places, monsters, traits = world["places"], world["monsters"], world["traits"]
+  forms = W.road_forms(world["season"])
   towns = [t for t, p in places.items() if p["type"] == "town"]
   order = {t: i for i, t in enumerate(W.TERRAINS)}
   place_order = {p: i for i, p in enumerate(places)}
@@ -1035,6 +1037,7 @@ def build_monsters(world: dict) -> str:
   def monster_row(mid: str) -> str:  # 物の怪の 1 行（大物・主の Lv は —。道の物の怪と Lv の意味が違うので）
     m = monsters[mid]
     trait = traits.get(m.get("trait"), {})
+    form = forms[game.monster_form(m)]["name"] if W.on_road(m) else ""
     vals = {k: W.half_up(v) for k, v in game.battle_monster(world, m).items()} | {"exp": m["exp"], "gold": m["gold"]}
     hid = habitat(m)
     level = "—" if hid in HABITATS else m["level"]
@@ -1045,6 +1048,7 @@ def build_monsters(world: dict) -> str:
         f'<td class="icon"><span class="tag">{escape(trait["name"])}</span></td>' if trait else '<td class="icon"></td>'
       )
       + element_cell(world, m.get("element"))
+      + f"<td>{escape(form)}</td>"
       + "".join(f'<td class="num">{vals[k]}</td>' for k in MONSTER_STATS)
       + "</tr>"
     )
@@ -1053,10 +1057,11 @@ def build_monsters(world: dict) -> str:
     return (
       '<div class="card board"><div class="scroll"><table class="wide-table monsters"><colgroup><col style="width:7em">'
       '<col style="width:3em"><col style="width:5em"><col style="width:5em"><col style="width:5em">'
+      '<col style="width:4.5em">'
       + '<col style="width:3.5em">'
       * len(MONSTER_STATS)
       + '</colgroup><tr><th>名前</th><th class="num">Lv</th><th>生息地</th>'
-      '<th class="icon">性質</th><th class="icon">属性</th>'
+      '<th class="icon">性質</th><th class="icon">属性</th><th>形</th>'
       + "".join(f'<th class="num">{name}</th>' for name in MONSTER_STAT_NAMES)
       + "</tr>"
       + "".join(rows)
@@ -1475,6 +1480,21 @@ def build_guide(world: dict) -> str:
     (tag(t["name"]), escape(t.get("text", "")), escape(trait_logic(t) if t.get("logic") else ""))
     for t in world["traits"].values()
   ]
+  forms = W.road_forms(cfg)
+  base = forms["standard"]["mult"]
+  monster_forms = [  # 道の物の怪の形（#453）。能力は標準の形と比べた倍率
+    (
+      tag(f["name"]),
+      escape(f["text"]),
+      "・".join(
+        f"{view.STAT_SHORT[k]} ×{f'{f["mult"].get(k, 1) / base.get(k, 1):.2f}'.rstrip('0').rstrip('.')}"
+        for k in W.HERO_STATS
+        if abs(f["mult"].get(k, 1) / base.get(k, 1) - 1) > 1e-9
+      )
+      or "-",
+    )
+    for f in forms.values()
+  ]
   elements, rates = world["elements"], cfg["element_rates"]
   element_rows = [(tag(f"{e['name']}属性"), escape(e.get("ore", "-"))) for e in elements.values()]  # 属性と鉱石
   potion = cfg["potion"]
@@ -1628,6 +1648,12 @@ def build_guide(world: dict) -> str:
       "物の怪の性質",
       table(("性質", "効果", "しくみ"), monster_traits)
       + '<p class="note">物の怪のページの HP・攻・防・速・器・見・気は、性質の効果がかかる前の値</p>',
+    ),
+    (
+      "物の怪の形",
+      table(("形", "特徴", "能力（標準と比べた倍率）"), monster_forms)
+      + '<p class="note">道の物の怪の、能力の配分。どの形も、同じ Lv のもののふが勝ったときに HP が 2 割ほど減る手強さにそろえてある。'
+      "形で変わるのは戦い方（長さ・一撃の重さ・攻撃の数など）。大物・主には形がない</p>",
     ),
   ]
   if elements:
