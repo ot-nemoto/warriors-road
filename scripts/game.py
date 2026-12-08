@@ -2669,20 +2669,39 @@ def v2_item(world: dict, iid: str) -> dict[str, float]:
   return out
 
 
-def v2_stats(world: dict, state: dict, held: dict[str, str | None] | None = None) -> dict:
+def v2_stats(world: dict, state: dict, held: dict[str, str | None] | None = None, gear: bool = True) -> dict:
   """新しい計算の能力: 伸びの表（Lv）× 特性の倍率 ＋ 装備（小数のまま。どれも 1 より下にはならない）と、
-  最大 HP（体力 × hp_per_vit を四捨五入）。状態には書かず、その場で作る。"""
+  最大 HP（体力 × hp_per_vit を四捨五入。1 より下にはならない）。状態には書かず、その場で作る。gear が False なら装備なし。"""
   cfg = world["combat_v2"]
   level = max(1, min(state["hero"]["level"], world["season"]["max_level"]))
   mult = cfg["traits"][v2_trait_id(world, state)]["mult"]
   out = {k: cfg["growth"][k][level - 1] * mult.get(k, 1) for k in W.V2_STATS}
-  for iid in (equipment(world, state) | (held or {})).values():
+  for iid in (equipment(world, state) | (held or {})).values() if gear else ():
     if iid:
       for k, x in v2_item(world, iid).items():
         out[k] += x
   out = {k: max(1.0, x) for k, x in out.items()}
-  out["max_hp"] = W.half_up(out["vit"] * cfg["coef"]["hp_per_vit"])
+  out["max_hp"] = max(1, W.half_up(out["vit"] * cfg["coef"]["hp_per_vit"]))
   return out
+
+
+def shown_stats(world: dict, state: dict) -> tuple[dict, dict]:
+  """表示用の能力（装備込み, 基本）。新しい計算では、小数を四捨五入した値と、装備なしの値（#446）。"""
+  if not is_v2(world):
+    h = state["hero"]
+    base = {
+      "atk": h["base_atk"],
+      "def": h["base_def"],
+      "max_hp": h["max_hp"],
+      "spd": h["base_spd"],
+      "dex": h["base_dex"],
+    }
+    return stats(world, state), base
+
+  def rounded(s: dict) -> dict:
+    return {k: W.half_up(x) for k, x in s.items()}
+
+  return rounded(v2_stats(world, state)), rounded(v2_stats(world, state, gear=False))
 
 
 def v2_monster(world: dict, monster: dict) -> dict:
@@ -2697,7 +2716,7 @@ def v2_monster(world: dict, monster: dict) -> dict:
     rule = cfg["monsters"][kind]
     level = max(1, min(monster["level"] + rule["level_offset"], world["season"]["max_level"]))
     out = {k: cfg["growth"][k][level - 1] * rule["mult"].get(k, 1) for k in W.V2_STATS}
-  out["max_hp"] = W.half_up(out["vit"] * cfg["coef"]["hp_per_vit"])
+  out["max_hp"] = max(1, W.half_up(out["vit"] * cfg["coef"]["hp_per_vit"]))
   return out
 
 

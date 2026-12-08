@@ -127,7 +127,7 @@ def gear_text(world: dict, state: dict) -> str:
 def build_text(world: dict, state: dict) -> str:
   """もののふの詳細の文章（サイトのもののふのページと、毎日の実行のログに出す。幅には詰めない）。
   最初の 5 行は概要（名前と Lv・居場所・HP と能力・装備・今日の出来事）。"""
-  hero, s = state["hero"], game.stats(world, state)
+  hero, (s, base) = state["hero"], game.shown_stats(world, state)
   hp_bar = common.bar(hero["hp"], s["max_hp"], 10).replace(" ", "░")
   worn = game.equipment(world, state)
   gear = gear_text(world, state)
@@ -157,8 +157,8 @@ def build_text(world: dict, state: dict) -> str:
       else f"経験値 {hero['exp']}/{game.exp_need(world, hero['level'])}"
     )
     + f"  丸薬: {hero['potions']}",
-    f"攻撃 {s['atk']}（基本 {hero['base_atk']}）  防御 {s['def']}（基本 {hero['base_def']}）  "
-    f"最大HP {s['max_hp']}（基本 {hero['max_hp']}）  素早さ {s['spd']}  器用さ {s['dex']}",
+    f"攻撃 {s['atk']}（基本 {base['atk']}）  防御 {s['def']}（基本 {base['def']}）  "
+    f"最大HP {s['max_hp']}（基本 {base['max_hp']}）  素早さ {s['spd']}  器用さ {s['dex']}",
     trait_text(world, state),
     personality_text(world, state),
     "",

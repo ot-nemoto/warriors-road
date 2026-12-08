@@ -486,7 +486,7 @@ def build_heroes(world: dict, entries: list[tuple[dict, dict]], today: date) -> 
   body = [f"<h2>もののふたち</h2>{updated(today)}"]
   heroes = []
   for h, s in views:
-    hero, st = s["hero"], game.stats(world, s)
+    hero, st = s["hero"], game.shown_stats(world, s)[0]
     last_ = s["last"]
     events = (
       view.highlights(last_["events"]) if last_ and last_["date"] == today.isoformat() and last_["events"] else []
@@ -1940,7 +1940,7 @@ def rarity_class(world: dict, iid: str) -> str:
 
 def hero_head(world: dict, hero: dict, state: dict) -> str:
   """見出し: 立ち絵・二つ名と名前・チップ・居場所・HP と経験値・お金など。"""
-  h, st = state["hero"], game.stats(world, state)
+  h, st = state["hero"], game.shown_stats(world, state)[0]
   trait, pers = game.hero_trait(world, state), game.personality(world, state)
   season = "旅立ち前" if state["season"] is None else f"シーズン{state['season']} {state['season_day']}日目"
   if h["level"] >= world["season"]["max_level"]:
@@ -2015,8 +2015,7 @@ def hero_quest(world: dict, state: dict) -> str:
 
 def hero_stats(world: dict, state: dict) -> str:
   """能力（装備込みの値と、基本の値）と、特性・性格・流派の説明。"""
-  h, st = state["hero"], game.stats(world, state)
-  base = {"atk": h["base_atk"], "def": h["base_def"], "max_hp": h["max_hp"], "spd": h["base_spd"], "dex": h["base_dex"]}
+  st, base = game.shown_stats(world, state)
   tiles = []
   for key, name in HERO_STAT_NAMES.items():
     diff = st[key] - base[key]
