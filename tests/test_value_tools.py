@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tools"))
 import battle_sim as B  # noqa: E402
+import stat_value as V  # noqa: E402
 import world as W  # noqa: E402
 
 WORLD = W.load_world()
@@ -87,6 +88,47 @@ class BattleSimToolTest(unittest.TestCase):
     self.assertIn("装備 'nothing' がありません", exits(B.main, "--gear", "nothing"))
     self.assertIn("特性 'nothing' がありません", exits(B.main, "--trait", "nothing"))
     self.assertIn("特性 'lucky' がありません", exits(B.main, "--trait", "lucky"))  # 強運はなくした（#446）
+
+
+class StatValueToolTest(unittest.TestCase):
+  """能力と特性の効き目を測る道具（#440）。回数は少なくして、数秒で終わらせる。"""
+
+  def test_probe_traits_raise_one_stat(self):
+    w = V.probe_world(WORLD)
+    self.assertEqual(w["season"]["hero_traits"]["x_dex"]["mult"], {"dex": 1.2})
+    self.assertEqual(w["season"]["hero_traits"][V.NONE]["mult"], {})
+    self.assertNotIn(V.NONE, WORLD["season"]["hero_traits"])  # もとの世界は変えない
+
+  def test_yardsticks(self):
+    w, m, party, level = V.big_world(WORLD, "elite3")
+    self.assertEqual((party, level), (3, 15))
+    self.assertNotIn("trait", m)
+    self.assertNotIn("element", m)
+    hp = __import__("game").battle_monster(w, m)["max_hp"]
+    self.assertEqual(hp, 613)  # 体力 25 × 2.45 × 10
+    self.assertEqual(WORLD["season"]["combat"]["monsters"]["elite"]["mult"]["vit"], 1.156)  # ゲームの大物は変えない
+    self.assertEqual(V.big_world(WORLD, "elite2")[2:], (2, 15))
+    self.assertEqual(V.big_world(WORLD, "boss")[2:], (3, 20))
+    road = V.road_monster(WORLD, 7)
+    self.assertEqual(road["level"], 7)
+    self.assertFalse(road.get("trait") or road.get("element"))
+
+  def test_reports_run(self):
+    lines = V.road_report(WORLD, 15, 1)
+    self.assertIn("能力 × 1.2 の効き目（攻撃 ＝ 1）: 体力", lines[1])
+    self.assertIn("攻撃 1.00", lines[1])
+    self.assertIn("特性の強さ（怪力 ＝ 1）:", lines[2])
+    self.assertIn("怪力 1.00", lines[2])
+    self.assertIn("自在の残り HP: Lv5", lines[3])
+    lines = V.big_report(WORLD, 15, 1, ("elite2",))
+    self.assertIn("基準の大物（2 人・Lv15）: 自在", lines[1])
+
+  def test_main(self):
+    code, out = run(V.main, "--part", "big", "-n", "15", "--workers", "1")
+    self.assertEqual(code, 0)
+    self.assertIn("基準の主（3 人・Lv20）", out)
+    self.assertNotIn("道中", out)
+    self.assertIn("1 以上", exits(V.main, "-n", "0"))
 
 
 if __name__ == "__main__":
