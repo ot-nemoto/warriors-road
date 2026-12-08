@@ -62,6 +62,25 @@ TRAITS = (
 )
 # value（倍率・割合・確率）を使う性質（#362・#364・#368・#370）
 VALUE_TRAITS = ("wounded", "regen", "phantom", "thief", "bind", "drain", "trick", "summon", "curse")
+HERO_STATS = ("vit", "atk", "def", "spd", "dex", "eva", "ki")  # もののふと物の怪の能力・武具の能力の増減（#438・#446）
+COMBAT_COEF = (  # 戦いの計算の係数（season.json の combat.coef。どれも正の数）
+  "damage",
+  "spread",
+  "hp_per_vit",
+  "crit_mult",
+  "crit_base",
+  "crit_low_pow",
+  "crit_k",
+  "crit_pow",
+  "crit_max",
+  "evade_base",
+  "evade_max",
+  "extra_k",
+  "extra_pow",
+  "fatigue_acts",
+  "fatigue_pow",
+)
+MONSTER_KINDS = ("road", "elite", "boss")  # 物の怪の仮の能力の作り方（道・大物・主。season.json の combat.monsters）
 REWARD_STATS = ("hp", "atk", "def", "spd", "dex")  # 物の怪の強さ点に使う能力（season.json の monster_reward）
 QUEST_TYPES = ("hunt", "deliver")
 ROAD_EVENTS = ("battle", "treasure", "nothing")
@@ -83,7 +102,6 @@ PERSONALITY_TYPE_KEYS = {
   "spare": {"name", "spare", "when_full", "stroll_hp"},
 }
 STYLE_KINDS = {"attack": "攻め", "guard": "受け", "counter": "対策"}  # 流派の系統（#414）
-STATS = ("atk", "def", "hp")
 NONE = "none"  # ドロップ表の「何も出ない」
 COMMON = "common"  # 店で売り、どの町でも出る珍しさ（それ以外はレアで、決めた町の依頼でしか出ない）
 # ベースの地図（layout.background）に使える形式と、大きさの上限
@@ -107,12 +125,10 @@ SEASON_KEYS = {
   "max_level": (int, 1, BIG),
 }
 HERO_KEYS = {
-  "max_hp": (int, 1, BIG),
   "gold": (int, 0, BIG),
   "potions": (int, 0, BIG),
 }
 LEVEL_UP_KEYS = {
-  "hp": (int, 0, BIG),
   "exp_base": (float, 0.01, BIG),
   "exp_power": (float, 0.01, 10),
   "steep_from": (int, 1, BIG),  # この Lv から重くする（#149）
@@ -209,14 +225,6 @@ def _weights_ok(pairs) -> bool:
     and pairs
     and all(isinstance(p, list) and len(p) == 2 and isinstance(p[1], (int, float)) and p[1] > 0 for p in pairs)
   )
-
-
-def stat_at(season: dict, stat: str, level: int) -> int:
-  """レベル level の基本能力値（装備なし・特性なし）。HP は level_up、ほかは growth の一覧。"""
-  if stat == "hp":
-    return season["hero"]["max_hp"] + season["level_up"]["hp"] * (level - 1)
-  table = season["growth"][stat]
-  return table[max(0, min(level, len(table)) - 1)]
 
 
 def open_towns(mp: dict) -> set:
@@ -742,39 +750,24 @@ def _check_elements(c: _Check):
   c.elements = elements
 
 
-def _check_critical(c: _Check):
-  """season.json の critical（会心の一撃）。"""
-  err, season = c.err, c.season
-  crit = season.get("critical")
-  if (
-    not isinstance(crit, dict)
-    or not isinstance(crit.get("dex_divisor"), (int, float))
-    or isinstance(crit.get("dex_divisor"), bool)
-    or crit["dex_divisor"] <= 0
-    or not isinstance(crit.get("multiplier"), int)
-    or isinstance(crit.get("multiplier"), bool)
-    or crit["multiplier"] < 1
-  ):
-    err(
-      "season.json: critical には dex_divisor（器用さをこれで割った値が会心率。正の数）と multiplier（倍率。1 以上の整数）を書いてください"
-    )
-
-
 def _check_growth(c: _Check):
   """season.json の growth（能力の伸び）。"""
   err, season = c.err, c.season
-  # 能力の伸び（season.json の growth）: 攻撃・防御・素早さ・器用さの Lv1〜最大レベルの一覧（下がらない整数）
+  # 能力の伸び（season.json の growth）: 7 つの能力の Lv1〜最大レベルの一覧（正の数・下がらない。#446）
   growth = season.get("growth")
   levels = season.get("max_level") if isinstance(season.get("max_level"), int) else 0
-  for stat in ("atk", "def", "spd", "dex"):
-    table = growth.get(stat) if isinstance(growth, dict) else None
+  if not isinstance(growth, dict) or set(growth) != set(HERO_STATS):
+    err(f"season.json: growth には {'・'.join(HERO_STATS)} の一覧を書いてください")
+    growth = growth if isinstance(growth, dict) else {}
+  for stat in HERO_STATS:
+    table = growth.get(stat)
     if (
       not isinstance(table, list)
       or len(table) != levels
-      or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in table)
+      or not all(_num_ok(v) for v in table)
       or any(b < a for a, b in zip(table, table[1:]))
     ):
-      err(f"season.json: growth の {stat} は、Lv1〜{levels} の値（0 以上の整数・下がらない）の一覧にしてください")
+      err(f"season.json: growth の {stat} は、Lv1〜{levels} の値（正の数・下がらない）の一覧にしてください")
 
 
 def _check_element_rates(c: _Check):
@@ -791,32 +784,26 @@ def _check_element_rates(c: _Check):
 def _check_hero_traits(c: _Check):
   """season.json の hero_traits（もののふの特性）。"""
   err, season = c.err, c.season
-  # もののふの特性（season.json の hero_traits）。growth は Lv1 からの伸びにかける倍率、luck は引き直し
+  # もののふの特性（season.json の hero_traits）。mult は戦いのときに能力にかける倍率（#438・#446）
   table = season.get("hero_traits")
   if not isinstance(table, dict) or not table:
-    err("season.json: hero_traits を 1 つ以上書いてください（name・text、growth か luck）")
+    err("season.json: hero_traits を 1 つ以上書いてください（name・text・mult）")
     table = {}
   for tid, t in table.items():
     where = f"season.json の hero_traits の {tid}"
+    mult = t.get("mult") if isinstance(t, dict) else None
     if (
       not isinstance(t, dict)
       or not isinstance(t.get("name"), str)
       or not t["name"]
       or not isinstance(t.get("text"), str)
+      or not isinstance(mult, dict)
+      or any(k not in HERO_STATS or not _num_ok(x) for k, x in mult.items())
     ):
-      err(f"{where}: name と text（文字列）を書いてください")
-      continue
-    mult = t.get("growth", {})
-    if not isinstance(mult, dict) or any(
-      k not in ("hp", "atk", "def", "spd", "dex") or not isinstance(v, (int, float)) or isinstance(v, bool) or v < 0
-      for k, v in mult.items()
-    ):
-      err(f"{where}: growth は {{hp/atk/def/spd/dex: 伸びの倍率（0 以上の数）}} にしてください")
-    if "luck" in t and not isinstance(t["luck"], bool):
-      err(f"{where}: luck は true か false にしてください")
+      err(f"{where}: name・text（文字列）と mult（{{能力: 正の倍率}}）を書いてください")
     for key in ("strong_stat", "weak_stat"):  # 同じ点数の装備を選ぶときの得意・不得意（#244）
-      if key in t and t[key] not in ("hp", "atk", "def", "spd", "dex"):
-        err(f"{where}: {key} は hp/atk/def/spd/dex のどれかにしてください")
+      if key in t and t[key] not in HERO_STATS:
+        err(f"{where}: {key} は {'/'.join(HERO_STATS)} のどれかにしてください")
 
 
 def _weights_dict_ok(table, keys) -> bool:
@@ -1242,13 +1229,12 @@ def _check_items(c: _Check):
       err(f"{where}: slot は {'/'.join(SLOTS)} のどれかにしてください")
     if it.get("rarity") not in rarities:
       err(f"{where}: rarity は {'/'.join(rarities)} のどれかにしてください")
-    for key in STATS:
-      if key in it and (not isinstance(it[key], int) or it[key] < 0):
-        err(f"{where}: {key} は 0 以上の整数にしてください")
-    if "spd" in it and (not isinstance(it["spd"], int) or isinstance(it["spd"], bool)):
-      err(f"{where}: spd（素早さの増減。重い装備はマイナス）は整数にしてください")
-    if "dex" in it and (not isinstance(it["dex"], int) or isinstance(it["dex"], bool) or it["dex"] < 0):
-      err(f"{where}: dex（器用さ）は 0 以上の整数にしてください")
+    for key in HERO_STATS:  # 能力の増減（素早さだけはマイナスにできる。重い装備）
+      low = None if key == "spd" else 0
+      if key in it and (not _num(it[key]) or (low is not None and it[key] < low)):
+        err(f"{where}: {key} は {'数' if low is None else '0 以上の数'}にしてください")
+    if "hp" in it:
+      err(f"{where}: hp はもう使いません（体力 vit にしてください。#446）")
     if "element" in it and (
       it.get("slot") not in ELEMENT_SLOTS or not isinstance(it["element"], str) or it["element"] not in elements
     ):
@@ -1503,7 +1489,7 @@ def _check_item_points(c: _Check):
   caps = points.get("max") if isinstance(points, dict) else None
   if (
     not isinstance(weights, dict)
-    or set(weights) != set(REWARD_STATS)
+    or set(weights) != set(HERO_STATS)
     or any(not _num(v) or v <= 0 for v in weights.values())  # 0 だと、その能力をいくら足しても点数が増えない
     or not _num(points.get("element"))
     or points["element"] < 0
@@ -1512,7 +1498,7 @@ def _check_item_points(c: _Check):
     or any(not _num(v) or v < 0 for v in caps.values())
   ):
     err(
-      "season.json: item_points は {weights: {hp/atk/def/spd/dex: 能力 +1 の点数（0 より大きい数）}, "
+      f"season.json: item_points は {{weights: {{{'/'.join(HERO_STATS)}: 能力 +1 の点数（0 より大きい数）}}, "
       f"element: 属性の点数（0 以上）, max: {{{'/'.join(rarities)}: 点数の上限（0 以上）}}}} にしてください"
     )
   elif not errors:
@@ -1535,6 +1521,42 @@ def _run(c: _Check, check, *args):
     return None
 
 
+def _num_ok(value, low: float = 0.0) -> bool:
+  """low より大きい有限の数（真偽値は数にしない。JSON の Infinity・NaN も通さない）。"""
+  return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > low
+
+
+def _check_combat(c: _Check):
+  """season.json の combat（戦いの計算の係数と、物の怪の仮の能力の作り方。#438・#446）。"""
+  err, season = c.err, c.season
+  combat = season.get("combat")
+  if not isinstance(combat, dict):
+    err("season.json: combat がありません（coef と monsters）")
+    return
+  coef = combat.get("coef")
+  if not isinstance(coef, dict) or any(not _num_ok(coef.get(k)) for k in COMBAT_COEF):
+    err(f"season.json: combat.coef には {'・'.join(COMBAT_COEF)}（正の数）を書いてください")
+  elif any(coef[k] > 1 for k in ("spread", "crit_base", "crit_max", "evade_base", "evade_max")):
+    err("season.json: combat.coef の spread・crit_base・crit_max・evade_base・evade_max は 1 以下にしてください")
+  elif coef["hp_per_vit"] < 1:  # 能力は 1 より下にならないので、最大 HP が 0 にならないように
+    err("season.json: combat.coef の hp_per_vit は 1 以上にしてください")
+  monsters = combat.get("monsters")
+  if not isinstance(monsters, dict):
+    err("season.json: combat.monsters がありません")
+    monsters = {}
+  for kind in MONSTER_KINDS:
+    m = monsters.get(kind)
+    mult = m.get("mult") if isinstance(m, dict) else None
+    if (
+      not isinstance(m, dict)
+      or not isinstance(m.get("level_offset"), int)
+      or isinstance(m["level_offset"], bool)
+      or not isinstance(mult, dict)
+      or any(k not in HERO_STATS or not _num_ok(x) for k, x in mult.items())
+    ):
+      err(f"season.json: combat.monsters の {kind}: level_offset（整数）と mult（{{能力: 正の倍率}}）を書いてください")
+
+
 def validate(raw: dict) -> list[str]:
   """データの誤りの一覧（空なら問題なし）。データがどんな形でも、例外ではなく誤りの一覧を返す。"""
   c = _Check(raw)
@@ -1551,7 +1573,6 @@ def validate(raw: dict) -> list[str]:
   _run(c, _check_roads)
   _run(c, _check_connectivity, start)
   _run(c, _check_elements)
-  _run(c, _check_critical)
   _run(c, _check_growth)
   _run(c, _check_element_rates)
   _run(c, _check_hero_traits)
@@ -1572,13 +1593,14 @@ def validate(raw: dict) -> list[str]:
   _run(c, _check_hunt_texts)
   _run(c, _check_town_quests, ranks)
   _run(c, _check_item_points)
+  _run(c, _check_combat)
   return c.errors
 
 
 def item_points(item: dict, cfg: dict) -> float:
   """武具の点数（能力の増減 × season.json の item_points.weights の合計。マイナスの能力も同じ重みで引く）。
   属性があれば item_points.element を足す。"""
-  stats = sum(cfg["weights"].get(k, 0) * item.get(k, 0) for k in REWARD_STATS)
+  stats = sum(cfg["weights"].get(k, 0) * item.get(k, 0) for k in HERO_STATS)
   return stats + (cfg.get("element", 0) if item.get("element") else 0)
 
 
@@ -1686,7 +1708,8 @@ def _num(v) -> bool:
 
 
 def trait_effect(monster: dict) -> dict:
-  """性質で変わる、戦いで効く値 {hp, atk, guard, hits}（凶暴・硬い・群れ）。戦い（game.Day.battle）と報酬の計算で使う。"""
+  """性質で変わる値 {hp, atk, guard, hits}（凶暴・硬い・群れ）。今は報酬の計算（monster_score）だけで使う
+  （戦いの中の性質は #447 で入れ直す）。"""
   hp, atk, guard, hits = monster["hp"], monster["atk"], monster["def"], 1
   trait = monster.get("trait")
   if trait == "fierce":  # 凶暴: 攻撃が強いが、守りが弱い

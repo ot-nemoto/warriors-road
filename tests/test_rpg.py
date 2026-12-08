@@ -254,7 +254,8 @@ class HeroesTest(unittest.TestCase):
     self.daily("2026-12-02")
     alice, bob = load("h1"), load("h2")
     self.assertEqual((alice["name"], alice["trait"]), ("千代", "guard"))
-    self.assertEqual(alice["hero"]["max_hp"], game.base_stats(WORLD, "guard", alice["hero"]["level"])["max_hp"])
+    vit = game.level_stats(WORLD, "guard", alice["hero"]["level"])["vit"]
+    self.assertEqual(alice["hero"]["max_hp"], game.hp_of(WORLD, vit))
     self.assertIn("千代・権六で大物に挑んだ", [e["text"] for e in bob["journal"]])
     self.assertNotIn("アリス", json.dumps(bob, ensure_ascii=False))
 
@@ -547,8 +548,10 @@ class RosterTest(unittest.TestCase):
     rows = store.load_roster(WORLD)
     self.assertEqual(len(rows), store.MAX_HEROES)
     counts = {key: Counter(r[key] for r in rows) for key in ("trait", "personality", "style")}
-    for key in ("trait", "personality"):  # 特性と性格は、どれも同じ人数
-      self.assertEqual(len(set(counts[key].values())), 1, (key, counts[key]))
+    self.assertEqual(len(set(counts["personality"].values())), 1, counts["personality"])  # 性格は、どれも同じ人数
+    # 特性は 8 つで 30 人を分ける（4 人ずつ。空蝉・不屈は 3 人。#445）
+    self.assertEqual(set(counts["trait"]), set(WORLD["season"]["hero_traits"]))
+    self.assertLessEqual(max(counts["trait"].values()) - min(counts["trait"].values()), 1, counts["trait"])
     self.assertEqual(set(counts["personality"]), set(PERSONALITIES))  # どの性格もいる
     self.assertEqual(set(counts["style"]), set(STYLES))  # 流派は 3〜4 人ずつ（#414）
     self.assertLessEqual(max(counts["style"].values()) - min(counts["style"].values()), 1, counts["style"])

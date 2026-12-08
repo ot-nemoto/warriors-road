@@ -225,8 +225,8 @@ def apply_roster(world: dict, row: dict, state: dict, rename=None) -> None:
   """名簿の名前・特性・性格・流派を状態に移す。rename（renamer の関数）があれば、日誌などに残る前の名前も今の名前にする
   （何人かで戦った日誌には、ほかのもののふの名前も入るので、全員に当てる）。"""
   state.update(name=row["name"], trait=row["trait"], personality=row["personality"], style=row["style"])
-  game.set_base_stats(world, state)  # 能力は特性とレベルで決まるので、特性が変わればすぐに合う
-  state["hero"]["hp"] = min(state["hero"]["hp"], state["hero"]["max_hp"])
+  game.set_max_hp(world, state)  # 能力は特性とレベルで決まるので、特性が変わればすぐに合う
+  state["hero"]["hp"] = min(state["hero"]["hp"], game.stats(world, state)["max_hp"])
   if rename:
     for entry in state.get("journal") or []:
       entry["text"] = rename(entry["text"])

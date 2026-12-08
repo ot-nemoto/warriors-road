@@ -133,7 +133,7 @@ class DataTest(unittest.TestCase):
 
   def test_trait_logic_matches_the_code(self):
     """性質のしくみ（logic）に書いた数が、コードの数（world.trait_effect、盗みの gold_rate）と合う（#362）。
-    手引きに出る説明と、実際の戦いが食い違わないように。"""
+    手引きに出る説明と、報酬の計算が食い違わないように（戦いの中の性質は #447 で入れ直す）。"""
     world = W.load_world()
     traits = world["traits"]
     base = {"hp": 100, "atk": 100, "def": 10}
@@ -290,7 +290,7 @@ class MonsterRewardTest(unittest.TestCase):
     self.assertEqual(bandit["gold"], W.half_up(exp * cfg["gold_rate"] * rate))  # 四捨五入は最後に 1 回
     self.assertGreater(bandit["gold"], gold)
 
-  def test_trait_effect_is_shared_with_the_battle(self):
+  def test_trait_effect_changes_the_reward_stats(self):
     m = {"hp": 20, "atk": 10, "def": 4}
     self.assertEqual(W.trait_effect(m), {"hp": 20, "atk": 10, "guard": 4, "hits": 1})
     self.assertEqual(W.trait_effect(m | {"trait": "fierce"}), {"hp": 20, "atk": 13, "guard": 2, "hits": 1})
@@ -434,10 +434,15 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["elements"]["flame"].update(strong=["ice"]), ["elements", "flame"])  # 落ちずに返す
     self.assertError(lambda r: r["monsters"][0].update(element=["flame"]), ["wild_dog", "element"])
     self.assertError(lambda r: r["season"]["element_rates"].pop("weak"), ["element_rates"])
-    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(growth={"atk": "2"}), ["strong", "growth"])
-    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(growth={"luck": 1}), ["strong", "growth"])
+    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(mult={"atk": "2"}), ["strong", "mult"])
+    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(mult={"hp": 1.2}), ["strong", "mult"])
+    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].pop("mult"), ["strong", "mult"])
+    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(weak_stat=["x"]), ["strong", "weak_stat"])
+    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(weak_stat="hp"), ["strong", "weak_stat"])
     self.assertError(lambda r: r["season"]["growth"]["atk"].pop(), ["growth", "atk"])  # 最大レベルの数だけ要る
     self.assertError(lambda r: r["season"]["growth"]["def"].__setitem__(5, 1), ["growth", "def"])  # 下がらない
+    self.assertError(lambda r: r["season"]["growth"]["ki"].pop(), ["growth", "ki"])  # 7 つの能力すべて（#446）
+    self.assertError(lambda r: r["season"]["growth"].update(hp=[1] * 20), ["growth"])
     self.assertError(lambda r: r["monsters"][0].update(dex=-1), ["wild_dog", "dex"])
     self.assertError(lambda r: r["season"].pop("max_level"), ["max_level"])
     self.assertError(lambda r: r["season"]["level_up"].pop("steep_from"), ["level_up", "steep_from"])
@@ -503,9 +508,20 @@ class ValidateTest(unittest.TestCase):
     self.assertError(both, ["thief", "score"])
     self.assertError(both, ["thief", "gold_rate"])
 
-  def test_critical_is_checked(self):
-    self.assertError(lambda r: r["season"]["critical"].update(dex_divisor=0), ["critical"])
-    self.assertError(lambda r: r["season"].pop("critical"), ["critical"])
+  def test_combat_is_checked(self):
+    # 戦いの計算の係数と、物の怪の仮の能力の作り方（season.json の combat。#446）
+    self.assertError(lambda r: r["season"]["combat"]["coef"].pop("damage"), ["combat.coef"])
+    self.assertError(lambda r: r["season"]["combat"]["coef"].update(spread=1.5), ["combat.coef", "1 以下"])
+    self.assertError(lambda r: r["season"]["combat"]["coef"].update(hp_per_vit=0.5), ["hp_per_vit"])
+    self.assertError(lambda r: r["season"]["combat"]["coef"].update(damage=True), ["combat.coef"])
+    self.assertError(lambda r: r["season"]["combat"]["coef"].update(damage=float("inf")), ["combat.coef"])  # 有限の数
+    self.assertError(lambda r: r["season"]["growth"]["atk"].__setitem__(19, float("inf")), ["growth", "atk"])
+    self.assertError(
+      lambda r: r["season"]["hero_traits"]["strong"]["mult"].update(atk=float("nan")), ["strong", "mult"]
+    )
+    self.assertError(lambda r: r["season"]["combat"]["monsters"]["elite"].pop("level_offset"), ["monsters の elite"])
+    self.assertError(lambda r: r["season"]["combat"]["monsters"]["boss"]["mult"].update(hp=2), ["monsters の boss"])
+    self.assertError(lambda r: r["season"].pop("combat"), ["combat"])
 
   def test_boss_needs_a_dungeon(self):
     self.assertError(lambda r: den_lord(r).update(boss="edo"), ["den_lord", "boss"])
@@ -719,8 +735,10 @@ class ValidateTest(unittest.TestCase):
     self.assertEqual(cfg["max"], {"common": 1, "rare": 2, "epic": 2, "legendary": 3})  # 珍しさごとの上限
     for iid, it in WORLD["items"].items():
       self.assertTrue(0 <= W.item_points(it, cfg) <= cfg["max"][it["rarity"]] + 1e-9, iid)
-    self.assertAlmostEqual(W.item_points({"atk": 2, "spd": -2}, cfg), 1)  # マイナスも同じ点数で引く（速 0.5）
-    self.assertAlmostEqual(W.item_points({"hp": 5, "def": 2, "spd": 2, "dex": 5}, cfg), 4)  # どれも 1 点ぶん
+    self.assertEqual(set(cfg["weights"].values()), {1})  # どの能力も +1 で 1 点（#439）
+    self.assertAlmostEqual(W.item_points({"atk": 2, "spd": -1}, cfg), 1)  # マイナスも同じ点数で引く
+    self.assertAlmostEqual(W.item_points({"vit": 1, "def": 1, "spd": 1, "dex": 1}, cfg), 4)
+    self.assertAlmostEqual(W.item_points({"def": 0.5, "eva": 0.5, "ki": 1}, cfg), 2)
     self.assertEqual(cfg["element"], 1)
     self.assertAlmostEqual(W.item_points({"atk": 1, "element": "flame"}, cfg), 2)  # 属性は 1 点
     self.assertAlmostEqual(W.item_points(WORLD["items"]["crimson_grass_charm"], cfg), 1)
@@ -731,7 +749,7 @@ class ValidateTest(unittest.TestCase):
     self.assertError(strong_common, ["iron_sword", "点数 2", "common", "0〜1"])
 
     def minus_common(r):
-      next(i for i in r["items"] if i["id"] == "iron_axe")["atk"] = 0  # 速 -2 だけで -1 点
+      next(i for i in r["items"] if i["id"] == "iron_axe")["atk"] = 0  # 速 -1 だけで -1 点
 
     self.assertError(minus_common, ["iron_axe", "点数 -1"])
 
@@ -881,9 +899,9 @@ class ValidateTest(unittest.TestCase):
     )
 
     def bad_hero(r):
-      del r["season"]["hero"]["max_hp"]
+      del r["season"]["hero"]["gold"]
 
-    self.assertError(bad_hero, ["hero", "max_hp"])
+    self.assertError(bad_hero, ["hero", "gold"])
 
     def bad_rate(r):
       r["season"]["potion"]["heal_rate"] = 2
@@ -1045,6 +1063,24 @@ class BrokenDataTest(unittest.TestCase):
       with self.assertRaises(SystemExit) as cm:
         W.load_raw(d)
       self.assertIn("map.json", str(cm.exception))
+
+
+class ItemStatsTest(unittest.TestCase):
+  """武具の能力の増減（7 つの能力。小数でよい。#446）。"""
+
+  def test_items_use_the_seven_stats(self):
+    for it in RAW["items"]:
+      self.assertNotIn("hp", it, it["id"])  # HP は体力（vit）にした
+    self.assertEqual(errors_after(lambda r: r["items"][0].update(atk=0.5, eva=0.5)), [])  # 見切りも、小数も書ける
+    errors = errors_after(lambda r: r["items"][0].update(hp=5))
+    self.assertTrue(any("hp はもう使いません" in e for e in errors), errors)
+    errors = errors_after(lambda r: r["items"][0].update({"def": -1}))
+    self.assertTrue(any("def は 0 以上の数" in e for e in errors), errors)
+    self.assertFalse(
+      any("spd" in e for e in errors_after(lambda r: r["items"][0].update(spd=-0.5)))
+    )  # 素早さは減らせる
+    errors = errors_after(lambda r: r["items"][0].update(atk="2"))
+    self.assertTrue(any("atk は 0 以上の数" in e for e in errors), errors)
 
 
 if __name__ == "__main__":
