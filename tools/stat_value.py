@@ -15,7 +15,7 @@
   - 基準の主（3 人、Lv20）: ゲームの主と同じ（combat.monsters の boss）
 
 使い方:
-  python tools/stat_value.py                  # 全部（数分かかる）
+  python tools/stat_value.py                  # 全部（8 プロセスで数秒〜数十秒）
   python tools/stat_value.py --part road      # 道中だけ
   python tools/stat_value.py --part big -n 600
 """
@@ -77,20 +77,24 @@ def road_monster(world: dict, level: int) -> dict:
 
 
 def road_left(world: dict, trait: str, level: int, n: int) -> float:
-  """道の物の怪と 1 対 1（丸薬なし）で、勝ったときの残り HP の割合の平均（勝てなければ 0）。"""
+  """道の物の怪と 1 対 1（丸薬なし）で戦ったときの残り HP の割合の平均（負けた戦いは 0 として数える）。"""
   pers = sorted(world["season"]["personalities"])
-  _, lost = fight(world, road_monster(world, level), trait, level, [], 0, even_trials(n, len(pers), 1), 1, pers)
-  return 0.0 if lost is None else 1 - lost
+  rate, lost = fight(world, road_monster(world, level), trait, level, [], 0, even_trials(n, len(pers), 1), 1, pers)
+  return 0.0 if lost is None else rate * (1 - lost)
 
 
 def big_world(world: dict, name: str) -> tuple[dict, dict, int, int]:
-  """基準の大物・主の (世界, 物の怪, 人数, もののふの Lv)。物の怪はゲームの大物・主から性質と属性を外したもの。"""
+  """基準の大物・主の (世界, 物の怪, 人数, もののふの Lv)。物の怪はゲームの大物・主から性質と属性を外したもの。
+  戦いの能力は、ゲームの大物・主と同じく combat.monsters で作る（体力・攻撃は倍率を掛け、ほかはもののふと同じ Lv の表の値）。
+  物の怪の Lv ＋ level_offset が、もののふの Lv にならなければ止める（データが変わって物差しがずれないように）。"""
   kind, party, level = BIG[name]
   w = copy.deepcopy(world)
   if name == "elite3":
     w["season"]["combat"]["monsters"]["elite"]["mult"]["vit"] = ELITE3_VIT
   base = next(m for m in sorted(w["monsters"].values(), key=lambda m: m["id"]) if m.get(kind))
   monster = {k: v for k, v in base.items() if k not in ("trait", "element")}
+  if monster["level"] + w["season"]["combat"]["monsters"][kind]["level_offset"] != level:
+    raise SystemExit(f"{BIG_NAMES[name]}の物の怪（{monster['id']}）の Lv が、もののふの Lv{level} に合いません")
   return w, monster, party, level
 
 
@@ -136,9 +140,13 @@ def road_report(world: dict, n: int, workers: int) -> list[str]:
     "  能力 × 1.2 の効き目（攻撃 ＝ 1）: "
     + "・".join(f"{STAT_NAMES[k]} {gain(f'x_{k}') / atk:.2f}" for k in W.HERO_STATS)
   )
-  ref = gain("strong") if "strong" in traits else atk
   table = world["season"]["hero_traits"]
-  lines.append("  特性の強さ（怪力 ＝ 1）: " + "・".join(f"{table[t]['name']} {gain(t) / ref:.2f}" for t in traits))
+  if "strong" in traits:  # 特性の強さは、怪力（攻撃 × 1.2）を 1 とする
+    ref = gain("strong")
+    lines.append(
+      f"  特性の強さ（{table['strong']['name']} ＝ 1）: "
+      + "・".join(f"{table[t]['name']} {gain(t) / ref:.2f}" for t in traits)
+    )
   if "versatile" in traits:
     lines.append("  自在の残り HP: " + "・".join(f"Lv{lv} {left[('versatile', lv)]:.1%}" for lv in ROAD_LEVELS))
   return lines

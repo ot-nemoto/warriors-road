@@ -107,8 +107,13 @@ class StatValueToolTest(unittest.TestCase):
     hp = __import__("game").battle_monster(w, m)["max_hp"]
     self.assertEqual(hp, 613)  # 体力 25 × 2.45 × 10
     self.assertEqual(WORLD["season"]["combat"]["monsters"]["elite"]["mult"]["vit"], 1.156)  # ゲームの大物は変えない
-    self.assertEqual(V.big_world(WORLD, "elite2")[2:], (2, 15))
-    self.assertEqual(V.big_world(WORLD, "boss")[2:], (3, 20))
+    growth = WORLD["season"]["growth"]
+    for name, party, level in (("elite2", 2, 15), ("boss", 3, 20)):
+      w, m, *rest = V.big_world(WORLD, name)
+      self.assertEqual(rest, [party, level])
+      self.assertEqual(
+        __import__("game").battle_monster(w, m)["dex"], growth["dex"][level - 1]
+      )  # もののふと同じ Lv の表
     road = V.road_monster(WORLD, 7)
     self.assertEqual(road["level"], 7)
     self.assertFalse(road.get("trait") or road.get("element"))
@@ -116,9 +121,11 @@ class StatValueToolTest(unittest.TestCase):
   def test_reports_run(self):
     lines = V.road_report(WORLD, 15, 1)
     self.assertIn("能力 × 1.2 の効き目（攻撃 ＝ 1）: 体力", lines[1])
-    self.assertIn("攻撃 1.00", lines[1])
     self.assertIn("特性の強さ（怪力 ＝ 1）:", lines[2])
-    self.assertIn("怪力 1.00", lines[2])
+    w = V.probe_world(WORLD)
+    left = V.road_left(w, V.NONE, 10, 15)
+    self.assertTrue(0.5 < left < 1, left)  # 道の物の怪には勝ち、HP は 2 割ほど減る
+    self.assertGreater(V.road_left(w, "x_atk", 10, 15), left)  # 攻撃 × 1.2 で、減る HP が少なくなる
     self.assertIn("自在の残り HP: Lv5", lines[3])
     lines = V.big_report(WORLD, 15, 1, ("elite2",))
     self.assertIn("基準の大物（2 人・Lv15）: 自在", lines[1])
