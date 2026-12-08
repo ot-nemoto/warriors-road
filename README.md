@@ -161,6 +161,7 @@ MAP の上でもののふたちが毎日それぞれ動き、町の口入れ屋�
 | `scripts/rpg.py` | 名簿のもののふを 1 日分ずつ進めて（名簿に足したもののふは加える）、状態を保存する（番付・詳細・絵図はサイト） |
 | `scripts/view.py` | もののふの見た目（カードやページに出す文章・番付の並べ方）。状態を読むだけで、ファイルも API も触らない。`rpg.py` と `website.py` の両方から使う |
 | `scripts/store.py` | 名簿（`world/roster.json`）の読み込みと検証、もののふの状態・口入れ屋の高札（`.state/`）の読み書き。`rpg.py` と `website.py` の両方から使う |
+| `tools/combat_lab/index.html` | 新しい戦闘ロジックの試作（#438）を、Lv1〜20 のグラフで見るページ。パラメータを変えて「基準として保存」した値と重ねて比べられ、道中の残り HP・能力 +2 の効き目・基準の大物の勝率もブラウザの中でシミュレーションする。ブラウザでファイルを開くだけで動く（サーバー・ネット接続なし）。ゲーム本体の戦闘ロジックとは別物（#443） |
 | `world/roster.json` | もののふの名簿（ID・名前・二つ名・特性・性格・流派） |
 | `.state/guild.json`（R2） | 町ごとの口入れ屋の高札（日をまたいで残る。受付中・受注中・達成・失敗） |
 | `.state/heroes/<id>.json`（R2） | もののふごとの状態・持ち物・日誌・シーズンの記録（形式は [docs/STATE_FORMAT.md](docs/STATE_FORMAT.md)） |
@@ -177,4 +178,5 @@ python scripts/rpg.py --map-grid /tmp/grid.svg    # 座標の目盛りつきの�
 python scripts/website.py /tmp/site               # サイトを書き出す（ブラウザで /tmp/site/index.html を開いて確かめる）
 python tools/battle_sim.py --strength         # 特性ごとに、酒呑童子（主）と五分で戦える強さを出す（強さの調整に使う）
 python tools/battle_sim.py --reach            # 特性ごとに、主に勝率 50% で勝てるレベルと、レベルごとの勝率
+open tools/combat_lab/index.html              # 新しい戦闘ロジックの試作を Lv ごとのグラフで比べる（ブラウザで開く。Linux は xdg-open）
 ```
