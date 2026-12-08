@@ -837,3 +837,37 @@ python tools/battle_sim.py --monster yeti --level 10 --gear iron_sword,iron_helm
 1. 珍しさと部位、能力を決める（点数は 0 から、★ 1・★★ 2・★★★ 2・★★★★ 3 点まで。マイナスも同じ点数で引く）
 2. 属性は ★★ から
 3. `python -m unittest discover -s tests` で検証が通るか確かめる（外れていれば、どの武具が何点かが出る）
+
+## 9. 新しい戦いの計算（v2。#437・#446）
+
+能力 +1 の効き目をそろえる新しい計算（仕様は #438 の「仕様: 新しい戦いの計算」）を、切り替えで選べるようにした。
+既定は今の計算（`season.json` の `combat.rules` が `classic`）で、ゲームの動きは変わらない。
+`v2` にすると、戦いの計算・能力（`game.stats`）・特性が新しいものになる。値は `world/combat_v2.json`。
+
+- 能力は 7 つ（体力・攻撃・防御・素早さ・器用さ・見切り・気力）。最大 HP ＝ 体力 × 10
+  - 能力は、伸びの表（`growth`）× 特性の倍率（`traits`）＋ 装備で、その場で作る。状態のファイルは変えない
+- 特性は `combat_v2.json` の 8 種（#445）。名簿の付け替えは `roster`、新しい計算にない特性（強運など）は `default_trait`（自在）
+- ダメージは 1 回ごとに四捨五入（最低 1）。属性の倍率は今と同じく掛ける
+- スキルと、戦いの中で効く物の怪の性質は、まだ効かない（#447）。戦いのあとに効く性質（毒・盗み・化かし・呼び寄せ・祟り）は今のまま効く
+- 物の怪と装備の値は仮（本当の値は #441）
+  - 物の怪: 道は自分の Lv の伸びの表の値で、体力だけ × 0.23。大物・主は 2 つ上の Lv の表に、体力と攻撃の倍率を掛ける（#438 の 2 人の基準の大物・基準の主の作り方）。`monsters.overrides` で 1 体ずつ書き換えられる
+  - 装備: 今の値 × 今の重み（`item_points.weights`）。HP は体力に置き換える（例: 延命の御守 HP +5 → 体力 +1）。`items.overrides` で 1 つずつ書き換えられる
+
+### 測り方
+
+```sh
+python tools/battle_sim.py --rules v2 --monster earth_drake --level 15 --potions 0 --hp-loss --trait versatile   # 道の物の怪
+python tools/battle_sim.py --rules v2 --monster sea_monk --level 15 --party 2 --trait versatile                   # 大物（2 人）
+python tools/battle_sim.py --rules v2 --monster den_lord --level 20 --party 3 --trait versatile                   # 主（3 人）
+```
+
+`--fit-hp-loss` と `--strength` は、物の怪の今の値（hp・atk・def）を変えて探す測り方なので、今の計算でだけ使える。
+
+### 測った結果（#446。自在・装備なし・性格はゲームと同じく全部）
+
+- 道の物の怪（同じ Lv、丸薬なし、各 1,500 戦）: Lv1〜15 のどれも勝率 100%、残り HP 79.9〜80.7%
+  - 毒の物の怪は、戦いのあとの毒の分だけ少ない（Lv8 の grass_serpent で 70%）
+  - Lv16〜20 の道の物の怪は、今の物の怪にいない
+- 仮の大物（海坊主、2 人、丸薬 1 人 3 個）: Lv14 1.1%・Lv15 20.3%・Lv16 57.6%・Lv17 80.4%
+- 仮の主（酒呑童子、Lv20、丸薬 1 人 3 個）: 3 人で 20.8%、1 人で 0.0%
+

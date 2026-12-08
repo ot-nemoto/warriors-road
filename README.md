@@ -143,6 +143,7 @@ MAP の上でもののふたちが毎日それぞれ動き、町の口入れ屋�
 | `tools/worldgen/` | 地図づくりのスクリプト。`python tools/worldgen/make.py` で地形・陸路・航路・行動回数を作り直し、`world/map.json` と `world/map-base.svg` を書き出す（日本の海岸線は `japan.py`、町の配置と道の表は `places.py`、呼び名は `names.py`、山脈・地域・川は `terrain.py`） |
 | `world/monsters.json` | 物の怪（陸路で出会う地方 `area` か、航路で出会う海域 `sea`（海の物の怪。#347）・住む地形 `terrain`（その地方の道にある地形。海域の物の怪は海）・性質 `trait`・属性 `element`・素早さ `spd`・器用さ `dex`。経験値とお金は書かず、能力から計算する: `season.json` の `monster_reward`）と、性質の一覧（`traits`。しくみ `logic` と、そこで使う `value`（倍率・割合・確率）・盗む銭の範囲 `steal`。`score` は強さ点で足す値、`gold_rate` は倒したときのお金の倍率。盗みの物の怪は多い）、属性と相性（`elements`: 名前と、強い相手の属性 `strong`）、出番待ちの大物・主（`drafts`。伝説の名前を取っておく一覧で、ゲーム・サイトには出ない。大物か主か `kind`・もとの地方か海域 `home`・主の霊場 `dungeon`（決まっていれば）と仮の能力。出すときに `monsters` へ移して能力・依頼・霊場を決める。#421） |
 | `world/items.json` | 武具と珍しさ（common / rare / epic / legendary。印は ★〜★★★★ で、依頼のレアリティと同じく ★ から始まる）。説明（`text`。任意で、100 文字以内。サイトの武具のページの名前の下に出る）。店で売るもの（common）は `price` を書く。レア（rare 以上）は `towns` に書いた町の依頼の報酬でしか出ない（レベルの制限なし）。町ごとの特産とレアは [docs/WORLD.md](docs/WORLD.md) |
+| `world/combat_v2.json` | 新しい戦いの計算（#437・#446）の値。`season.json` の `combat.rules` を `v2` にしたときだけ使う（既定は今の計算 `classic`）。係数・7 つの能力（体力・攻撃・防御・素早さ・器用さ・見切り・気力）の伸びの表・特性の倍率（戦いのときに掛ける）・名簿の特性の付け替え・物の怪と装備の値（今は仮の値。#441 で決める）。仕様は #438、測り方は [docs/BALANCE.md](docs/BALANCE.md) の「9. 新しい戦いの計算」 |
 | `world/quests.json` | 口入れ屋の依頼。1 行動あたりの報酬（`reward`）、レアリティ（`ranks`: ★〜★★★★ の出やすさ・報酬の倍率・武具のドロップ表）、共通の依頼（`templates`）、町ごとの依頼（`towns`: 名前・内容・口入れ屋の言葉。開放した町だけに書く。いまは坂東と東海の 8 町に 1 件ずつ。大物の討伐だけ） |
 
 - 参照はすべて ID。編集したら `python -m unittest discover -s tests` で確かめる（`tests/test_world.py` がデータの誤りを、
@@ -177,4 +178,5 @@ python scripts/rpg.py --map-grid /tmp/grid.svg    # 座標の目盛りつきの�
 python scripts/website.py /tmp/site               # サイトを書き出す（ブラウザで /tmp/site/index.html を開いて確かめる）
 python tools/battle_sim.py --strength         # 特性ごとに、酒呑童子（主）と五分で戦える強さを出す（強さの調整に使う）
 python tools/battle_sim.py --reach            # 特性ごとに、主に勝率 50% で勝てるレベルと、レベルごとの勝率
+python tools/battle_sim.py --rules v2 --monster sea_monk --party 2   # 新しい戦いの計算で測る（#446）
 ```

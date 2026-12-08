@@ -158,6 +158,7 @@ world/
   map.json             場所（町・野外・霊場の入口）と道
   monsters.json        敵の一覧
   items.json           武具の一覧
+  combat_v2.json       新しい戦いの計算の値（season.json の combat.rules が v2 のときだけ使う。#446）
   quests.json          依頼のひな形
   dungeons/<id>.json   霊場 1 つにつき 1 ファイル
 ```
