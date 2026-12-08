@@ -132,21 +132,23 @@ class DataTest(unittest.TestCase):
     self.assertTrue(0.25 <= none / len(road) <= 0.4, none)
 
   def test_trait_logic_matches_the_code(self):
-    """性質のしくみ（logic）に書いた数が、コードの数（world.trait_effect、盗みの gold_rate）と合う（#362）。
-    手引きに出る説明と、報酬の計算が食い違わないように（戦いの中の性質は #447 で入れ直す）。"""
+    """性質のしくみ（logic）に書いた数が、戦いのコードの数（game.TRAIT_STATS）と合う（#362・#447）。
+    報酬の計算（world.trait_effect）は前の値のまま（#441 で決め直す）。盗みの数はデータの名前で書く。"""
     world = W.load_world()
     traits = world["traits"]
+    cases = {"fierce": ("攻撃", "防御"), "armored": ("攻撃", "防御"), "swarm": ("体力", "攻撃")}
+    names = {"vit": "体力", "atk": "攻撃", "def": "防御"}
+    for trait, shown in cases.items():
+      mult, hits = G.TRAIT_STATS[trait]
+      self.assertEqual(sorted(names[k] for k in mult), sorted(shown), trait)
+      for k, v in mult.items():
+        self.assertIn(f"{names[k]} × {v:g}", traits[trait]["logic"], trait)
+      if hits > 1:
+        self.assertIn(f"{hits} 回攻撃", traits[trait]["logic"], trait)
     base = {"hp": 100, "atk": 100, "def": 10}
-    cases = {  # 性質: (logic に書いた数, trait_effect の HP・攻撃・守り・攻撃の回数)
-      "fierce": (("1.3", "÷ 2"), (100, 130, 5, 1)),
-      "armored": (("0.9", "× 2 + 1"), (100, 90, 21, 1)),
-      "swarm": (("1.5", "0.6", "2 回"), (150, 60, 10, 2)),
-    }
-    for trait, (words, effect) in cases.items():
+    for trait, effect in {"fierce": (100, 130, 5, 1), "armored": (100, 90, 21, 1), "swarm": (150, 60, 10, 2)}.items():
       e = W.trait_effect(dict(base, trait=trait))
       self.assertEqual((e["hp"], e["atk"], e["guard"], e["hits"]), effect, trait)
-      for w in words:
-        self.assertIn(w, traits[trait]["logic"], trait)
     for name in ("value", "steal", "gold_rate"):  # 盗みの数は書き写さず、データの名前で書く（手引きで値になる。#364）
       self.assertIn(name, traits["thief"]["logic"])
     self.assertEqual(W.trait_effect(dict(base, atk=1, trait="armored"))["atk"], 1)  # 1 以上

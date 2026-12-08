@@ -2427,19 +2427,23 @@ def _gmean(units: list[dict], keys: tuple[str, ...]) -> float:
   return math.exp(sum(math.log(u[k]) for u in units for k in keys) / (len(units) * len(keys)))
 
 
+# 性質で変わる、物の怪の能力の倍率と、1 回の行動での攻撃の回数（凶暴・硬い・群れ）。
+# どの性質も、Lv が 0.5〜1 上の物の怪と同じくらいの手強さになるように、#447 で測って決めた
+TRAIT_STATS = {
+  "fierce": ({"atk": 1.3, "def": 0.8}, 1),
+  "armored": ({"atk": 0.9, "def": 1.3}, 1),
+  "swarm": ({"vit": 1.2, "atk": 0.5}, 2),
+}
+
+
 def trait_battle_monster(world: dict, monster: dict) -> tuple[dict, int]:
-  """性質で変えた、物の怪の戦いでの能力と最大 HP と、1 回の行動での攻撃の回数（#447）。
-  凶暴: 攻撃 × 1.3・防御 × 0.5／硬い: 攻撃 × 0.9・防御 × 2／群れ: 体力 × 1.5・攻撃 × 0.6、1 回の行動で 2 回攻撃。
+  """性質で変えた、物の怪の戦いでの能力と最大 HP と、1 回の行動での攻撃の回数（TRAIT_STATS。#447）。
   戦いの規模 G・物差し P は、変える前の能力（battle_monster）で計算する（#447 の決定）。"""
   m = dict(battle_monster(world, monster))
-  trait, hits = monster.get("trait"), 1
-  if trait == "fierce":
-    m["atk"], m["def"] = m["atk"] * 1.3, m["def"] * 0.5
-  elif trait == "armored":
-    m["atk"], m["def"] = m["atk"] * 0.9, m["def"] * 2
-  elif trait == "swarm":
-    m["vit"], m["atk"], hits = m["vit"] * 1.5, m["atk"] * 0.6, 2
-    m["max_hp"] = hp_of(world, m["vit"])
+  mult, hits = TRAIT_STATS.get(monster.get("trait"), ({}, 1))
+  for k, v in mult.items():
+    m[k] *= v
+  m["max_hp"] = hp_of(world, m["vit"])
   return m, hits
 
 
@@ -2606,7 +2610,7 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
     c["taken"] += dmg
     c["biggest"] = max(c["biggest"], dmg)  # その戦いで受けたいちばん大きな一撃（丸薬を使う目安。#433）
     if trait == "drain" and not c["seal_drain"]:  # 精気吸い: 与えたダメージの一部だけ戻る（#368）
-      hp = min(full, hp + max(1, W.half_up(dmg * value)))
+      hp = min(full, hp + dmg * value)
     if hero["hp"] <= 0 and sk("endure") and not d.endured:  # 踏ん張り: 1 日 1 回、HP 1 で耐える
       d.endured = True
       d.remember("endured")
@@ -2653,7 +2657,7 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
       if result is False and not alive:
         return False
       if trait == "regen" and hp < full and not any(x["sever"] for x in alive):  # 再生: 物の怪が動くたびに戻る
-        hp = min(full, hp + max(1, W.half_up(full * value)))
+        hp = min(full, hp + full * value)
     elif a["bound"]:  # 金縛り: この行動は休む（時刻は進む）
       a["bound"] = False
     else:

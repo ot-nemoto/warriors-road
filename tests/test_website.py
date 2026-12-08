@@ -679,7 +679,7 @@ class SiteTest(unittest.TestCase):
     self.assertIn("<h3>装備のスキル</h3>", html)
     self.assertIn("<h3>持てる数と蔵</h3>", html)
     self.assertIn("鎧通し", html)
-    self.assertIn("会心の倍率を 4 倍にする", html)  # しくみの value は値に置き換える
+    self.assertIn("会心のダメージの倍率 2.25 を 3 にする", html)  # しくみの value は値に置き換える
     self.assertIn("最大 HP の 5% 回復", html)  # HP の割合は %
     self.assertIn("スキルを付ける装備", html)  # 性格の表にスキルの行
     self.assertNotIn("スキルを付ける余裕", html)  # 余裕の倍率はなくした（#408）
@@ -788,10 +788,10 @@ class SiteTest(unittest.TestCase):
     )
     # 物の怪の性質のしくみ（logic の value を値にする。#362）
     self.assertIn("<th>しくみ</th>", html)
-    self.assertIn("攻撃 × 1.5（四捨五入）", html)  # 手負い
-    self.assertIn("戦いのはじめの HP の 5% 回復する", html)  # 再生
+    self.assertIn("攻撃 × 1.5</td>", html)  # 手負い
+    self.assertIn("戦いのはじめの HP の 1.5% 回復する", html)  # 再生（小数の % も出す）
     self.assertIn("1 回ごとに 25% の確率で外れる", html)  # 幻
-    self.assertIn("攻撃 × 1.3（四捨五入）、防御 ÷ 2（切り捨て）", html)  # 凶暴（前からある性質にも書く）
+    self.assertIn("攻撃 × 1.3・防御 × 0.8", html)  # 凶暴（前からある性質にも書く）
     # 系統の列はない（#366）。盗みのしくみは、データから作る（#364）
     self.assertIn("<th>性質</th><th>効果</th><th>しくみ</th>", html)
     self.assertIn("<th>スキル</th><th>効果</th><th>しくみ</th>", html)
