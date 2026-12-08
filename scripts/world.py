@@ -801,8 +801,9 @@ def _check_hero_traits(c: _Check):
       or any(k not in HERO_STATS or not _num_ok(x) for k, x in mult.items())
     ):
       err(f"{where}: name・text（文字列）と mult（{{能力: 正の倍率}}）を書いてください")
-    elif t.get("strong_stat", "vit") not in HERO_STATS:  # 同じ点数の装備を選ぶときに重んじる能力（#244）
-      err(f"{where}: strong_stat は {'/'.join(HERO_STATS)} のどれかにしてください")
+    for key in ("strong_stat", "weak_stat"):  # 同じ点数の装備を選ぶときの得意・不得意（#244）
+      if key in t and t[key] not in HERO_STATS:
+        err(f"{where}: {key} は {'/'.join(HERO_STATS)} のどれかにしてください")
 
 
 def _weights_dict_ok(table, keys) -> bool:
@@ -1521,8 +1522,8 @@ def _run(c: _Check, check, *args):
 
 
 def _num_ok(value, low: float = 0.0) -> bool:
-  """low より大きい数（真偽値は数にしない）。"""
-  return isinstance(value, (int, float)) and not isinstance(value, bool) and value > low
+  """low より大きい有限の数（真偽値は数にしない。JSON の Infinity・NaN も通さない）。"""
+  return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > low
 
 
 def _check_combat(c: _Check):
@@ -1707,7 +1708,8 @@ def _num(v) -> bool:
 
 
 def trait_effect(monster: dict) -> dict:
-  """性質で変わる、戦いで効く値 {hp, atk, guard, hits}（凶暴・硬い・群れ）。戦い（game.Day.battle）と報酬の計算で使う。"""
+  """性質で変わる値 {hp, atk, guard, hits}（凶暴・硬い・群れ）。今は報酬の計算（monster_score）だけで使う
+  （戦いの中の性質は #447 で入れ直す）。"""
   hp, atk, guard, hits = monster["hp"], monster["atk"], monster["def"], 1
   trait = monster.get("trait")
   if trait == "fierce":  # 凶暴: 攻撃が強いが、守りが弱い

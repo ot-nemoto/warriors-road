@@ -133,7 +133,7 @@ class DataTest(unittest.TestCase):
 
   def test_trait_logic_matches_the_code(self):
     """性質のしくみ（logic）に書いた数が、コードの数（world.trait_effect、盗みの gold_rate）と合う（#362）。
-    手引きに出る説明と、実際の戦いが食い違わないように。"""
+    手引きに出る説明と、報酬の計算が食い違わないように（戦いの中の性質は #447 で入れ直す）。"""
     world = W.load_world()
     traits = world["traits"]
     base = {"hp": 100, "atk": 100, "def": 10}
@@ -290,7 +290,7 @@ class MonsterRewardTest(unittest.TestCase):
     self.assertEqual(bandit["gold"], W.half_up(exp * cfg["gold_rate"] * rate))  # 四捨五入は最後に 1 回
     self.assertGreater(bandit["gold"], gold)
 
-  def test_trait_effect_is_shared_with_the_battle(self):
+  def test_trait_effect_changes_the_reward_stats(self):
     m = {"hp": 20, "atk": 10, "def": 4}
     self.assertEqual(W.trait_effect(m), {"hp": 20, "atk": 10, "guard": 4, "hits": 1})
     self.assertEqual(W.trait_effect(m | {"trait": "fierce"}), {"hp": 20, "atk": 13, "guard": 2, "hits": 1})
@@ -437,6 +437,8 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(mult={"atk": "2"}), ["strong", "mult"])
     self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(mult={"hp": 1.2}), ["strong", "mult"])
     self.assertError(lambda r: r["season"]["hero_traits"]["strong"].pop("mult"), ["strong", "mult"])
+    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(weak_stat=["x"]), ["strong", "weak_stat"])
+    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(weak_stat="hp"), ["strong", "weak_stat"])
     self.assertError(lambda r: r["season"]["growth"]["atk"].pop(), ["growth", "atk"])  # 最大レベルの数だけ要る
     self.assertError(lambda r: r["season"]["growth"]["def"].__setitem__(5, 1), ["growth", "def"])  # 下がらない
     self.assertError(lambda r: r["season"]["growth"]["ki"].pop(), ["growth", "ki"])  # 7 つの能力すべて（#446）
@@ -512,6 +514,11 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"]["combat"]["coef"].update(spread=1.5), ["combat.coef", "1 以下"])
     self.assertError(lambda r: r["season"]["combat"]["coef"].update(hp_per_vit=0.5), ["hp_per_vit"])
     self.assertError(lambda r: r["season"]["combat"]["coef"].update(damage=True), ["combat.coef"])
+    self.assertError(lambda r: r["season"]["combat"]["coef"].update(damage=float("inf")), ["combat.coef"])  # 有限の数
+    self.assertError(lambda r: r["season"]["growth"]["atk"].__setitem__(19, float("inf")), ["growth", "atk"])
+    self.assertError(
+      lambda r: r["season"]["hero_traits"]["strong"]["mult"].update(atk=float("nan")), ["strong", "mult"]
+    )
     self.assertError(lambda r: r["season"]["combat"]["monsters"]["elite"].pop("level_offset"), ["monsters の elite"])
     self.assertError(lambda r: r["season"]["combat"]["monsters"]["boss"]["mult"].update(hp=2), ["monsters の boss"])
     self.assertError(lambda r: r["season"].pop("combat"), ["combat"])

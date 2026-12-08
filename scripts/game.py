@@ -63,7 +63,8 @@ def season_range(world: dict, season: int) -> tuple[date | None, date | None]:
 
 
 # ---- 状態 -----------------------------------------------------------------------------
-BEAST_TRAITS = ("armored", "regen", "swarm", "fierce", "wounded")  # 狩人の守りが効く、獣の性質（#412）
+# 狩人の守りが効く、獣の性質（#412）。戦いの中のスキルは今は効かない（#447 で入れ直す。手引きの検査で使う）
+BEAST_TRAITS = ("armored", "regen", "swarm", "fierce", "wounded")
 
 
 def level_stats(world: dict, trait_id: str | None, level: int) -> dict[str, float]:
@@ -417,6 +418,11 @@ def load_state(world: dict, path: Path, hero_id: str = "h1", name: str = "もの
     hero["stored"] = 0
   hero["stored"] = max(0, min(hero["stored"], stored_max(world)))
   state["hero"]["level"] = max(1, min(state["hero"]["level"], world["season"]["max_level"]))
+  old_rate = (
+    None  # 前の形式（base_atk などがある。#446 より前）の HP の割合。最大 HP の式が変わったので、割合で引き継ぐ
+  )
+  if any(k.startswith("base_") for k in hero) and isinstance(hero.get("max_hp"), int) and hero["max_hp"] > 0:
+    old_rate = max(0.0, min(1.0, hero.get("hp", 0) / hero["max_hp"]))
   set_max_hp(world, state)  # 能力の伸び方が変わっても、今のレベルと特性に合わせる
   split = "hunts_done" not in state["season_stats"]  # #396 より前の状態
   state["season_stats"] = {**new_season_stats(), **state["season_stats"]}
@@ -454,6 +460,8 @@ def load_state(world: dict, path: Path, hero_id: str = "h1", name: str = "もの
   if not ok:
     state["stay"] = None
   hp_max = stats(world, state)["max_hp"]
+  if old_rate is not None:  # 倒れていた（HP 0）なら 0 のまま。そうでなければ 1 以上
+    state["hero"]["hp"] = max(1, W.half_up(hp_max * old_rate)) if old_rate > 0 else 0
   state["hero"]["hp"] = min(state["hero"]["hp"], hp_max)
   return state
 
@@ -1451,7 +1459,7 @@ class Day:
     return party_battle([self], monster)
 
   def win(self, monster: dict, c: dict) -> None:
-    """物の怪を倒したあと（経験値・お金・スキル・毒・盗み・化かし・呼び寄せ・祟り）。c は party_battle の支度。
+    """物の怪を倒したあと（経験値・お金・スキル・毒・盗み・化かし・呼び寄せ）。c は party_battle の支度。
     何人かで戦ったときは、経験値は全員が満額、お金は物の怪のお金を人数で割った額（切り捨て。合計が物の怪のお金を超えない。#72）。"""
     hero, trait, sk = self.hero, monster.get("trait"), self.skill
     value = self.world["traits"].get(trait, {}).get("value")  # 化かし・呼び寄せの確率（#370）
@@ -1504,10 +1512,7 @@ class Day:
     elif trait == "summon" and self.on_road and not sk("silence") and self.rng.random() < value:  # 呼び寄せ
       self.summoned = True
       self.log("倒れぎわに、仲間を呼んだ")
-    elif trait == "curse" and not sk("purify") and not self.cursed:  # 祟り: その日の残りの戦いで攻撃が下がる
-      self.cursed = True
-      self.remember("cursed")
-      self.log("祟られて、力が出なくなった")
+    # 祟り（その日の残りの戦いで攻撃が下がる）は、戦いの中で効く性質なので #447 で入れ直す
     elif (  # 盗み: 盗む確率と銭の範囲は traits.thief（#364）
       trait == "thief"
       and not sk("anti_theft")

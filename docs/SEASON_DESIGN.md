@@ -231,7 +231,7 @@ world/
   "id": "h1", "name": "アリス",
   "season": 1, "season_day": 18, "day": 18,
   "last_date": "2026-12-18",
-  "hero": {"level": 12, "exp": 40, "max_hp": 220, "hp": 84, "gold": 340, "potions": 2},
+  "hero": {"level": 12, "exp": 40, "max_hp": 210, "hp": 84, "gold": 340, "potions": 2},
   "inventory": {"blue_flame_sword": 1, "iron_shield": 1, "miner_charm": 2},
   "place": "dg_ice_cave",
   "home_town": "town_snow",

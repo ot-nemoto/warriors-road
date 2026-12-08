@@ -2250,6 +2250,21 @@ class BattleDepthTest(unittest.TestCase):
     vit = G.level_stats(WORLD, loaded["trait"], loaded["hero"]["level"])["vit"]
     self.assertEqual(loaded["hero"]["max_hp"], G.hp_of(WORLD, vit))
 
+  def test_old_state_keeps_the_hp_rate(self):
+    # 最大 HP の式が変わったので、前の形式の状態は HP の割合を引き継ぐ（#446 のレビュー）。今の形式は HP をそのまま
+    for old_hp, old_max, new_state_format in ((29, 58, False), (0, 58, False), (1, 58, False), (29, 58, True)):
+      state = G.new_state(WORLD, "h1")
+      state["hero"].update(hp=old_hp, max_hp=old_max)
+      if not new_state_format:
+        state["hero"].update(base_atk=10, base_def=8, base_spd=9, base_dex=7)
+      with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "h1.json"
+        G.save_state(state, path)
+        hero = G.load_state(WORLD, path, "h1")["hero"]
+      top = G.stats(WORLD, {"trait": state["trait"], "hero": hero, "inventory": []})["max_hp"]
+      want = old_hp if new_state_format else (0 if old_hp == 0 else max(1, W.half_up(top * old_hp / old_max)))
+      self.assertEqual(hero["hp"], min(want, top), (old_hp, old_max, new_state_format))
+
   def grown(self, trait, level):
     state = G.new_state(WORLD)
     state["trait"] = trait

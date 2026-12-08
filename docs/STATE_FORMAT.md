@@ -91,7 +91,7 @@
   "trait": "swift",
   "personality": "careful",
   "style": "hayate",
-  "hero": {"level": 12, "exp": 120, "max_hp": 220, "hp": 217, "gold": 1587, "potions": 3, "stored": 2},
+  "hero": {"level": 12, "exp": 120, "max_hp": 210, "hp": 207, "gold": 1587, "potions": 3, "stored": 2},
   "inventory": [{"id": "steel_sword", "skill": "pierce"}, {"id": "iron_sword", "skill": null}, {"id": "iron_shield", "skill": null}],
   "storage": [{"id": "wooden_helm", "skill": null}],
   "place": "edo",
