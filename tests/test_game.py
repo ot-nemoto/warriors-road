@@ -3744,10 +3744,6 @@ class SkillTest(unittest.TestCase):
     self.assertEqual(state["hero"]["gold"], gold + 120)  # 手柄
 
 
-if __name__ == "__main__":
-  unittest.main()
-
-
 class CombatV2Test(unittest.TestCase):
   """新しい戦いの計算（season.json の combat.rules が v2。#438 の仕様、#446）。スキル・性質はまだ効かない（#447）。"""
 
@@ -3776,8 +3772,35 @@ class CombatV2Test(unittest.TestCase):
     self.assertEqual(s2["max_hp"], s["max_hp"] + 10)
     s3 = G.stats(self.world, self.hero(gear=("silkvine_charm",)))
     self.assertAlmostEqual(s3["dex"], s["dex"] + 1)
-    self.assertEqual(G.stats(WORLD, self.hero())["atk"], G.stats(WORLD, self.hero())["atk"])  # 今の計算は今のまま
-    self.assertNotIn("eva", G.stats(WORLD, G.new_state(WORLD, "x1")))
+    classic = G.new_state(WORLD, "x1")  # 今の計算（既定）は、状態の基本の値 ＋ 装備のまま
+    self.assertEqual(G.stats(WORLD, classic)["atk"], classic["hero"]["base_atk"])
+    self.assertNotIn("eva", G.stats(WORLD, classic))
+
+  def test_shown_stats_are_integers(self):
+    # サイト・日誌には、四捨五入した値と、装備なしの値を「基本」として出す（今の計算は今のまま）
+    state = self.hero(trait="skilled", gear=("iron_shield",))  # 鎖帷子: 防御 +3 → +1.5、素早さ −1 → −0.5
+    shown, base = G.shown_stats(self.world, state)
+    self.assertTrue(all(isinstance(x, int) for x in (*shown.values(), *base.values())))
+    self.assertEqual(shown["dex"], W.half_up(self.world["combat_v2"]["growth"]["dex"][14] * 1.19))
+    self.assertEqual(shown["def"] - base["def"], W.half_up(G.stats(self.world, state)["def"]) - base["def"])
+    classic = G.new_state(WORLD, "x1")
+    self.assertEqual(G.shown_stats(WORLD, classic)[1]["max_hp"], classic["hero"]["max_hp"])
+
+  def test_site_pages_can_be_built(self):
+    import view
+    import website
+
+    state = self.hero("h1", trait="skilled", gear=("silkvine_charm",))
+    self.assertIn("能力", website.hero_stats(self.world, state))
+    line = next(x for x in view.build_text(self.world, state).splitlines() if x.startswith("攻撃 "))
+    self.assertNotIn(".", line)  # 能力は整数で出す
+    self.assertIn("器用さ 33", line)  # 技巧: 器用さ 27 × 1.19 ＋ 千手の御守（器用さ +5 → +1）＝ 33.1
+
+  def test_traits_keep_the_stat_they_grow(self):
+    # 性格の「伸ばす」で装備を選ぶときの、特性の得意な能力（#244）。新しい計算の特性にもある
+    state = self.hero(trait="strong")
+    state["personality"] = next(k for k, p in self.world["season"]["personalities"].items() if p.get("gear") == "grow")
+    self.assertEqual(G.gear_stat(self.world, state), "atk")
 
   def test_traits_follow_the_roster_of_the_new_rules(self):
     # 名簿の付け替え（#445）: 天運の金太（h7。今は強運）は自在。新しい計算にない特性（強運）は default_trait
@@ -3838,3 +3861,7 @@ class CombatV2Test(unittest.TestCase):
         wins[party] += G.party_battle(days, dict(boss))
     self.assertEqual(wins[1], 0)
     self.assertGreater(wins[3], 0)
+
+
+if __name__ == "__main__":
+  unittest.main()

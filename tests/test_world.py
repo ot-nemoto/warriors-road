@@ -1047,10 +1047,6 @@ class BrokenDataTest(unittest.TestCase):
       self.assertIn("map.json", str(cm.exception))
 
 
-if __name__ == "__main__":
-  unittest.main()
-
-
 class CombatV2DataTest(unittest.TestCase):
   """戦いの計算の切り替え（season.json の combat.rules）と、新しい計算の値（combat_v2.json）の検証（#446）。"""
 
@@ -1074,6 +1070,11 @@ class CombatV2DataTest(unittest.TestCase):
   def test_coef_and_growth(self):
     self.assertTrue(any("coef" in e for e in errors_after(lambda r: r["combat_v2"]["coef"].pop("damage"))))
     self.assertTrue(any("1 以下" in e for e in errors_after(lambda r: r["combat_v2"]["coef"].update(spread=1.5))))
+    self.assertTrue(
+      any("hp_per_vit" in e for e in errors_after(lambda r: r["combat_v2"]["coef"].update(hp_per_vit=0.5)))
+    )
+    errors = errors_after(lambda r: r["combat_v2"]["traits"]["strong"].update(strong_stat="eva"))
+    self.assertTrue(any("strong_stat" in e for e in errors), errors)  # 装備の能力の名前（hp/atk/def/spd/dex）
     errors = errors_after(lambda r: r["combat_v2"]["growth"]["ki"].pop())
     self.assertTrue(any("growth の ki" in e for e in errors), errors)
 
@@ -1094,3 +1095,7 @@ class CombatV2DataTest(unittest.TestCase):
     self.assertEqual(errors_after(lambda r: r["combat_v2"]["items"]["overrides"].update(iron_sword={"eva": 1})), [])
     errors = errors_after(lambda r: r["combat_v2"]["items"]["from"].update(hp=["mp", 1]))
     self.assertTrue(any("from" in e for e in errors), errors)
+
+
+if __name__ == "__main__":
+  unittest.main()
