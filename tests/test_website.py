@@ -656,7 +656,10 @@ class SiteTest(unittest.TestCase):
     self.assertLess(south.index("<td>送り犬</td>"), south.index("<td>鎧猪</td>"))  # Lv の順
     self.assertIn('<td class="icon"><span class="tag">群れ</span></td>', south)  # 性質は名前だけの枠の札
     self.assertNotIn("数が多く", south)  # 性質の説明は出さない
-    self.assertIn('<th class="icon">属性</th><th class="num">HP</th>', html)
+    self.assertIn('<th class="icon">属性</th><th>形</th><th class="num">HP</th>', html)
+    dog = html[html.index("<td>送り犬</td>") :].split("</tr>")[0]  # 道の物の怪は形の名前（#453）
+    self.assertIn("<td>息切れ</td>", dog)
+    self.assertIn("<td></td>", html[html.index("<td>海坊主</td>") :].split("</tr>")[0])  # 大物・主には形がない
     # 能力は戦いの能力（性質の効果をかける前。#449）。見切り・気力の列もある
     self.assertIn(
       '<th class="num">速</th><th class="num">器</th><th class="num">見</th><th class="num">気</th><th class="num">EXP</th>',
@@ -666,8 +669,8 @@ class SiteTest(unittest.TestCase):
     row = html[html.index("<td>海坊主</td>") :].split("</tr>")[0]
     self.assertIn(f'<td class="num">{monk["max_hp"]}</td><td class="num">{monk["atk"]}</td>', row)
     self.assertNotIn('<td class="num">1160</td>', row)  # monsters.json の hp（経験値・お金の計算だけに使う）は出さない
-    for panel in html.split('id="panel-')[1:]:  # 地方・海域のどのタブにも、仮の値だという注を出す
-      self.assertIn("#441 で決め直す", panel)
+    for panel in html.split('id="panel-')[1:]:  # 地方・海域のどのタブにも、大物・主は仮の値だという注を出す
+      self.assertIn("#454 で決め直す", panel)
     self.assertIn('<th>名前</th><th class="num">Lv</th><th>生息地</th><th class="icon">性質</th>', html)
     self.assertIn('<td class="icon"><span class="tag">氷属性</span></td>', south)  # 雪狼（武具と同じ枠の札）
     for name in ("雪女", "だいだらぼっち", "大天狗"):  # 大物（長野・甲府の討伐の依頼）も 1 度ずつ
@@ -755,6 +758,10 @@ class SiteTest(unittest.TestCase):
     for t in WORLD["traits"].values():  # 物の怪の性質（説明はここだけに出す）
       self.assertIn(website.html_star_icons(f'<td><span class="tag">{t["name"]}</span></td><td>{t["text"]}</td>'), html)
     self.assertIn("相性（左が右に強い）: 炎→雷→氷→炎", html)
+    # 道の物の怪の形（#453）。能力は標準の形と比べた倍率
+    self.assertIn('<td><span class="tag">標準</span></td><td>癖のない物の怪</td><td>-</td>', html)
+    self.assertIn("<td>体 ×2・攻 ×1.04・気 ×0.5</td>", html)  # 息切れ
+    self.assertIn("<td>攻 ×0.67・防 ×1.5</td>", html)  # 堅牢
     self.assertIn(
       '<td><span class="tag">雷属性</span></td><td>紫電鉄</td>', html
     )  # 属性・鉱石（強い・苦手は図で見せる）

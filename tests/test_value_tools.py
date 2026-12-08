@@ -127,6 +127,13 @@ class StatValueToolTest(unittest.TestCase):
     self.assertTrue(0.5 < left < 1, left)  # 道の物の怪には勝ち、HP は 2 割ほど減る
     self.assertGreater(V.road_left(w, "x_atk", 10, 15), left)  # 攻撃 × 1.2 で、減る HP が少なくなる
     self.assertIn("自在の残り HP: Lv5", lines[3])
+    road = V.road_monster(WORLD, 10)
+    self.assertEqual(road["form"], "standard")  # 物差しは標準の形（#453）
+    lines = V.form_report(WORLD, 15, 1)
+    self.assertIn("道の物の怪の形（自在のもののふ", lines[0])
+    self.assertEqual(len(lines), 1 + len(W.road_forms(WORLD["season"])))
+    self.assertIn("堅牢（", lines[2])
+    self.assertIn("Lv10", lines[2])
     lines = V.big_report(WORLD, 15, 1, ("elite2",))
     self.assertIn("基準の大物（2 人・Lv15）: 自在", lines[1])
 

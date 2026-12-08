@@ -8,6 +8,8 @@
     （#438 の step41 と同じ測り方）。目安は、気力を除いて 0.9〜1.1（気力は道中では弱い設計）
   - 特性の強さ: 同じ測り方で、怪力 ＝ 1 とした比。目安は、不屈を除いて 0.8 以上（#445）
   - 自在のもののふの残り HP。目安は 78〜82%
+- 道の物の怪の形（#453）: 形ごとに、自在のもののふが同じ Lv の道の物の怪と 1 対 1（丸薬なし）で戦ったときの残り HP。
+  目安は Lv10 で 79〜81%（攻撃の倍率で合わせた基準）。低い Lv のずれは受け入れている（docs/BALANCE.md）
 - 基準の大物・基準の主: 特性ごとの勝率（丸薬 1 人 3 個）。目安は、怪力とそろい、自在で約 20%
   - 基準の大物（3 人、Lv15）: ゲームにはいない物差し。体力・攻撃以外は Lv15 の表の値（ゲームの大物と同じ作り方）で、
     HP は自在の 3 人で勝率 20% になるように、体力を表の値の ELITE3_VIT 倍にした（#440 で合わせた。#438 の試作の HP 645 では 12.6% だった）
@@ -17,6 +19,7 @@
 使い方:
   python tools/stat_value.py                  # 全部（8 プロセスで数秒〜数十秒）
   python tools/stat_value.py --part road      # 道中だけ
+  python tools/stat_value.py --part forms     # 道の物の怪の形だけ
   python tools/stat_value.py --part big -n 600
 """
 
@@ -34,6 +37,7 @@ from training import even_trials, fight  # noqa: E402
 
 ELITE3_VIT = 2.45  # 基準の大物（3 人）の体力の倍率（Lv15 の表の値 × 2.45 → HP 613。#440）
 ROAD_LEVELS = (5, 10, 15, 20)
+FORM_LEVELS = (1, 3, 5, 10, 15, 20)  # 形の残り HP を測る Lv（基準は Lv10）
 STAT_NAMES = {
   "vit": "体力",
   "atk": "攻撃",
@@ -67,19 +71,20 @@ def probe_world(world: dict) -> dict:
 
 
 def road_monster(world: dict, level: int) -> dict:
-  """道の物の怪（性質・属性なし。ID の順で最初のもの）を Lv level にしたもの。戦いの能力は Lv だけで決まる（#446）。"""
+  """道の物の怪（性質・属性なし。ID の順で最初のもの）を、標準の形・Lv level にしたもの。戦いの能力は Lv と形だけで決まる（#453）。"""
   base = next(
     m
     for m in sorted(world["monsters"].values(), key=lambda m: m["id"])
     if W.on_road(m) and not m.get("trait") and not m.get("element")
   )
-  return dict(base, level=level)
+  return dict(base, level=level, form="standard")
 
 
-def road_left(world: dict, trait: str, level: int, n: int) -> float:
-  """道の物の怪と 1 対 1（丸薬なし）で戦ったときの残り HP の割合の平均（負けた戦いは 0 として数える）。"""
+def road_left(world: dict, trait: str, level: int, n: int, form: str = "standard") -> float:
+  """形 form の道の物の怪と 1 対 1（丸薬なし）で戦ったときの残り HP の割合の平均（負けた戦いは 0 として数える）。"""
   pers = sorted(world["season"]["personalities"])
-  rate, lost = fight(world, road_monster(world, level), trait, level, [], 0, even_trials(n, len(pers), 1), 1, pers)
+  monster = dict(road_monster(world, level), form=form)
+  rate, lost = fight(world, monster, trait, level, [], 0, even_trials(n, len(pers), 1), 1, pers)
   return 0.0 if lost is None else rate * (1 - lost)
 
 
@@ -108,6 +113,11 @@ def big_rate(world: dict, name: str, trait: str, n: int, level: int | None = Non
 def _road_job(job: tuple) -> tuple:
   world, trait, level, n = job
   return (trait, level), road_left(world, trait, level, n)
+
+
+def _form_job(job: tuple) -> tuple:
+  world, form, level, n = job
+  return (form, level), road_left(world, "versatile", level, n, form)
 
 
 def _big_job(job: tuple) -> tuple:
@@ -152,6 +162,23 @@ def road_report(world: dict, n: int, workers: int) -> list[str]:
   return lines
 
 
+def form_report(world: dict, n: int, workers: int) -> list[str]:
+  """道の物の怪の形ごとの残り HP の表（自在のもののふ。#453 で合わせた基準）。"""
+  w = probe_world(world)
+  forms = W.road_forms(world["season"])
+  left = run([(w, f, lv, n) for f in forms for lv in FORM_LEVELS], _form_job, workers)
+  count = {f: 0 for f in forms}
+  for m in world["monsters"].values():
+    if W.on_road(m):
+      count[m.get("form", "standard")] += 1
+  lines = [f"道の物の怪の形（自在のもののふと同じ Lv で 1 対 1、丸薬なし、残り HP。{n} 回ずつ）"]
+  for f, info in forms.items():
+    lines.append(
+      f"  {info['name']}（{count[f]} 体）: " + "・".join(f"Lv{lv} {left[(f, lv)]:.1%}" for lv in FORM_LEVELS)
+    )
+  return lines
+
+
 def big_report(world: dict, n: int, workers: int, names: tuple[str, ...] = tuple(BIG)) -> list[str]:
   """基準の大物・主の、特性ごとの勝率の表。"""
   table = world["season"]["hero_traits"]
@@ -165,7 +192,7 @@ def big_report(world: dict, n: int, workers: int, names: tuple[str, ...] = tuple
 
 def main() -> int:
   ap = argparse.ArgumentParser(description="能力と特性の効き目を、ゲームの戦いで測る（#440）")
-  ap.add_argument("--part", choices=("all", "road", "big"), default="all", help="測るもの（既定: all）")
+  ap.add_argument("--part", choices=("all", "road", "forms", "big"), default="all", help="測るもの（既定: all）")
   ap.add_argument("-n", type=int, default=1500, help="1 つの条件で戦う回数（既定: 1500。性格の数の倍数に切り上げる）")
   ap.add_argument("--workers", type=int, default=8, help="同時に動かすプロセスの数（既定: 8。1 なら順に）")
   a = ap.parse_args()
@@ -175,6 +202,8 @@ def main() -> int:
   lines = []
   if a.part in ("all", "road"):
     lines += road_report(world, a.n, a.workers)
+  if a.part in ("all", "forms"):
+    lines += form_report(world, a.n, a.workers)
   if a.part in ("all", "big"):
     lines += big_report(world, a.n, a.workers)
   print("\n".join(lines))

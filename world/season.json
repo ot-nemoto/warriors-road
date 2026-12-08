@@ -15,7 +15,22 @@
   "combat": {
     "coef": {"damage": 0.25, "spread": 0.5, "hp_per_vit": 10, "crit_mult": 2.25, "crit_base": 0.05, "crit_low_pow": 5, "crit_k": 6.46, "crit_pow": 2.0, "crit_max": 0.9, "evade_base": 0.1, "evade_max": 0.6, "extra_k": 5.24, "extra_pow": 2.0, "fatigue_acts": 12, "fatigue_pow": 2.0},
     "monsters": {
-      "road": {"level_offset": 0, "mult": {"vit": 0.23}},
+      "road": {
+        "level_offset": 0,
+        "mult": {"vit": 0.23},
+        "forms": {
+          "standard": {"name": "標準", "text": "癖のない物の怪", "mult": {"atk": 1.019}},
+          "sturdy": {"name": "堅牢", "text": "硬いが、攻撃は軽い", "mult": {"def": 1.5, "atk": 0.685}},
+          "long": {"name": "長期戦", "text": "HP が多く、攻撃は軽い。長い戦いになる", "mult": {"vit": 2, "atk": 0.514}},
+          "swift": {"name": "俊敏", "text": "素早く何度も動くが、攻撃は軽い", "mult": {"spd": 1.5, "atk": 0.515}},
+          "skilled": {"name": "技巧", "text": "器用で、攻撃の数が多いが、1 回は軽い", "mult": {"dex": 1.5, "atk": 0.482}},
+          "evasive": {"name": "回避", "text": "攻撃をかわしやすいが、攻撃は軽い", "mult": {"eva": 1.5, "atk": 0.672}},
+          "tenacious": {"name": "粘り", "text": "HP が多く疲れにくいが、攻撃はとても軽い", "mult": {"vit": 2, "ki": 2, "atk": 0.326}},
+          "winded": {"name": "息切れ", "text": "HP は多いが、すぐ疲れる", "mult": {"vit": 2, "ki": 0.5, "atk": 1.055}},
+          "sluggish": {"name": "鈍重", "text": "動きは遅いが、一撃が重い", "mult": {"spd": 0.6, "atk": 2.011}},
+          "short": {"name": "短期戦", "text": "HP は少ないが、一撃が重い。すぐ終わる戦いになる", "mult": {"vit": 0.5, "atk": 1.97}}
+        }
+      },
       "elite": {"level_offset": 2, "mult": {"vit": 1.156, "atk": 10.527}},
       "boss": {"level_offset": 2, "mult": {"vit": 2.31, "atk": 11.104}}
     }
