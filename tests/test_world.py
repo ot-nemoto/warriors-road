@@ -572,9 +572,9 @@ class ValidateTest(unittest.TestCase):
     # 型だけでなく有限かも見る _num を使う項目も同じ
     self.assertFalse(W._num(10**400))
     self.assertFalse(W._num(float("inf")))
-    errors = errors_after(lambda r: r["season"]["item_points"]["max"].update(common=10**400))
+    errors = errors_after(lambda r: next(k for k in r["skills"] if k["id"] == "stat_atk").update(value=10**400))
     self.assertFalse(any("調べきれません" in e for e in errors), errors)
-    self.assertTrue(any("item_points" in e for e in errors), errors)
+    self.assertTrue(any("stat_atk" in e for e in errors), errors)
     errors = errors_after(lambda r: r["season"]["monster_reward"].update(gold_rate=10**400))
     self.assertTrue(any("monster_reward" in e for e in errors), errors)
 
@@ -730,7 +730,16 @@ class ValidateTest(unittest.TestCase):
       next(item for item in raw["items"] if item["id"] == iid)["fixed_skill"] = skill
 
     self.assertError(lambda r: assign(r, "cross_spear", "focus"), ["cross_spear", "fixed_skill", "部位"])
-    self.assertError(lambda r: assign(r, "steel_sword", "pierce"), ["steel_sword", "fixed_skill", "★★★"])
+    # ★・★★ の固定スキルは能力のスキル（#483）。能力のスキルはどの部位にも付く
+    self.assertError(lambda r: assign(r, "steel_sword", "pierce"), ["steel_sword", "fixed_skill", "能力のスキル"])
+    self.assertError(
+      lambda r: next(i for i in r["items"] if i["id"] == "iron_sword").pop("fixed_skill"), ["iron_sword", "fixed_skill"]
+    )
+    # ★★★ 以上の固定スキルは、能力のスキルでないスキル（能力のスキルは部位に合っても止める）
+    self.assertError(
+      lambda r: assign(r, "cross_spear", "stat_eva"), ["cross_spear", "fixed_skill", "能力のスキルでない"]
+    )
+    self.assertEqual(errors_after(lambda r: assign(r, "steel_sword", "stat_eva")), [])  # ★★ はどの能力のスキルでもよい
 
   def test_rare_items_need_quest_towns(self):
     def charm(raw):
@@ -835,58 +844,54 @@ class ValidateTest(unittest.TestCase):
     for item in RAW["items"]:
       self.assertTrue(item.get("text"), item["id"])  # すべてに、説明がある
 
-  def test_too_strong_item(self):
+  def test_items_have_no_stat_values(self):
+    # 武具の能力の値はなくし、能力のスキルにした（#483）。点数（item_points）も使わない
     def change(r):
       r["items"].append(
-        {"id": "god_sword", "name": "神の剣", "slot": "weapon", "rarity": "legendary", "atk": 99, "towns": ["edo"]}
+        {
+          "id": "god_sword",
+          "name": "神の剣",
+          "slot": "weapon",
+          "rarity": "legendary",
+          "atk": 99,
+          "fixed_skill": "pierce",
+          "towns": ["edo"],
+        }
       )
 
-    self.assertError(change, ["god_sword", "点数 99", "legendary"])
+    self.assertError(change, ["god_sword", "能力の値", "atk", "#483"])
+    self.assertError(lambda r: r["season"].update(item_points={}), ["item_points", "もう使いません"])
 
-  def test_item_points_follow_the_rarity(self):
-    cfg = RAW["season"]["item_points"]
+  def test_common_and_rare_items_carry_one_stat_skill(self):
+    # ★ は能力のスキル 1 つ、★★ は能力のスキル（固定）＋ 追加 1 つ（#483）
+    stats = {k["id"]: k["stat"] for k in RAW["skills"] if "stat" in k}
+    self.assertEqual(sorted(stats.values()), sorted(W.HERO_STATS))  # 7 つの能力に 1 つずつ
+    for k in RAW["skills"]:
+      if "stat" in k:
+        self.assertEqual((k["slot"], k["value"]), (W.ANY_SLOT, 1), k["id"])
+    for it in WORLD["items"].values():
+      self.assertFalse(any(k in it for k in W.HERO_STATS), it["id"])
+      self.assertEqual(it["fixed_skill"] in stats, it["rarity"] in ("common", "rare"), it["id"])
+      if it["rarity"] == "common":
+        self.assertEqual(it["price"], 400, it["id"])  # ★ はどれも同じ強さなので、同じ値段
     self.assertEqual(
-      cfg["max"], {"common": 2, "rare": 4, "epic": 4, "legendary": 6}
-    )  # 珍しさごとの上限（#462 で 2 倍）
-    for iid, it in WORLD["items"].items():
-      self.assertTrue(0 <= W.item_points(it, cfg) <= cfg["max"][it["rarity"]] + 1e-9, iid)
-    self.assertEqual(set(cfg["weights"].values()), {1})  # どの能力も +1 で 1 点（#439）
-    self.assertAlmostEqual(W.item_points({"atk": 2, "spd": -1}, cfg), 1)  # マイナスも同じ点数で引く
-    self.assertAlmostEqual(W.item_points({"vit": 1, "def": 1, "spd": 1, "dex": 1}, cfg), 4)
-    self.assertAlmostEqual(W.item_points({"def": 0.5, "eva": 0.5, "ki": 1}, cfg), 2)
-    self.assertEqual(cfg["element"], 2)
-    self.assertAlmostEqual(W.item_points({"atk": 1, "element": "flame"}, cfg), 3)  # 属性は 2 点（#462）
-    self.assertAlmostEqual(W.item_points(WORLD["items"]["crimson_grass_charm"], cfg), 2)
-
-    def strong_common(r):
-      next(i for i in r["items"] if i["id"] == "iron_sword")["atk"] = 3  # 3 点
-
-    self.assertError(strong_common, ["iron_sword", "点数 3", "common", "0〜2"])
-
-    def minus_common(r):
-      next(i for i in r["items"] if i["id"] == "iron_axe")["atk"] = 0  # 速 -2 だけで -2 点
-
-    self.assertError(minus_common, ["iron_axe", "点数 -2"])
+      set(stats[it["fixed_skill"]] for it in WORLD["items"].values() if it["rarity"] == "common"), set(W.HERO_STATS)
+    )
 
     def common_element(r):
       next(i for i in r["items"] if i["id"] == "iron_sword")["element"] = "flame"
 
     self.assertError(common_element, ["iron_sword", "属性", "common"])
-
-    def bad_cfg(r):
-      del r["season"]["item_points"]["max"]["epic"]
-
-    self.assertError(bad_cfg, ["item_points"])
-    self.assertError(
-      lambda r: r["season"]["item_points"]["weights"].update({"def": 0}), ["item_points"]
-    )  # 0 は使えない
+    bad = lambda r: next(k for k in r["skills"] if k["id"] == "stat_atk").update(slot="weapon")  # noqa: E731
+    self.assertError(bad, ["stat_atk", "能力のスキル"])
+    self.assertError(lambda r: next(k for k in r["skills"] if k["id"] == "stat_atk").update(stat="luck"), ["stat_atk"])
 
   def test_tokai_legendary_forge_has_one_item_per_slot(self):
     self.assertTrue(WORLD["places"]["hamamatsu"]["legendary_forge"])
     items = [item for item in WORLD["items"].values() if item.get("forge_town") == "hamamatsu"]
     self.assertEqual({item["slot"] for item in items}, set(W.SLOTS))
     self.assertEqual(len(items), 4)
-    self.assertTrue(all(item["rarity"] == "legendary" and item.get("spd", 0) > 0 for item in items))  # 素早さを活かす
+    self.assertTrue(all(item["rarity"] == "legendary" for item in items))
 
   def test_bando_legendary_forge_has_one_item_per_slot(self):
     self.assertEqual(
@@ -1181,21 +1186,15 @@ class BrokenDataTest(unittest.TestCase):
 
 
 class ItemStatsTest(unittest.TestCase):
-  """武具の能力の増減（7 つの能力。小数でよい。#446）。"""
+  """武具の能力の値はなく、能力は能力のスキルで上げる（#446・#483）。"""
 
-  def test_items_use_the_seven_stats(self):
+  def test_items_have_no_hp_or_stats(self):
     for it in RAW["items"]:
       self.assertNotIn("hp", it, it["id"])  # HP は体力（vit）にした
-    self.assertEqual(errors_after(lambda r: r["items"][0].update(atk=0.5, eva=0.5)), [])  # 見切りも、小数も書ける
     errors = errors_after(lambda r: r["items"][0].update(hp=5))
     self.assertTrue(any("hp はもう使いません" in e for e in errors), errors)
-    errors = errors_after(lambda r: r["items"][0].update({"def": -1}))
-    self.assertTrue(any("def は 0 以上の数" in e for e in errors), errors)
-    self.assertFalse(
-      any("spd" in e for e in errors_after(lambda r: r["items"][0].update(spd=-0.5)))
-    )  # 素早さは減らせる
-    errors = errors_after(lambda r: r["items"][0].update(atk="2"))
-    self.assertTrue(any("atk は 0 以上の数" in e for e in errors), errors)
+    errors = errors_after(lambda r: r["items"][0].update(eva=0.5))
+    self.assertTrue(any("能力の値" in e and "eva" in e for e in errors), errors)
 
 
 if __name__ == "__main__":

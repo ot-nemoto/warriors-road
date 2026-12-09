@@ -54,14 +54,22 @@ class DisplayTest(unittest.TestCase):
           "name": "試しの兜",
           "slot": "helmet",
           "rarity": "epic",
-          "def": 9,
           "towns": ["edo"],
         },
       },
     }
     state = game.new_state(world)
     state["inventory"] = {"iron_sword": 1, "wooden_helm": 1, "x_epic": 1, "steel_shield": 1}
-    self.assertEqual(view.gear_text(world, state), "★★★試しの兜/★★大鎧/★打刀")
+    # 能力のスキルも出す（#483）
+    self.assertEqual(view.gear_text(world, state), "★★★試しの兜/★★大鎧〔体力 +1〕/★打刀〔攻撃 +1〕")
+
+  def test_item_power_shows_the_fixed_skill(self):
+    items = WORLD["items"]
+    self.assertEqual(view.item_power(items["iron_axe"], WORLD), "体+1")  # 能力のスキルは短い形（#483）
+    self.assertEqual(view.item_power(items["crimson_grass_charm"], WORLD), "気+1 炎属性")
+    self.assertEqual(
+      view.item_power(items["cross_spear"], WORLD), "鎧通し"
+    )  # ★★★ は固定スキルの名前（空の「（）」にしない）
 
   def test_quest_marks_are_not_rare_items(self):
     events = [

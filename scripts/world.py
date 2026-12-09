@@ -27,6 +27,8 @@ WORLD_DIR = common.ROOT / "world"
 SLOTS = ("weapon", "helmet", "shield", "accessory")
 # 属性を書ける部位（武器の属性で攻める。御守の属性は、武器に属性がないとき攻撃に付く）
 ELEMENT_SLOTS = ("weapon", "accessory")
+# どの部位にも付くスキルの部位（能力のスキル。#483）
+ANY_SLOT = "any"
 SLOT_NAMES = {"weapon": "武器", "helmet": "頭", "shield": "胴", "accessory": "御守"}
 PLACE_TYPES = ("town", "dungeon")
 # 道の種類: 陸路・航路は町どうしを結び、もののふが通る。霊場への道は地図に描くだけ（第 2 段階で使う）
@@ -791,7 +793,7 @@ def _check_hero_traits(c: _Check):
       or any(k not in HERO_STATS or not _num_ok(x) for k, x in mult.items())
     ):
       err(f"{where}: name・text（文字列）と mult（{{能力: 正の倍率}}）を書いてください")
-    for key in ("strong_stat", "weak_stat"):  # 同じ点数の装備を選ぶときの得意・不得意（#244）
+    for key in ("strong_stat", "weak_stat"):  # 同じ ★ の装備を選ぶときの得意・不得意（#244）
       if key in t and t[key] not in HERO_STATS:
         err(f"{where}: {key} は {'/'.join(HERO_STATS)} のどれかにしてください")
 
@@ -925,7 +927,7 @@ def _check_personalities(c: _Check):
     for key in sorted(set(p) & {"inn_below", "potion_below", "quest", "spare", "when_full", "stroll_hp"}):
       err(f"{where}: {key} は書かないでください（型 personality_types に書き、types で選ぶ。#423）")
     if "gear" in p and p["gear"] not in ("grow", "cover", "balance"):  # 書かなければ無難
-      err(f"{where}: gear（同じ点数の装備の選び方）は grow（伸ばす）・cover（補う）・balance のどれかにしてください")
+      err(f"{where}: gear（同じ ★ の装備の選び方）は grow（伸ばす）・cover（補う）・balance のどれかにしてください")
     sk = p.get("skill")
     rarities = c.raw.get("rarities") if isinstance(c.raw.get("rarities"), list) else []
     if not isinstance(sk, dict) or set(sk) != {"from"}:
@@ -986,8 +988,14 @@ def _check_skills(c: _Check):
     for key in ("name", "text", "logic"):
       if not isinstance(k.get(key), str) or not k[key]:
         err(f"{where}: {key}（文字列）を書いてください")
-    if k.get("slot") not in SLOTS:
-      err(f"{where}: slot は {'/'.join(SLOTS)} のどれかにしてください")
+    if k.get("slot") not in (*SLOTS, ANY_SLOT):
+      err(f"{where}: slot は {'/'.join((*SLOTS, ANY_SLOT))} のどれかにしてください")
+    if ("stat" in k or k.get("slot") == ANY_SLOT) and (  # 能力のスキル（どの部位にも付く。#483）
+      k.get("stat") not in HERO_STATS or k.get("slot") != ANY_SLOT or not _num_ok(k.get("value"))
+    ):
+      err(
+        f"{where}: 能力のスキルは stat（{'/'.join(HERO_STATS)}）・slot（{ANY_SLOT}）・value（正の数）を書いてください"
+      )
     if "value" in k and not _num(k["value"]):
       err(f"{where}: value は数にしてください")
     if "value" not in k and "value" in str(k.get("logic", "")):  # しくみに value を使うスキルは、値がいる
@@ -1231,24 +1239,28 @@ def _check_items(c: _Check):
       err(f"{where}: slot は {'/'.join(SLOTS)} のどれかにしてください")
     if it.get("rarity") not in rarities:
       err(f"{where}: rarity は {'/'.join(rarities)} のどれかにしてください")
-    for key in HERO_STATS:  # 能力の増減（素早さだけはマイナスにできる。重い装備）
-      low = None if key == "spd" else 0
-      if key in it and (not _num(it[key]) or (low is not None and it[key] < low)):
-        err(f"{where}: {key} は {'数' if low is None else '0 以上の数'}にしてください")
+    if any(key in it for key in HERO_STATS):
+      err(
+        f"{where}: 能力の値（{'/'.join(k for k in HERO_STATS if k in it)}）はもう使いません（能力のスキルにしてください。#483）"
+      )
     if "hp" in it:
       err(f"{where}: hp はもう使いません（体力 vit にしてください。#446）")
     if "element" in it and (
       it.get("slot") not in ELEMENT_SLOTS or not isinstance(it["element"], str) or it["element"] not in elements
     ):
       err(f"{where}: element は武器と御守だけに、{'/'.join(elements)} のどれかで書いてください")
-    if "fixed_skill" in it:
-      fixed = it["fixed_skill"]
-      if it.get("rarity") not in rarities[2:]:
-        err(f"{where}: fixed_skill は ★★★ 以上の武具に書いてください")
-      if not isinstance(fixed, str) or fixed not in skills or skills[fixed].get("slot") != it.get("slot"):
-        err(f"{where}: fixed_skill は武具の部位に合うスキルの ID にしてください")
-      elif not any(sid != fixed and sk.get("slot") == it.get("slot") for sid, sk in skills.items()):
-        err(f"{where}: fixed_skill と異なる同じ部位の追加スキルを1つ以上用意してください")
+    if "element" in it and it.get("rarity") == COMMON:
+      err(f"{where}: 属性は common には付けられません（rare から）")
+    # 固定スキル（#483）: ★・★★ は能力のスキル、★★★ 以上は部位に合う、能力のスキルでないスキル
+    # （追加スキルの候補は、どの部位にも付く能力のスキルがあるので、いつもある）
+    fixed = it.get("fixed_skill")
+    low = it.get("rarity") in rarities[:2]
+    if not isinstance(fixed, str) or fixed not in skills or not skill_fits(skills[fixed], it.get("slot")):
+      err(f"{where}: fixed_skill（固定スキル）は、武具の部位に合うスキルの ID にしてください")
+    elif low and "stat" not in skills[fixed]:
+      err(f"{where}: {'/'.join(rarities[:2])} の fixed_skill は、能力のスキル（stat のあるスキル）にしてください")
+    elif not low and "stat" in skills[fixed]:
+      err(f"{where}: {'/'.join(rarities[2:])} の fixed_skill は、能力のスキルでないスキルにしてください")
     if "drop_level" in it:
       err(f"{where}: drop_level はもう使いません（出やすさはドロップ表の重みで決める）")
     towns = it.get("towns")
@@ -1480,36 +1492,6 @@ def _check_town_quests(c: _Check, ranks: list):
         err(f"items.json: {town} の大物・主の討伐で出る ★★★ 武具（epic）がありません")
 
 
-def _check_item_points(c: _Check):
-  """season.json の item_points と、武具の点数が珍しさの範囲に入っているか。"""
-  err, errors, season, items, rarities = c.err, c.errors, c.season, c.items, c.rarities
-  # 強さ: 武具の点数（season.json の item_points）が、0 点から珍しさごとの上限（max）までに入る
-  points = season.get("item_points")
-  weights = points.get("weights") if isinstance(points, dict) else None
-  caps = points.get("max") if isinstance(points, dict) else None
-  if (
-    not isinstance(weights, dict)
-    or set(weights) != set(HERO_STATS)
-    or any(not _num(v) or v <= 0 for v in weights.values())  # 0 だと、その能力をいくら足しても点数が増えない
-    or not _num(points.get("element"))
-    or points["element"] < 0
-    or not isinstance(caps, dict)
-    or set(caps) != set(rarities)
-    or any(not _num(v) or v < 0 for v in caps.values())
-  ):
-    err(
-      f"season.json: item_points は {{weights: {{{'/'.join(HERO_STATS)}: 能力 +1 の点数（0 より大きい数）}}, "
-      f"element: 属性の点数（0 以上）, max: {{{'/'.join(rarities)}: 点数の上限（0 以上）}}}} にしてください"
-    )
-  elif not errors:
-    for iid, it in items.items():
-      pts, cap = item_points(it, points), caps[it["rarity"]]
-      if not -1e-9 <= pts <= cap + 1e-9:
-        err(f"items.json の {iid}: 点数 {pts:g} が、{it['rarity']} の範囲（0〜{cap:g} 点）に入っていません")
-      if "element" in it and it["rarity"] == COMMON:
-        err(f"items.json の {iid}: 属性は common には付けられません（rare から）")
-
-
 def _run(c: _Check, check, *args):
   """検査を 1 つ動かす。形の検査で拾えなかった想定外のデータで落ちても、スタックトレースにせず、
   どの検査かを添えた誤りとして知らせる（そのあとの検査は続ける）。落ちたときは None を返す。"""
@@ -1538,6 +1520,8 @@ def road_forms(season: dict) -> dict:
 def _check_combat(c: _Check):
   """season.json の combat（戦いの計算の係数と、物の怪の戦いの能力の作り方。#438・#446・#453）。"""
   err, season = c.err, c.season
+  if "item_points" in season:  # 武具の強さは、★ の数とスキルで決める（#483）
+    err("season.json: item_points（武具の点数）はもう使いません（武具の能力は能力のスキルにしました。#483）")
   combat = season.get("combat")
   if not isinstance(combat, dict):
     err("season.json: combat がありません（coef と monsters）")
@@ -1618,16 +1602,13 @@ def validate(raw: dict) -> list[str]:
   _run(c, _check_deliveries, ranks)
   _run(c, _check_hunt_texts)
   _run(c, _check_town_quests, ranks)
-  _run(c, _check_item_points)
   _run(c, _check_combat)
   return c.errors
 
 
-def item_points(item: dict, cfg: dict) -> float:
-  """武具の点数（能力の増減 × season.json の item_points.weights の合計。マイナスの能力も同じ重みで引く）。
-  属性があれば item_points.element を足す。"""
-  stats = sum(cfg["weights"].get(k, 0) * item.get(k, 0) for k in HERO_STATS)
-  return stats + (cfg.get("element", 0) if item.get("element") else 0)
+def skill_fits(skill: dict, slot: str | None) -> bool:
+  """スキルが、その部位の武具に付くか（部位が同じか、どの部位にも付く能力のスキル。#483）。"""
+  return skill.get("slot") in (slot, ANY_SLOT)
 
 
 # ---- 組み立て -------------------------------------------------------------------------

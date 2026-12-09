@@ -96,7 +96,7 @@ def main() -> int:
       continue
     if skill not in world["skills"]:
       raise SystemExit(f"スキル {skill!r} がありません")
-    if world["skills"][skill]["slot"] != item["slot"] or skill == item.get("fixed_skill"):
+    if not W.skill_fits(world["skills"][skill], item["slot"]) or skill == item.get("fixed_skill"):
       raise SystemExit(f"スキル {skill!r} は、{item['name']}に付けられません（部位が違うか、固定のスキルと同じ）")
     if item["rarity"] not in (world.get("skill_prices") or {}):
       raise SystemExit(f"{item['name']}には、追加のスキルが付きません（鍛冶で付けられる珍しさではない）")
