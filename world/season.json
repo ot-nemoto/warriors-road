@@ -63,8 +63,8 @@
     "guard": {"name": "鉄壁", "text": "守りが固い（戦いでは、防御 × 1.19）", "strong_stat": "def", "mult": {"def": 1.19}},
     "swift": {"name": "俊足", "text": "速く動き、手数が多い（戦いでは、素早さ × 1.2）", "strong_stat": "spd", "mult": {"spd": 1.2}},
     "skilled": {"name": "技巧", "text": "会心の一撃が出やすい（戦いでは、器用さ × 1.19）", "strong_stat": "dex", "mult": {"dex": 1.19}},
-    "elusive": {"name": "空蝉", "text": "攻撃をかわしやすい（戦いでは、見切り × 1.19）", "mult": {"eva": 1.19}},
-    "steadfast": {"name": "不屈", "text": "長い戦いでも疲れにくい（戦いでは、気力 × 1.19）", "mult": {"ki": 1.19}}
+    "elusive": {"name": "空蝉", "text": "攻撃をかわしやすい（戦いでは、見切り × 1.19）", "strong_stat": "eva", "mult": {"eva": 1.19}},
+    "steadfast": {"name": "不屈", "text": "長い戦いでも疲れにくい（戦いでは、気力 × 1.19）", "strong_stat": "ki", "mult": {"ki": 1.19}}
   },
   "personality_types": {
     "prep": {"careful": {"name": "用心", "inn_below": 0.7, "potion_below": 0.5}, "normal": {"name": "並", "inn_below": 0.5, "potion_below": 0.3}, "endure": {"name": "粘り", "inn_below": 0.3, "potion_below": 0.2}, "inn": {"name": "宿頼み", "inn_below": 0.7, "potion_below": 0.2}, "potion": {"name": "薬頼み", "inn_below": 0.3, "potion_below": 0.5}},

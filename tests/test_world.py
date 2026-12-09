@@ -97,6 +97,16 @@ class DataTest(unittest.TestCase):
     names = [m["name"] for m in world["monsters"].values()]
     self.assertEqual(len(names), len(set(names)))  # 地方・海域どうしで名前が重ならない
 
+  def test_hero_trait_favored_stat_matches_mult(self):
+    # 自在以外の特性は、倍率を掛ける能力を得意（strong_stat）にする。装備選び（性格の「伸ばす」）と手引きの表に使う（#477）
+    world = W.load_world()
+    for tid, t in world["season"]["hero_traits"].items():
+      if tid == "versatile":
+        self.assertNotIn("strong_stat", t)
+        continue
+      with self.subTest(trait=tid):
+        self.assertEqual([t.get("strong_stat")], list(t["mult"]))
+
   def test_road_monster_traits_vary_by_area(self):
     """道の物の怪の性質は、地方・海域ごとに振る（#355。坂東の型を写すのはやめた）。
     - 同じ地方（海域）の同じ Lv の 2 体は、性質が重ならない（どちらも性質なし、もない）
