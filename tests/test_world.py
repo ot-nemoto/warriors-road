@@ -557,6 +557,14 @@ class ValidateTest(unittest.TestCase):
     errors = errors_after(lambda r: den_lord(r)["battle"].update(vit=10**400))
     self.assertFalse(any("調べきれません" in e for e in errors), errors)
     self.assertTrue(any("den_lord" in e and "battle" in e for e in errors), errors)
+    # 型だけでなく有限かも見る _num を使う項目も同じ
+    self.assertFalse(W._num(10**400))
+    self.assertFalse(W._num(float("inf")))
+    errors = errors_after(lambda r: r["season"]["item_points"]["max"].update(common=10**400))
+    self.assertFalse(any("調べきれません" in e for e in errors), errors)
+    self.assertTrue(any("item_points" in e for e in errors), errors)
+    errors = errors_after(lambda r: r["season"]["monster_reward"].update(gold_rate=10**400))
+    self.assertTrue(any("monster_reward" in e for e in errors), errors)
 
   def test_monster_forms_are_checked(self):
     # 道の物の怪の形（season.json の combat.monsters.road.forms と、monsters.json の form。#453）

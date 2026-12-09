@@ -1532,12 +1532,7 @@ def _run(c: _Check, check, *args):
 def _num_ok(value, low: float = 0.0) -> bool:
   """low より大きい有限の数（真偽値は数にしない。JSON の Infinity・NaN も通さない）。
   小数にできないほど大きな整数（400 桁ほど）も通さない。計算に使えず、math.isfinite も OverflowError になるため（#460）。"""
-  if not isinstance(value, (int, float)) or isinstance(value, bool):
-    return False
-  try:
-    return math.isfinite(value) and value > low
-  except OverflowError:
-    return False
+  return _num(value) and value > low
 
 
 def road_forms(season: dict) -> dict:
@@ -1748,7 +1743,13 @@ def _count_ok(v) -> bool:
 
 
 def _num(v) -> bool:
-  return isinstance(v, (int, float)) and not isinstance(v, bool)
+  """有限の数（真偽値は数にしない）。JSON の Infinity・NaN と、小数にできないほど大きな整数も通さない（#460）。"""
+  if not isinstance(v, (int, float)) or isinstance(v, bool):
+    return False
+  try:
+    return math.isfinite(v)
+  except OverflowError:
+    return False
 
 
 def half_up(x: float) -> int:
