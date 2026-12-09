@@ -3495,7 +3495,7 @@ class NewCombatTest(unittest.TestCase):
       monk["atk"], season["growth"]["atk"][14] * season["combat"]["monsters"]["elite"]["mult"]["atk"]
     )
     self.assertEqual(monk["spd"], season["growth"]["spd"][14])
-    # 大物・主は、さらに 1 体ずつの倍率（battle）を掛ける（#454。海坊主は体力と気力）
+    # 大物・主は、さらに 1 体ずつの倍率（battle）を掛ける（#454。海坊主は体力・気力・見切り）
     battle = self.world["monsters"]["sea_monk"]["battle"]
     elite = season["combat"]["monsters"]["elite"]["mult"]
     self.assertAlmostEqual(monk["vit"], season["growth"]["vit"][14] * elite["vit"] * battle["vit"])
