@@ -2640,6 +2640,8 @@ class PersonalityTest(unittest.TestCase):
       ("guard", "def"),
       ("swift", "spd"),
       ("skilled", "dex"),
+      ("elusive", "eva"),  # #477
+      ("steadfast", "ki"),
       ("versatile", None),
     ):
       state["trait"] = trait
