@@ -104,6 +104,7 @@ class StatValueToolTest(unittest.TestCase):
     self.assertEqual((party, level), (3, 15))
     self.assertNotIn("trait", m)
     self.assertNotIn("element", m)
+    self.assertNotIn("battle", m)  # ゲームの大物・主の 1 体ずつの倍率は、物差しに入れない（#454）
     hp = __import__("game").battle_monster(w, m)["max_hp"]
     self.assertEqual(hp, 613)  # 体力 25 × 2.45 × 10
     self.assertEqual(WORLD["season"]["combat"]["monsters"]["elite"]["mult"]["vit"], 1.156)  # ゲームの大物は変えない
@@ -136,6 +137,21 @@ class StatValueToolTest(unittest.TestCase):
     self.assertIn("Lv10", lines[2])
     lines = V.big_report(WORLD, 15, 1, ("elite2",))
     self.assertIn("基準の大物（2 人・Lv15）: 自在", lines[1])
+
+  def test_game_bigs(self):
+    # ゲームの大物・主の目安（#454）: 自在は目標 ±2 ポイント、得意は 1.2 倍以上、どれも 0.75 倍以上（2 人の不屈は 0.6 倍）
+    ok = dict.fromkeys(WORLD["season"]["hero_traits"], 0.2) | {"versatile": 0.2, "steadfast": 0.13, "swift": 0.25}
+    self.assertEqual(V.big_ok(ok, "great_eagle", 2), [])  # 目標 19.2%・得意 俊足
+    self.assertIn(
+      "steadfast が自在の 0.75 倍に届かない", V.big_ok(ok, "akiba_sanjakubo", 3)
+    )  # 3 人の主では不屈も 0.75 倍
+    self.assertIn("得意な特性", V.big_ok(ok | {"swift": 0.23}, "great_eagle", 2)[0])
+    self.assertIn("目標", V.big_ok(ok | {"versatile": 0.25, "swift": 0.31}, "great_eagle", 2)[0])
+    self.assertEqual(set(V.BIG_GOALS), {m for m, _, _ in __import__("training").TARGETS})
+    self.assertEqual(set(V.BIG_FAVORED), set(V.BIG_GOALS))
+    lines = V.game_big_report(WORLD, 15, 1)
+    self.assertEqual(len(lines), 1 + len(V.BIG_GOALS))
+    self.assertIn("海坊主（2 人 Lv15、目標 20.7%、得意 不屈）: 自在", lines[1])
 
   def test_main(self):
     code, out = run(V.main, "--part", "big", "-n", "15", "--workers", "1")
