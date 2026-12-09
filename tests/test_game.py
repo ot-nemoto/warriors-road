@@ -2278,13 +2278,13 @@ class BattleDepthTest(unittest.TestCase):
     self.assertEqual(self.grown("strong", 1), (120, 14, 12, 12, 12, 12, 12))  # 攻撃 12 × 1.2 = 14.4
     self.assertEqual(self.grown("versatile", 1), (124, 12, 12, 12, 12, 12, 12))  # どれも × 1.03（体力 12.36）
     self.assertEqual(self.grown("versatile", 20), (618, 62, 62, 62, 62, 62, 62))
-    self.assertEqual(self.grown("sturdy", 20), (714, 60, 60, 60, 60, 60, 60))  # 体力 × 1.19
+    self.assertEqual(self.grown("sturdy", 20), (720, 60, 60, 60, 60, 60, 60))  # 体力 × 1.2（#481）
     self.assertEqual(self.grown("strong", 20), (600, 72, 60, 60, 60, 60, 60))  # 攻撃 × 1.2
-    self.assertEqual(self.grown("guard", 20), (600, 60, 71, 60, 60, 60, 60))  # 防御 × 1.19 = 71.4
+    self.assertEqual(self.grown("guard", 20), (600, 60, 72, 60, 60, 60, 60))  # 防御 × 1.2
     self.assertEqual(self.grown("swift", 20), (600, 60, 60, 72, 60, 60, 60))  # 素早さ × 1.2
-    self.assertEqual(self.grown("skilled", 20), (600, 60, 60, 60, 71, 60, 60))  # 器用さ × 1.19
-    self.assertEqual(self.grown("elusive", 20), (600, 60, 60, 60, 60, 71, 60))  # 見切り × 1.19
-    self.assertEqual(self.grown("steadfast", 20), (600, 60, 60, 60, 60, 60, 71))  # 気力 × 1.19（#462）
+    self.assertEqual(self.grown("skilled", 20), (600, 60, 60, 60, 72, 60, 60))  # 器用さ × 1.2
+    self.assertEqual(self.grown("elusive", 20), (600, 60, 60, 60, 60, 72, 60))  # 見切り × 1.2
+    self.assertEqual(self.grown("steadfast", 20), (600, 60, 60, 60, 60, 60, 72))  # 気力 × 1.2
     self.assertEqual(
       self.grown("versatile", 15), (402, 40, 40, 40, 40, 40, 40)
     )  # Lv15 の表 39 × 1.03 ＝ 40.17（HP 401.7）
@@ -3446,7 +3446,7 @@ class NewCombatTest(unittest.TestCase):
     state = self.hero(trait="skilled", gear=("iron_shield",))  # 鎖帷子: 防御 +3、素早さ −1
     shown, base = G.shown_stats(self.world, state)
     self.assertTrue(all(isinstance(x, int) for x in (*shown.values(), *base.values())))
-    self.assertEqual(shown["dex"], W.half_up(self.world["season"]["growth"]["dex"][14] * 1.19))
+    self.assertEqual(shown["dex"], W.half_up(self.world["season"]["growth"]["dex"][14] * 1.2))
     self.assertEqual(shown["def"] - base["def"], 3)  # 39 + 3 = 42（基本は 39）
 
   def test_site_pages_can_be_built(self):
@@ -3457,7 +3457,7 @@ class NewCombatTest(unittest.TestCase):
     self.assertIn("能力", website.hero_stats(self.world, state))
     line = next(x for x in view.build_text(self.world, state).splitlines() if x.startswith("最大HP "))
     self.assertNotIn(".", line)  # 能力は整数で出す
-    self.assertIn("器用さ 48（基本 46）", line)  # 技巧: 器用さ 39 × 1.19 ＋ 千手の御守（器用さ +2）＝ 48.41
+    self.assertIn("器用さ 49（基本 47）", line)  # 技巧: 器用さ 39 × 1.2 ＋ 千手の御守（器用さ +2）＝ 48.8
     for name in ("体力", "攻撃", "防御", "素早さ", "見切り", "気力"):  # 7 つの能力（#449）
       self.assertIn(f"{name} ", line)
     page = website.hero_stats(self.world, state)
