@@ -81,7 +81,6 @@ COMBAT_COEF = (  # 戦いの計算の係数（season.json の combat.coef。ど�
   "fatigue_pow",
 )
 MONSTER_KINDS = ("road", "elite", "boss")  # 物の怪の戦いの能力の作り方（道・大物・主。season.json の combat.monsters）
-REWARD_STATS = ("hp", "atk", "def", "spd", "dex")  # 物の怪の強さ点に使う能力（season.json の monster_reward）
 QUEST_TYPES = ("hunt", "deliver")
 ROAD_EVENTS = ("battle", "treasure", "nothing")
 STROLL_EVENTS = ("battle", "strong_battle", "treasure", "nothing")
@@ -1011,21 +1010,19 @@ def _check_skills(c: _Check):
 
 
 def _check_monster_reward(c: _Check):
-  """season.json の monster_reward（物の怪の経験値とお金の計算）。"""
+  """season.json の monster_reward（物の怪の経験値とお金の計算。#455）。"""
   err, season = c.err, c.season
-  reward_cfg = season.get("monster_reward")
-  weights = reward_cfg.get("weights") if isinstance(reward_cfg, dict) else None
+  cfg = season.get("monster_reward")
+  cfg = cfg if isinstance(cfg, dict) else {}
   if (
-    not isinstance(weights, dict)
-    or not weights
-    or any(k not in REWARD_STATS or not _num(v) or v < 0 for k, v in weights.items())
-    or not _num(reward_cfg.get("exp_divisor"))
-    or reward_cfg["exp_divisor"] <= 0
-    or not _num(reward_cfg.get("gold_rate"))
-    or reward_cfg["gold_rate"] < 0
+    any(not _num_ok(cfg.get(k)) for k in ("exp_base", "exp_power", "elite_exp", "boss_exp"))
+    or not _num(cfg.get("exp_shift"))
+    or cfg["exp_shift"] < 0
+    or not _num(cfg.get("gold_rate"))
+    or cfg["gold_rate"] < 0
   ):
     err(
-      "season.json: monster_reward は {weights: {hp/atk/def/spd/dex: 重み（0 以上）}, exp_divisor: 正の数, "
+      "season.json: monster_reward は {exp_base・exp_power・elite_exp・boss_exp: 正の数, exp_shift: 0 以上の数, "
       "gold_rate: 0 以上の数} にしてください"
     )
 
@@ -1040,11 +1037,8 @@ def _check_monster_traits(c: _Check):
   for key in TRAITS:
     if not isinstance(traits.get(key), dict) or not traits[key].get("name"):
       err(f"monsters.json: traits に {key}（name のある項目）を書いてください")
-    elif "score" in traits[key] and (
-      not isinstance(traits[key]["score"], dict)
-      or any(k not in REWARD_STATS or not _num(v) for k, v in traits[key]["score"].items())
-    ):
-      err(f"monsters.json の traits の {key}: score は {{hp/atk/def/spd/dex: 強さ点で足す値}} にしてください")
+    elif "level" in traits[key] and (not _num(traits[key]["level"]) or traits[key]["level"] < 0):
+      err(f"monsters.json の traits の {key}: level（経験値に足す Lv 換算）は 0 以上の数にしてください")
     if isinstance(traits.get(key), dict) and (
       "gold_rate" in traits[key] and (not _num(traits[key]["gold_rate"]) or traits[key]["gold_rate"] < 0)
     ):
@@ -1741,39 +1735,26 @@ def _num(v) -> bool:
   return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def trait_effect(monster: dict) -> dict:
-  """性質で変わる値 {hp, atk, guard, hits}（凶暴・硬い・群れ）。今は報酬の計算（monster_score）だけで使う
-  （戦いの中の性質は game.trait_battle_monster。#447）。"""
-  hp, atk, guard, hits = monster["hp"], monster["atk"], monster["def"], 1
-  trait = monster.get("trait")
-  if trait == "fierce":  # 凶暴: 攻撃が強いが、守りが弱い
-    atk, guard = round(atk * 1.3), guard // 2
-  elif trait == "armored":  # 硬い: 守りが固く、攻撃は少し弱い
-    atk, guard = max(1, round(atk * 0.9)), guard * 2 + 1
-  elif trait == "swarm":  # 群れ: 数が多い（倒すのに手間がかかり、攻撃の回数が多い）
-    hp, atk, hits = round(hp * 1.5), max(1, round(atk * 0.6)), 2
-  return {"hp": hp, "atk": atk, "guard": guard, "hits": hits}
-
-
-def monster_score(monster: dict, traits: dict, cfg: dict) -> float:
-  """物の怪の強さ点: 戦いで効く値（性質の効果のあと。攻撃は 1 回の番の合計）に、性質の score を足して、重みをかけて足す。"""
-  e = trait_effect(monster)
-  stats = {"hp": e["hp"], "atk": e["atk"] * e["hits"], "def": e["guard"], "spd": monster["spd"], "dex": monster["dex"]}
-  bonus = traits.get(monster.get("trait"), {}).get("score", {})
-  return sum(w * (stats[k] + bonus.get(k, 0)) for k, w in cfg["weights"].items())
-
-
 def half_up(x: float) -> int:
   """四捨五入（0.5 は切り上げ。Python の round は 0.5 を偶数に寄せるので使わない）。"""
   return math.floor(x + 0.5)
 
 
 def monster_reward(monster: dict, traits: dict, cfg: dict) -> tuple[int, int]:
-  """倒したときの経験値とお金: 経験値 = 強さ点² ÷ exp_divisor、お金 = 経験値 × gold_rate × 性質の gold_rate
-  （盗みは多い。どちらも四捨五入）。強さ点は 0 より小さくしない（性質の score をマイナスにしても、2 乗で報酬が増えないように）。"""
-  score = max(0.0, monster_score(monster, traits, cfg))
-  exp = half_up(score * score / cfg["exp_divisor"])
-  return exp, half_up(exp * cfg["gold_rate"] * traits.get(monster.get("trait"), {}).get("gold_rate", 1))
+  """倒したときの経験値とお金（#455）。どちらも四捨五入。
+  - 道の物の怪の経験値 ＝ exp_base ×（Lv ＋ 性質の Lv 換算 ＋ exp_shift）^ exp_power。性質の Lv 換算は monsters.json の性質の level
+    （同じ手強さにするのに、もののふの Lv がいくつ多く要るか。#447）。形は手強さをそろえてあるので入れない（#453）
+  - 大物・主の経験値は、種類ごとに同じ（elite_exp・boss_exp。#454 で手強さをそろえたため）
+  - お金 ＝ 経験値 × gold_rate × 性質の gold_rate（盗みは多い）"""
+  trait = traits.get(monster.get("trait"), {})
+  if monster.get("boss"):
+    exp = cfg["boss_exp"]
+  elif monster.get("elite"):
+    exp = cfg["elite_exp"]
+  else:
+    exp = cfg["exp_base"] * (monster["level"] + trait.get("level", 0) + cfg["exp_shift"]) ** cfg["exp_power"]
+  exp = half_up(exp)
+  return exp, half_up(exp * cfg["gold_rate"] * trait.get("gold_rate", 1))
 
 
 def build(raw: dict) -> dict:

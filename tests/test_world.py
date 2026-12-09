@@ -150,14 +150,8 @@ class DataTest(unittest.TestCase):
         self.assertIn(f"{names[k]} × {v:g}", traits[trait]["logic"], trait)
       if hits > 1:
         self.assertIn(f"{hits} 回攻撃", traits[trait]["logic"], trait)
-    base = {"hp": 100, "atk": 100, "def": 10}
-    for trait, effect in {"fierce": (100, 130, 5, 1), "armored": (100, 90, 21, 1), "swarm": (150, 60, 10, 2)}.items():
-      e = W.trait_effect(dict(base, trait=trait))
-      self.assertEqual((e["hp"], e["atk"], e["guard"], e["hits"]), effect, trait)
     for name in ("value", "steal", "gold_rate"):  # 盗みの数は書き写さず、データの名前で書く（手引きで値になる。#364）
       self.assertIn(name, traits["thief"]["logic"])
-    self.assertEqual(W.trait_effect(dict(base, atk=1, trait="armored"))["atk"], 1)  # 1 以上
-    self.assertEqual(W.trait_effect(dict(base, atk=1, trait="swarm"))["atk"], 1)
 
   def test_road_monster_names_match_their_traits(self):
     """名前が性質を表す道の物の怪は、その性質（#355）。「〜の群れ」は群れ、名前に「毒」があれば毒。"""
@@ -262,30 +256,47 @@ class DataTest(unittest.TestCase):
 
 
 class MonsterRewardTest(unittest.TestCase):
-  """物の怪の経験値とお金は、能力から計算する（強さ点² ÷ exp_divisor、お金は経験値 × gold_rate）。"""
+  """物の怪の経験値とお金（#455）: 道は Lv ＋ 性質の Lv 換算から、大物・主は種類ごとに同じ。お金は経験値 × gold_rate。"""
 
-  def test_rewards_follow_the_stats(self):
+  def test_road_rewards_follow_level_and_trait(self):
     cfg, traits, monsters = WORLD["season"]["monster_reward"], WORLD["traits"], WORLD["monsters"]
-    dog = monsters["wild_dog"]  # HP13・攻5・防1・速8・器6 → 13 + 4×6 + 2×14 = 65 → 65² ÷ 700 = 6.04
-    self.assertEqual(W.monster_score(dog, traits, cfg), 65)
+    dog = monsters["wild_dog"]  # Lv1・性質なし: 0.4444 × (1 + 3.3)^1.74 = 5.6 → 6
     self.assertEqual((dog["exp"], dog["gold"]), (6, 5))  # お金は 6 × 0.75 = 4.5 → 5
-    eagle = monsters["great_eagle"]  # 先手は速 +10 として数える
-    plain = W.monster_score(eagle | {"trait": None}, traits, cfg)
-    self.assertEqual(W.monster_score(eagle, traits, cfg), plain + cfg["weights"]["spd"] * 10)
-    rat = monsters["giant_rat"]  # 群れは戦いで効く値（HP ×1.5・攻撃 ×0.6 を 2 回）
-    self.assertGreater(rat["exp"], W.monster_reward(rat | {"trait": None}, traits, cfg)[0])
-    boss = monsters["den_lord"]
-    self.assertGreater(boss["exp"], 400)
-    self.assertEqual(boss["gold"], round(boss["exp"] * cfg["gold_rate"]))
+    bison = monsters["wild_bison"]  # Lv10・性質なし: 0.4444 × 13.3^1.74 = 40.1 → 40
+    self.assertEqual(bison["exp"], 40)
+    wounded = monsters["snow_bear"]  # Lv10・手負い（+1.1）: 0.4444 × 14.4^1.74 = 46.1 → 46
+    self.assertEqual((wounded["level"], wounded["trait"], wounded["exp"]), (10, "wounded", 46))
+    # 形は数えない: 同じ Lv・同じ性質なら、形が違っても同じ
+    self.assertEqual(W.monster_reward(bison | {"form": "short"}, traits, cfg), W.monster_reward(bison, traits, cfg))
+    # Lv 換算のない性質（化かしなど）は、性質なしと同じ
+    trick = monsters["hokuriku_01a"]
+    self.assertEqual(trick["trait"], "trick")
+    self.assertEqual(trick["exp"], W.monster_reward(trick | {"trait": None}, traits, cfg)[0])
+    # Lv が上がるほど、性質の Lv 換算が多いほど、経験値は多い
+    for lv in range(1, 15):
+      self.assertLess(
+        W.monster_reward(dog | {"level": lv}, traits, cfg), W.monster_reward(dog | {"level": lv + 1}, traits, cfg)
+      )
+    self.assertGreater(W.monster_reward(dog | {"trait": "wounded"}, traits, cfg)[0], dog["exp"])
 
-  def test_reward_rounds_half_up_and_never_grows_from_a_negative_score(self):
+  def test_elites_and_bosses_get_a_fixed_reward(self):
+    cfg, monsters = WORLD["season"]["monster_reward"], WORLD["monsters"]
+    for m in monsters.values():
+      if m.get("boss"):
+        self.assertEqual(m["exp"], cfg["boss_exp"], m["id"])
+      elif m.get("elite"):
+        self.assertEqual(m["exp"], cfg["elite_exp"], m["id"])
+      else:
+        continue
+      if m.get("trait") != "thief":
+        self.assertEqual(m["gold"], W.half_up(m["exp"] * cfg["gold_rate"]), m["id"])
+
+  def test_reward_rounds_half_up(self):
     self.assertEqual((W.half_up(4.5), W.half_up(10.5), W.half_up(10.49)), (5, 11, 10))
-    cfg = {"weights": {"hp": 1}, "exp_divisor": 1, "gold_rate": 0.75}
-    m = {"hp": 6, "atk": 0, "def": 0, "spd": 1, "dex": 0}
-    self.assertEqual(W.monster_reward(m, {}, cfg), (36, 27))  # 36 × 0.75 = 27
-    self.assertEqual(W.monster_reward(m | {"hp": 3}, {}, cfg | {"gold_rate": 0.5}), (9, 5))  # 4.5 → 5
-    traits = {"thief": {"score": {"hp": -200}}}
-    self.assertEqual(W.monster_reward(m | {"trait": "thief"}, traits, cfg), (0, 0))  # マイナスは 0 にする
+    cfg = {"exp_base": 1, "exp_shift": 0, "exp_power": 2, "elite_exp": 1, "boss_exp": 1, "gold_rate": 0.75}
+    self.assertEqual(W.monster_reward({"level": 6}, {}, cfg), (36, 27))  # 36 × 0.75 = 27
+    self.assertEqual(W.monster_reward({"level": 3}, {}, cfg | {"gold_rate": 0.5}), (9, 5))  # 4.5 → 5
+    self.assertEqual(W.monster_reward({"level": 2, "trait": "x"}, {"x": {"level": 0.5}}, cfg), (6, 5))  # 2.5² = 6.25
 
   def test_thief_pays_more_gold(self):
     cfg, traits, monsters = WORLD["season"]["monster_reward"], WORLD["traits"], WORLD["monsters"]
@@ -296,13 +307,6 @@ class MonsterRewardTest(unittest.TestCase):
     self.assertEqual(bandit["exp"], exp)  # 経験値は変わらない
     self.assertEqual(bandit["gold"], W.half_up(exp * cfg["gold_rate"] * rate))  # 四捨五入は最後に 1 回
     self.assertGreater(bandit["gold"], gold)
-
-  def test_trait_effect_changes_the_reward_stats(self):
-    m = {"hp": 20, "atk": 10, "def": 4}
-    self.assertEqual(W.trait_effect(m), {"hp": 20, "atk": 10, "guard": 4, "hits": 1})
-    self.assertEqual(W.trait_effect(m | {"trait": "fierce"}), {"hp": 20, "atk": 13, "guard": 2, "hits": 1})
-    self.assertEqual(W.trait_effect(m | {"trait": "armored"}), {"hp": 20, "atk": 9, "guard": 9, "hits": 1})
-    self.assertEqual(W.trait_effect(m | {"trait": "swarm"}), {"hp": 30, "atk": 6, "guard": 4, "hits": 2})
 
 
 class ValidateTest(unittest.TestCase):
@@ -491,9 +495,12 @@ class ValidateTest(unittest.TestCase):
 
   def test_monster_reward_is_checked(self):
     self.assertError(lambda r: r["monsters"][0].update(exp=9), ["wild_dog", "exp", "計算"])  # 経験値は書かない
-    self.assertError(lambda r: r["season"]["monster_reward"].update(exp_divisor=0), ["monster_reward"])
-    self.assertError(lambda r: r["season"]["monster_reward"]["weights"].update(luck=1), ["monster_reward"])
-    self.assertError(lambda r: r["traits"]["poison"].update(score={"atk": "2"}), ["poison", "score"])
+    self.assertError(lambda r: r["season"]["monster_reward"].update(exp_base=0), ["monster_reward"])
+    self.assertError(lambda r: r["season"]["monster_reward"].pop("boss_exp"), ["monster_reward"])
+    self.assertError(lambda r: r["season"]["monster_reward"].update(exp_shift=-1), ["monster_reward"])
+    self.assertError(lambda r: r["season"].update(monster_reward=[1]), ["monster_reward"])
+    self.assertError(lambda r: r["traits"]["poison"].update(level="1"), ["poison", "level"])
+    self.assertError(lambda r: r["traits"]["poison"].update(level=-0.5), ["poison", "level"])
     self.assertError(lambda r: r["traits"]["thief"].update(gold_rate=-1), ["thief", "gold_rate"])
     # 性質のしくみ（#362）: logic は必須、value は正の数、手負い・再生・幻は value が要る、再生・幻の value は 1 未満
     self.assertError(lambda r: r["traits"]["fierce"].pop("logic"), ["fierce", "logic"])
@@ -509,10 +516,10 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["traits"]["thief"].update(steal=[0, 20]), ["thief", "steal"])  # 0 文は盗まない
     self.assertError(lambda r: r["traits"]["thief"].pop("gold_rate"), ["thief", "gold_rate"])  # logic に名前がある
 
-    def both(r):  # score と gold_rate の両方が誤りなら、両方を 1 度に知らせる
-      r["traits"]["thief"].update(score={"atk": "2"}, gold_rate=-1)
+    def both(r):  # level と gold_rate の両方が誤りなら、両方を 1 度に知らせる
+      r["traits"]["thief"].update(level="2", gold_rate=-1)
 
-    self.assertError(both, ["thief", "score"])
+    self.assertError(both, ["thief", "level"])
     self.assertError(both, ["thief", "gold_rate"])
 
   def test_combat_is_checked(self):
