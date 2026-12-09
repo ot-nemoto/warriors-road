@@ -295,11 +295,11 @@ class SiteTest(unittest.TestCase):
     header = html.split("<th>名前</th>")[1].split("</tr>")[0]  # 表の見出しの行
     self.assertNotIn("性能", header)
     self.assertNotIn("手に入れ方", header)
-    axe = html.split("<td>鉞")[1].split("</tr>")[0]  # 攻+2・速-1、開放した 8 町の店で売っている
-    self.assertIn('<td class="num zero">0</td><td class="num">+2</td><td class="num zero">0</td>', axe)
-    self.assertIn('<td class="num minus">-1</td>', axe)  # マイナスは赤字
-    helm = html.split("<td>編笠")[1].split("</tr>")[0]  # 防+0.5・速+0.5（小数のまま出す）
-    self.assertIn('<td class="num">+0.5</td><td class="num">+0.5</td>', helm)
+    axe = html.split("<td>鉞")[1].split("</tr>")[0]  # 攻+4・速-2、開放した 8 町の店で売っている
+    self.assertIn('<td class="num zero">0</td><td class="num">+4</td><td class="num zero">0</td>', axe)
+    self.assertIn('<td class="num minus">-2</td>', axe)  # マイナスは赤字
+    helm = html.split("<td>編笠")[1].split("</tr>")[0]  # 防+1・速+1
+    self.assertIn('<td class="num">+1</td><td class="num">+1</td>', helm)
     self.assertEqual(axe.count('class="pill"'), 8)  # 買える店
     self.assertNotIn("依頼の報酬", html)  # 入手方法の補足の文は出さない
     self.assertNotIn("宝箱", html)
@@ -776,17 +776,17 @@ class SiteTest(unittest.TestCase):
     self.assertIn("<h3>依頼の進め方</h3>", html)
     self.assertIn("引き返さない。HP が減っても、依頼が終わるか力尽きるまで進む", html)
     self.assertIn("最大 HP は体力 × 10", html)
-    self.assertIn("体は Lv1 で 6、Lv20 で 30", html)
+    self.assertIn("体は Lv1 で 12、Lv20 で 60", html)
     self.assertIn("<h3>物の怪の経験値とお金</h3>", html)
     item = html.split("<h3>武具の強さ</h3>")[1].split("</div></div>")[0]  # 点数の重みと、珍しさごとの点数
     for name in ("体", "攻", "防", "速", "器", "見", "気"):  # どの能力も +1 で 1 点（#439）
       self.assertIn(f"<tr><td>{name}</td><td>1 点</td><td>1</td></tr>", item)
-    self.assertIn("<tr><td>属性</td><td>1 点</td><td>属性 1 つ</td></tr>", item)
-    self.assertIn("例: 鉞（攻 +2・速 -1）は 2 − 1 = 1 点", item)  # マイナスも同じ点数で引く
+    self.assertIn("<tr><td>属性</td><td>2 点</td><td>属性 1 つ</td></tr>", item)  # #462 で 2 点
+    self.assertIn("例: 鉞（攻 +4・速 -2）は 4 − 2 = 2 点", item)  # マイナスも同じ点数で引く
     self.assertIn(
-      website.html_star_icons("<tr><td>★</td><td>1 点まで</td><td>なし</td><td>0</td><td>0</td></tr>"), item
+      website.html_star_icons("<tr><td>★</td><td>2 点まで</td><td>なし</td><td>0</td><td>0</td></tr>"), item
     )
-    for rarity, cap, fixed, price in (("★★", 2, 0, 500), ("★★★", 2, 1, 800), ("★★★★", 3, 1, 1000)):
+    for rarity, cap, fixed, price in (("★★", 4, 0, 500), ("★★★", 4, 1, 800), ("★★★★", 6, 1, 1000)):
       self.assertIn(
         website.html_star_icons(
           f"<tr><td>{rarity}</td><td>{cap} 点まで</td><td>付くことがある（武器・御守）</td>"
@@ -798,9 +798,9 @@ class SiteTest(unittest.TestCase):
     levels = html.split('<table class="levels">')[1].split("</table>")[0]  # Lv1〜20 の能力の表（#446）
     self.assertEqual(levels.count('<td class="num">Lv'), 20)
     row = lambda *v: "<tr>" + "".join(f'<td class="num">{x}</td>' for x in v) + "</tr>"  # noqa: E731
-    self.assertIn(row("Lv1", 60, 6, 6, 6, 6, 6, 6, 6, game.exp_need(WORLD, 1)), levels)  # HP ＝ 体力 × 10
-    self.assertIn(row("Lv20", 300, 30, 30, 30, 30, 30, 30, 30, "—"), levels)  # 最大 Lv は次の経験値なし
-    self.assertIn(row("Lv10", 180, 18, 21, 19, 17, 20, 19, 18, 316), levels)  # 次の Lv まで 10×10^1.5
+    self.assertIn(row("Lv1", 120, 12, 12, 12, 12, 12, 12, 12, game.exp_need(WORLD, 1)), levels)  # HP ＝ 体力 × 10
+    self.assertIn(row("Lv20", 600, 60, 60, 60, 60, 60, 60, 60, "—"), levels)  # 最大 Lv は次の経験値なし
+    self.assertIn(row("Lv10", 257, 26, 26, 26, 26, 26, 26, 26, 316), levels)  # 25.72 を四捨五入。次の Lv まで 10×10^1.5
     # 物の怪の経験値とお金（#455）
     self.assertIn("0.4444 ×（Lv ＋ 性質の Lv 換算 ＋ 3.3）の 1.74 乗（四捨五入）", html)
     self.assertIn(
@@ -822,15 +822,15 @@ class SiteTest(unittest.TestCase):
     self.assertIn("性質「盗み」で銭を盗まれる確率を 0% にする", html)  # 盗みよけに数を書き写さない
     rate = WORLD["traits"]["thief"]["gold_rate"]
     self.assertIn(f"経験値 × 0.75（盗みの物の怪はさらに × {rate:g}）。最後に四捨五入", html)
-    self.assertIn("攻は Lv1 で 6、Lv20 で 30・防は Lv1 で 6", html)  # 能力ごとの値
+    self.assertIn("攻は Lv1 で 12、Lv20 で 60・防は Lv1 で 12", html)  # 能力ごとの値
 
   def test_guide_page_follows_the_data(self):
     world = copy.deepcopy(WORLD)
-    world["season"]["growth"]["def"][-1] = 40  # 防御だけ Lv20 の値を変える
+    world["season"]["growth"]["def"][-1] = 70  # 防御だけ Lv20 の値を変える
     world["elements"]["ice"]["strong"] = "thunder"  # 雷に強い属性が 2 つ、炎に強い属性はなし
     html = website.build_guide(world)
-    self.assertIn("防は Lv1 で 6、Lv20 で 40", html)
-    self.assertIn("攻は Lv1 で 6、Lv20 で 30", html)
+    self.assertIn("防は Lv1 で 12、Lv20 で 70", html)
+    self.assertIn("攻は Lv1 で 12、Lv20 で 60", html)
     self.assertNotIn('aria-label="属性の三すくみ"', html)  # 輪になっていなければ、三すくみの図は出さない
 
   def test_boss_without_an_area_is_in_the_other_group(self):

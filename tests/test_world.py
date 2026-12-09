@@ -778,26 +778,28 @@ class ValidateTest(unittest.TestCase):
 
   def test_item_points_follow_the_rarity(self):
     cfg = RAW["season"]["item_points"]
-    self.assertEqual(cfg["max"], {"common": 1, "rare": 2, "epic": 2, "legendary": 3})  # 珍しさごとの上限
+    self.assertEqual(
+      cfg["max"], {"common": 2, "rare": 4, "epic": 4, "legendary": 6}
+    )  # 珍しさごとの上限（#462 で 2 倍）
     for iid, it in WORLD["items"].items():
       self.assertTrue(0 <= W.item_points(it, cfg) <= cfg["max"][it["rarity"]] + 1e-9, iid)
     self.assertEqual(set(cfg["weights"].values()), {1})  # どの能力も +1 で 1 点（#439）
     self.assertAlmostEqual(W.item_points({"atk": 2, "spd": -1}, cfg), 1)  # マイナスも同じ点数で引く
     self.assertAlmostEqual(W.item_points({"vit": 1, "def": 1, "spd": 1, "dex": 1}, cfg), 4)
     self.assertAlmostEqual(W.item_points({"def": 0.5, "eva": 0.5, "ki": 1}, cfg), 2)
-    self.assertEqual(cfg["element"], 1)
-    self.assertAlmostEqual(W.item_points({"atk": 1, "element": "flame"}, cfg), 2)  # 属性は 1 点
-    self.assertAlmostEqual(W.item_points(WORLD["items"]["crimson_grass_charm"], cfg), 1)
+    self.assertEqual(cfg["element"], 2)
+    self.assertAlmostEqual(W.item_points({"atk": 1, "element": "flame"}, cfg), 3)  # 属性は 2 点（#462）
+    self.assertAlmostEqual(W.item_points(WORLD["items"]["crimson_grass_charm"], cfg), 2)
 
     def strong_common(r):
-      next(i for i in r["items"] if i["id"] == "iron_sword")["atk"] = 2  # 2 点
+      next(i for i in r["items"] if i["id"] == "iron_sword")["atk"] = 3  # 3 点
 
-    self.assertError(strong_common, ["iron_sword", "点数 2", "common", "0〜1"])
+    self.assertError(strong_common, ["iron_sword", "点数 3", "common", "0〜2"])
 
     def minus_common(r):
-      next(i for i in r["items"] if i["id"] == "iron_axe")["atk"] = 0  # 速 -1 だけで -1 点
+      next(i for i in r["items"] if i["id"] == "iron_axe")["atk"] = 0  # 速 -2 だけで -2 点
 
-    self.assertError(minus_common, ["iron_axe", "点数 -1"])
+    self.assertError(minus_common, ["iron_axe", "点数 -2"])
 
     def common_element(r):
       next(i for i in r["items"] if i["id"] == "iron_sword")["element"] = "flame"

@@ -7,9 +7,12 @@
   - 能力 × 1.2 の効き目: 特性のないもののふの能力を 1 つだけ × 1.2 にして、Lv5・10・15・20 の残り HP の伸びを足し、攻撃 ＝ 1 とした比
     （#438 の step41 と同じ測り方）。目安は、気力を除いて 0.9〜1.1（気力は道中では弱い設計）
   - 特性の強さ: 同じ測り方で、怪力 ＝ 1 とした比。目安は、不屈を除いて 0.8 以上（#445）
-  - 自在のもののふの残り HP。目安は 78〜82%
+  - 自在のもののふの残り HP（性質のない物の怪。性質の分だけ多めに残る。#462）
+- ゲームの道の物の怪（#462）: 自在のもののふが、ゲームにいる道の物の怪（性質・属性込み）と同じ Lv で 1 対 1（丸薬なし）で
+  戦ったときの、Lv ごとの残り HP の平均。目安は Lv1〜15 のどれでも 77〜83%（減る HP 20% ± 3 ポイント）
 - 道の物の怪の形（#453）: 形ごとに、自在のもののふが同じ Lv の道の物の怪と 1 対 1（丸薬なし）で戦ったときの残り HP。
-  目安は Lv10 で 79〜81%（攻撃の倍率で合わせた基準）。低い Lv のずれは受け入れている（docs/BALANCE.md）
+  目安は、どの形も標準とそろうこと（± 2 ポイント。粘りの Lv1 だけ 5 ポイントほど低い）。伸びの表を 1 Lv ごとに同じ倍率にしたので、
+  Lv によらずそろう（#462）
 - ゲームの大物・主（#454）: 調練と同じ条件（training.TARGETS。丸薬 1 人 3 個）で、特性ごとの勝率。目安は
   - 自在が、前の戦いの計算での調練の基準勝率（BIG_GOALS）の ±2 ポイント
   - 得意な特性（BIG_FAVORED）が、自在の 1.2 倍以上
@@ -24,6 +27,7 @@
   python tools/stat_value.py                  # 全部（8 プロセスで数秒〜数十秒）
   python tools/stat_value.py --part road      # 道中だけ
   python tools/stat_value.py --part forms     # 道の物の怪の形だけ
+  python tools/stat_value.py --part roadgame  # ゲームの道の物の怪（性質込み）だけ
   python tools/stat_value.py --part bigs      # ゲームの大物・主だけ
   python tools/stat_value.py --part big -n 600
 """
@@ -40,7 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import world as W  # noqa: E402
 from training import TARGETS, even_trials, fight  # noqa: E402
 
-ELITE3_VIT = 2.45  # 基準の大物（3 人）の体力の倍率（Lv15 の表の値 × 2.45 → HP 613。#440）
+ELITE3_VIT = 2.45  # 基準の大物（3 人）の体力の倍率（Lv15 の表の値 × 2.45。#440。#462 のあとは HP 962）
 ROAD_LEVELS = (5, 10, 15, 20)
 # ゲームの大物・主の目安（#454）。自在の勝率の目標は、前の戦いの計算での調練の基準勝率（%。#441 の調査）
 BIG_GOALS = {
@@ -71,7 +75,9 @@ BIG_GOAL_GAP = 2.0  # 自在の勝率の、目標からのずれの上限（ポ�
 FAVORED_MIN = 1.2  # 得意な特性の、自在との比の下限
 TRAIT_MIN = 0.75  # どの特性も、自在との比の下限
 STEADFAST_PAIR_MIN = 0.6  # 2 人で受ける大物の不屈だけの下限（もともと 0.72 倍前後。#454）
-FORM_LEVELS = (1, 3, 5, 10, 15, 20)  # 形の残り HP を測る Lv（基準は Lv10）
+FORM_LEVELS = (1, 3, 5, 10, 15, 20)  # 形の残り HP を測る Lv
+GAME_ROAD_LEVELS = tuple(range(1, 16))  # ゲームの道の物の怪を測る Lv（道の物の怪は Lv1〜15）
+GAME_ROAD_LEFT = (0.77, 0.83)  # ゲームの道の物の怪の、自在の残り HP の目安（#462）
 STAT_NAMES = {
   "vit": "体力",
   "atk": "攻撃",
@@ -261,6 +267,32 @@ def form_report(world: dict, n: int, workers: int) -> list[str]:
   return lines
 
 
+def _game_road_job(job: tuple) -> tuple:
+  world, mid, n = job
+  m = world["monsters"][mid]
+  pers = sorted(world["season"]["personalities"])
+  rate, lost = fight(world, m, "versatile", m["level"], [], 0, even_trials(n, len(pers), 1), 1, pers)
+  return mid, 0.0 if lost is None else rate * (1 - lost)
+
+
+def game_road_report(world: dict, n: int, workers: int) -> list[str]:
+  """ゲームの道の物の怪（大物・主のほか。性質・属性込み）と、自在のもののふが同じ Lv で 1 対 1（丸薬なし）で戦ったときの、
+  Lv ごとの残り HP の平均（#462）。1 体あたり n / 25 回（性格の数の倍数に切り上げる）。"""
+  road = [m for m in world["monsters"].values() if not m.get("elite") and not m.get("boss")]
+  left = run([(world, m["id"], max(1, n // 25)) for m in road], _game_road_job, workers)
+  lines = [
+    f"ゲームの道の物の怪（性質込み。自在のもののふと同じ Lv で 1 対 1、丸薬なし、残り HP。目安 {GAME_ROAD_LEFT[0]:.0%}〜{GAME_ROAD_LEFT[1]:.0%}）"
+  ]
+  cells = []
+  for lv in GAME_ROAD_LEVELS:
+    got = [left[m["id"]] for m in road if m["level"] == lv]
+    if got:
+      x = sum(got) / len(got)
+      cells.append(f"Lv{lv} {x:.1%}" + ("" if GAME_ROAD_LEFT[0] <= x <= GAME_ROAD_LEFT[1] else "（目安の外）"))
+  lines.append("  " + "・".join(cells))
+  return lines
+
+
 def big_report(world: dict, n: int, workers: int, names: tuple[str, ...] = tuple(BIG)) -> list[str]:
   """基準の大物・主の、特性ごとの勝率の表。"""
   table = world["season"]["hero_traits"]
@@ -275,7 +307,7 @@ def big_report(world: dict, n: int, workers: int, names: tuple[str, ...] = tuple
 def main() -> int:
   ap = argparse.ArgumentParser(description="能力と特性の効き目を、ゲームの戦いで測る（#440）")
   ap.add_argument(
-    "--part", choices=("all", "road", "forms", "bigs", "big"), default="all", help="測るもの（既定: all）"
+    "--part", choices=("all", "road", "forms", "roadgame", "bigs", "big"), default="all", help="測るもの（既定: all）"
   )
   ap.add_argument("-n", type=int, default=1500, help="1 つの条件で戦う回数（既定: 1500。性格の数の倍数に切り上げる）")
   ap.add_argument("--workers", type=int, default=8, help="同時に動かすプロセスの数（既定: 8。1 なら順に）")
@@ -288,6 +320,8 @@ def main() -> int:
     lines += road_report(world, a.n, a.workers)
   if a.part in ("all", "forms"):
     lines += form_report(world, a.n, a.workers)
+  if a.part in ("all", "roadgame"):
+    lines += game_road_report(world, a.n, a.workers)
   if a.part in ("all", "bigs"):
     lines += game_big_report(world, a.n, a.workers)
   if a.part in ("all", "big"):
