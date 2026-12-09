@@ -1182,6 +1182,13 @@ def _check_monsters(c: _Check, area_ids: set | None):
       )
     elif not on_road(m) and "area" in m:
       err(f"monsters.json の {mid}: 主・大物には area を書かないでください（道に出ないため）")
+    battle = m.get("battle")
+    if "battle" in m and (
+      on_road(m)
+      or not isinstance(battle, dict)
+      or any(k not in HERO_STATS or not _num_ok(x) for k, x in battle.items())
+    ):
+      err(f"monsters.json の {mid}: battle（{{能力: 正の倍率}}）は大物・主だけに書いてください（#454）")
     if "form" in m and (not on_road(m) or m["form"] not in road_forms(c.season)):
       err(f"monsters.json の {mid}: form は道の物の怪だけに、combat.monsters.road.forms の ID で書いてください（#453）")
     if "trait" in m and m["trait"] not in TRAITS:

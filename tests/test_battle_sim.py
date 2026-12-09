@@ -44,21 +44,17 @@ class BattleSimTest(unittest.TestCase):
 
   def test_boss_and_elites_need_a_party(self):
     # 自在・装備なし・丸薬 3 個、性格は 1 人ずつ順に（#72・#438）:
-    # 性質のない主は Lv20 の 3 人で 2 割くらい、大物は Lv15 の 2 人で 2 割くらい。どちらも 1 人では勝てない。
-    # 性質は、Lv が 0.5〜1 上の物の怪と同じくらいの手強さにする（#447）ので、性質を外して物差しを確かめる
+    # 主は Lv20 の 3 人で、大物は Lv15 の 2 人で、2 割くらい。どちらも 1 人では勝てない。
+    # 大物・主は、性質と 1 体ずつの倍率（battle）を入れたまま、前の計算の調練の基準勝率に合わせた（#454）
     pers = sorted(WORLD["season"]["personalities"])
-    plain = lambda mid: {k: v for k, v in WORLD["monsters"][mid].items() if k != "trait"}  # noqa: E731
-    boss = plain("den_lord")
+    boss = WORLD["monsters"]["den_lord"]
     self.assertTrue(0.12 <= B.win_rate(WORLD, boss, "versatile", 20, [], 3, 600, 3, pers) <= 0.3)
     self.assertLess(B.win_rate(WORLD, boss, "versatile", 20, [], 3, 200, 1, pers), 0.02)
     for mid in ("yeti", "rock_golem", "great_eagle"):
-      elite = plain(mid)
+      elite = WORLD["monsters"][mid]
       self.assertTrue(0.12 <= B.win_rate(WORLD, elite, "versatile", 15, [], 3, 600, 2, pers) <= 0.3, mid)
       self.assertLess(B.win_rate(WORLD, elite, "versatile", 15, [], 3, 200, 1, pers), 0.02, mid)
-    # 性質のある大物は、性質のないときより勝ちにくいが、Lv が 1〜2 上がれば勝てる
-    for mid in ("yeti", "rock_golem"):
-      elite = WORLD["monsters"][mid]
-      self.assertLess(B.win_rate(WORLD, elite, "versatile", 15, [], 3, 600, 2, pers), 0.2, mid)
+      # Lv が 2 上がれば、たいてい勝てる
       self.assertGreater(B.win_rate(WORLD, elite, "versatile", 17, [], 3, 600, 2, pers), 0.5, mid)
 
   def test_personality_combinations_are_even(self):

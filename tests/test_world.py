@@ -540,6 +540,11 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: forms(r).__setitem__("bad", 1), ["forms の bad"])
     self.assertError(lambda r: road_monster(r, "wild_dog").update(form="giant"), ["wild_dog", "form"])
     self.assertError(lambda r: den_lord(r).update(form="sturdy"), ["den_lord", "form"])  # 主・大物には形がない
+    # 大物・主の能力の倍率（monsters.json の battle。#454）
+    self.assertError(lambda r: den_lord(r).update(battle={"hp": 2}), ["den_lord", "battle"])
+    self.assertError(lambda r: den_lord(r).update(battle={"vit": 0}), ["den_lord", "battle"])
+    self.assertError(lambda r: den_lord(r).update(battle=[1]), ["den_lord", "battle"])
+    self.assertError(lambda r: road_monster(r, "wild_dog").update(battle={"vit": 2}), ["wild_dog", "battle"])
     # combat が壊れていても、物の怪の検査は最後まで動く（形は空として扱う）
     self.assertError(lambda r: r["season"]["combat"].__setitem__("monsters", [1]), ["wild_dog", "form"])
 
