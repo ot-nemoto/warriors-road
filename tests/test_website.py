@@ -693,7 +693,10 @@ class SiteTest(unittest.TestCase):
     self.assertNotIn("スキルを付ける余裕", html)  # 余裕の倍率はなくした（#408）
     self.assertNotIn("装備より先に買う丸薬", html)
     self.assertIn("代金を払っても旅籠 1 泊分が残るときに付ける", html)
-    self.assertIn("追加枠に流派の優先スキルがない装備", html)
+    self.assertIn("空いている追加枠か、流派の優先スキルでない追加枠のある装備", html)
+    self.assertIn(
+      website.html_star_icons("★★★★ は追加枠が 2 つあり、どちらも優先スキルになるまで付け直す"), html
+    )  # #484
     # 性格は行の表（15 種類でも横に伸びない）、流派の表は部位ごとの優先スキル（#414）
     self.assertIn("<h3>もののふの性格</h3>", html)
     self.assertIn(
@@ -777,11 +780,15 @@ class SiteTest(unittest.TestCase):
     self.assertIn(
       website.html_star_icons("<tr><td>★</td><td>1（固定）</td><td>なし</td><td>0</td><td>0</td></tr>"), item
     )
-    for rarity, stat, fixed, price in (("★★", "1（固定）", 0, 500), ("★★★", "0", 1, 800), ("★★★★", "0", 1, 1000)):
+    for rarity, stat, fixed, n, price in (
+      ("★★", "1（固定）", 0, 1, 500),
+      ("★★★", "0", 1, 1, 800),
+      ("★★★★", "0", 1, 2, 1000),  # ★★★★ の追加スキルは 2 つ（#484）
+    ):
       self.assertIn(
         website.html_star_icons(
           f"<tr><td>{rarity}</td><td>{stat}</td><td>付くことがある（武器・御守）</td>"
-          f"<td>{fixed}</td><td>1（{price}文）</td></tr>"
+          f"<td>{fixed}</td><td>{n}（1 つ {price}文）</td></tr>"
         ),
         item,
       )
@@ -1056,16 +1063,16 @@ class SiteTest(unittest.TestCase):
     entries, _, _ = party(1, 1)
     hero, state = entries[0]
     noted = next(
-      {"id": iid, "skill": sk}
+      {"id": iid, "skills": [sk] if sk else []}
       for iid in sorted(WORLD["items"])
       for sk in (None, *sorted(WORLD.get("skills") or {}))
-      if game.equipment_skill_note(WORLD, {"id": iid, "skill": sk})
+      if game.equipment_skill_note(WORLD, {"id": iid, "skills": [sk] if sk else []})
     )
     slot = WORLD["items"][noted["id"]]["slot"]  # 〔素早さ +1〕の品（noted とは別の部位）
     fast = next(
       iid for iid, it in sorted(WORLD["items"].items()) if it.get("fixed_skill") == "stat_spd" and it["slot"] != slot
     )
-    state["inventory"] = [noted, {"id": fast, "skill": None}]
+    state["inventory"] = [noted, {"id": fast, "skills": []}]
     worn = game.worn(WORLD, state)
     html = website.build_hero(WORLD, hero, state)
     for x in worn.values():

@@ -974,6 +974,10 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["skills"][0].update(slot="boots"), ["skills", "slot"])
     self.assertError(lambda r: r["skills"][0].update(counter={"trait": "laser"}), ["skills", "counter"])
     self.assertError(lambda r: r["skill_prices"].update(common=1), ["skill_prices"])
+    # 追加スキルの数（#484）: skill_prices と同じ珍しさに、1 以上の整数
+    self.assertError(lambda r: r["extra_skills"].update(legendary=0), ["extra_skills"])
+    self.assertError(lambda r: r["extra_skills"].pop("epic"), ["extra_skills"])
+    self.assertError(lambda r: r.pop("extra_skills"), ["extra_skills"])
     self.assertError(lambda r: r["skills"][1].pop("value"), ["skills", "value"])  # しくみに value を使うのに値がない
     self.assertError(  # 優先スキルは流派に書く（#414）
       lambda r: r["season"]["personalities"]["brave"]["skill"].update(prefer={"weapon": ["combo"]}), ["brave", "skill"]
