@@ -2285,16 +2285,17 @@ class BattleDepthTest(unittest.TestCase):
     self.assertEqual(self.grown("skilled", 20), (600, 60, 60, 60, 71, 60, 60))  # 器用さ × 1.19
     self.assertEqual(self.grown("elusive", 20), (600, 60, 60, 60, 60, 71, 60))  # 見切り × 1.19
     self.assertEqual(self.grown("steadfast", 20), (600, 60, 60, 60, 60, 60, 71))  # 気力 × 1.19（#462）
-    self.assertEqual(self.grown("versatile", 15), (405, 40, 40, 40, 40, 40, 40))  # Lv15 の表 39.28 × 1.03
+    self.assertEqual(
+      self.grown("versatile", 15), (402, 40, 40, 40, 40, 40, 40)
+    )  # Lv15 の表 39 × 1.03 ＝ 40.17（HP 401.7）
 
   def test_level_stats_follow_the_growth_table(self):
     season = WORLD["season"]
     for stat in W.HERO_STATS:
       self.assertEqual([G.level_stats(WORLD, None, lv)[stat] for lv in range(1, 21)], season["growth"][stat])
-    self.assertAlmostEqual(G.level_stats(WORLD, "strong", 2)["atk"], 15.672)  # 13.06 × 1.2（小数のまま）
-    growth = season["growth"]["atk"]  # 1 Lv ごとに同じ倍率で伸びる（Lv1 12 → Lv20 60。#462）
-    for a, b in zip(growth, growth[1:]):
-      self.assertAlmostEqual(b / a, 5 ** (1 / 19), delta=0.002)
+    self.assertAlmostEqual(G.level_stats(WORLD, "strong", 2)["atk"], 15.6)  # 13 × 1.2（特性を掛けた値は小数のまま）
+    growth = season["growth"]["atk"]  # 1 Lv ごとに同じ倍率（Lv1 12 → Lv20 60。#462）の値を、四捨五入した整数（#479）
+    self.assertEqual(growth, [W.half_up(12 * 5 ** (i / 19)) for i in range(20)])
     self.assertEqual(G.level_stats(WORLD, None, 99), G.level_stats(WORLD, None, 20))  # 最大レベルまで
 
   def test_level_stops_at_the_max(self):
@@ -3446,7 +3447,7 @@ class NewCombatTest(unittest.TestCase):
     shown, base = G.shown_stats(self.world, state)
     self.assertTrue(all(isinstance(x, int) for x in (*shown.values(), *base.values())))
     self.assertEqual(shown["dex"], W.half_up(self.world["season"]["growth"]["dex"][14] * 1.19))
-    self.assertEqual(shown["def"] - base["def"], 3)  # 39.28 + 3 = 42.28 → 42（基本は 39）
+    self.assertEqual(shown["def"] - base["def"], 3)  # 39 + 3 = 42（基本は 39）
 
   def test_site_pages_can_be_built(self):
     import view
@@ -3456,7 +3457,7 @@ class NewCombatTest(unittest.TestCase):
     self.assertIn("能力", website.hero_stats(self.world, state))
     line = next(x for x in view.build_text(self.world, state).splitlines() if x.startswith("最大HP "))
     self.assertNotIn(".", line)  # 能力は整数で出す
-    self.assertIn("器用さ 49（基本 47）", line)  # 技巧: 器用さ 39.28 × 1.19 ＋ 千手の御守（器用さ +2）＝ 48.7
+    self.assertIn("器用さ 48（基本 46）", line)  # 技巧: 器用さ 39 × 1.19 ＋ 千手の御守（器用さ +2）＝ 48.41
     for name in ("体力", "攻撃", "防御", "素早さ", "見切り", "気力"):  # 7 つの能力（#449）
       self.assertIn(f"{name} ", line)
     page = website.hero_stats(self.world, state)

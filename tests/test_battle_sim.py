@@ -27,7 +27,7 @@ class BattleSimTest(unittest.TestCase):
   def test_make_hero_grows_by_trait(self):
     state = B.make_hero(WORLD, "sturdy", 15, [], 3)
     self.assertEqual((state["hero"]["level"], state["hero"]["potions"], state["inventory"]), (15, 3, []))
-    self.assertEqual(state["hero"]["hp"], 467)  # 装備なし、頑丈は体力 × 1.19（Lv15 の体力 39.28 × 1.19 × 10 = 467.4）
+    self.assertEqual(state["hero"]["hp"], 464)  # 装備なし、頑丈は体力 × 1.19（Lv15 の体力 39 × 1.19 × 10 = 464.1）
 
   def test_gear_can_carry_an_additional_skill(self):
     """「装備 ID:スキル ID」で、追加スキル付きの装備を持たせて測れる（#412）。"""

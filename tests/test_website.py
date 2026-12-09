@@ -799,7 +799,11 @@ class SiteTest(unittest.TestCase):
     row = lambda *v: "<tr>" + "".join(f'<td class="num">{x}</td>' for x in v) + "</tr>"  # noqa: E731
     self.assertIn(row("Lv1", 120, 12, 12, 12, 12, 12, 12, 12, game.exp_need(WORLD, 1)), levels)  # HP ＝ 体力 × 10
     self.assertIn(row("Lv20", 600, 60, 60, 60, 60, 60, 60, 60, "—"), levels)  # 最大 Lv は次の経験値なし
-    self.assertIn(row("Lv10", 257, 26, 26, 26, 26, 26, 26, 26, 316), levels)  # 25.72 を四捨五入。次の Lv まで 10×10^1.5
+    self.assertIn(row("Lv10", 260, 26, 26, 26, 26, 26, 26, 26, 316), levels)  # 次の Lv まで 10×10^1.5
+    for lv, vit in enumerate(
+      WORLD["season"]["growth"]["vit"], 1
+    ):  # 伸びの表は整数で、どの Lv も HP ＝ 体力 × 10（#479）
+      self.assertIn(f'<tr><td class="num">Lv{lv}</td><td class="num">{vit * 10}</td><td class="num">{vit}</td>', levels)
     # 物の怪の経験値とお金（#455）
     self.assertIn("0.4444 ×（Lv ＋ 性質の Lv 換算 ＋ 3.3）の 1.74 乗（四捨五入）", html)
     self.assertIn(
