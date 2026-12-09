@@ -735,7 +735,11 @@ class ValidateTest(unittest.TestCase):
     self.assertError(
       lambda r: next(i for i in r["items"] if i["id"] == "iron_sword").pop("fixed_skill"), ["iron_sword", "fixed_skill"]
     )
-    self.assertEqual(errors_after(lambda r: assign(r, "cross_spear", "stat_eva")), [])
+    # ★★★ 以上の固定スキルは、能力のスキルでないスキル（能力のスキルは部位に合っても止める）
+    self.assertError(
+      lambda r: assign(r, "cross_spear", "stat_eva"), ["cross_spear", "fixed_skill", "能力のスキルでない"]
+    )
+    self.assertEqual(errors_after(lambda r: assign(r, "steel_sword", "stat_eva")), [])  # ★★ はどの能力のスキルでもよい
 
   def test_rare_items_need_quest_towns(self):
     def charm(raw):

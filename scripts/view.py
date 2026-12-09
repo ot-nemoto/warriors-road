@@ -104,9 +104,14 @@ def stat_line(s: dict) -> str:
 
 
 def item_power(item: dict, world: dict | None = None) -> str:
-  """装備の性能（固定の能力のスキルの 攻+1 など と、炎属性 など。#483）。world を渡すと、能力のスキルと属性の名前を出す。"""
+  """装備の性能（固定スキル。能力のスキルは 攻+1 などの短い形。と、炎属性 など。#483）。world を渡すと、スキルと属性の名前を出す。"""
   fixed = ((world or {}).get("skills") or {}).get(item.get("fixed_skill") or "")
-  parts = [f"{STAT_SHORT[fixed['stat']]}{fixed['value']:+g}"] if fixed and fixed.get("stat") else []
+  if not fixed:
+    parts = []
+  elif fixed.get("stat"):
+    parts = [f"{STAT_SHORT[fixed['stat']]}{fixed['value']:+g}"]
+  else:
+    parts = [fixed["name"]]  # ★★★ 以上の固定スキル（鎧通し など）
   if item.get("element"):
     parts.append((world or {}).get("elements", {}).get(item["element"], {}).get("name", item["element"]) + "属性")
   return " ".join(parts)

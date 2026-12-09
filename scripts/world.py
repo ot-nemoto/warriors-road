@@ -1251,17 +1251,16 @@ def _check_items(c: _Check):
       err(f"{where}: element は武器と御守だけに、{'/'.join(elements)} のどれかで書いてください")
     if "element" in it and it.get("rarity") == COMMON:
       err(f"{where}: 属性は common には付けられません（rare から）")
-    # 固定スキル（#483）: ★・★★ は能力のスキル、★★★ 以上は部位に合うスキル。★ のほかは、追加スキルの候補もいる
+    # 固定スキル（#483）: ★・★★ は能力のスキル、★★★ 以上は部位に合う、能力のスキルでないスキル
+    # （追加スキルの候補は、どの部位にも付く能力のスキルがあるので、いつもある）
     fixed = it.get("fixed_skill")
     low = it.get("rarity") in rarities[:2]
     if not isinstance(fixed, str) or fixed not in skills or not skill_fits(skills[fixed], it.get("slot")):
       err(f"{where}: fixed_skill（固定スキル）は、武具の部位に合うスキルの ID にしてください")
     elif low and "stat" not in skills[fixed]:
       err(f"{where}: {'/'.join(rarities[:2])} の fixed_skill は、能力のスキル（stat のあるスキル）にしてください")
-    elif it.get("rarity") != COMMON and not any(
-      sid != fixed and skill_fits(sk, it.get("slot")) for sid, sk in skills.items()
-    ):
-      err(f"{where}: fixed_skill と異なる、部位に合う追加スキルを 1 つ以上用意してください")
+    elif not low and "stat" in skills[fixed]:
+      err(f"{where}: {'/'.join(rarities[2:])} の fixed_skill は、能力のスキルでないスキルにしてください")
     if "drop_level" in it:
       err(f"{where}: drop_level はもう使いません（出やすさはドロップ表の重みで決める）")
     towns = it.get("towns")

@@ -2099,12 +2099,14 @@ class BattleDepthTest(unittest.TestCase):
 
   def test_elemental_accessory_is_swapped_in_against_its_weak_foe(self):
     state = self.hero_state(atk=20)
-    state["inventory"] = {"iron_sword": 1, "silkvine_charm": 1, "x_flame_charm": 1}  # 試しの炎の御守は固定スキルのない ★
+    state["inventory"] = {
+      "iron_sword": 1,
+      "silkvine_charm": 1,
+      "x_flame_charm": 1,
+    }  # 試しの炎の御守は固定スキルのない ★
     WORLD["items"]["x_flame_charm"].update(rarity="common", price=1000)  # setUp で毎回作り直す仮の品
     state.update(personality="diligent")
-    self.assertEqual(
-      G.equipment(WORLD, state)["accessory"], "silkvine_charm"
-    )  # 同じ ★ なら安いほう（バランス）
+    self.assertEqual(G.equipment(WORLD, state)["accessory"], "silkvine_charm")  # 同じ ★ なら安いほう（バランス）
     day = day_of(state)
     _, rate, held, acc = day.pick_weapon(self.monster(element="thunder"))  # 雷の相手: その戦いだけ着け替える
     self.assertEqual((acc, rate), ("x_flame_charm", WORLD["season"]["element_rates"]["strong"]))
