@@ -2419,15 +2419,15 @@ def monster_form(monster: dict) -> str:
 def battle_monster(world: dict, monster: dict) -> dict:
   """物の怪の、戦いでの能力と最大 HP: 道・大物・主ごとに、Lv ＋ level_offset の伸びの表の値に mult を掛けたもの
   （season.json の combat.monsters）。道の物の怪は、さらに形（form。書いていなければ標準）の倍率を掛ける（#453）。
-  大物・主は今は仮の値（#446。本当の値は #454）。"""
+  大物・主は、さらに 1 体ずつの倍率（monsters.json の battle。得意な特性が活きる配分。#454）を掛ける。"""
   season = world["season"]
   kind = "boss" if monster.get("boss") else "elite" if monster.get("elite") else "road"
   rule = season["combat"]["monsters"][kind]
   level = max(1, min(monster["level"] + rule["level_offset"], season["max_level"]))
   mult = dict(rule["mult"])
-  if kind == "road":
-    for k, v in rule["forms"][monster_form(monster)]["mult"].items():
-      mult[k] = mult.get(k, 1) * v
+  own = rule["forms"][monster_form(monster)]["mult"] if kind == "road" else monster.get("battle", {})
+  for k, v in own.items():
+    mult[k] = mult.get(k, 1) * v
   out = {k: season["growth"][k][level - 1] * mult.get(k, 1) for k in W.HERO_STATS}
   out["max_hp"] = hp_of(world, out["vit"])
   return out

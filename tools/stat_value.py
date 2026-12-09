@@ -10,6 +10,10 @@
   - 自在のもののふの残り HP。目安は 78〜82%
 - 道の物の怪の形（#453）: 形ごとに、自在のもののふが同じ Lv の道の物の怪と 1 対 1（丸薬なし）で戦ったときの残り HP。
   目安は Lv10 で 79〜81%（攻撃の倍率で合わせた基準）。低い Lv のずれは受け入れている（docs/BALANCE.md）
+- ゲームの大物・主（#454）: 調練と同じ条件（training.TARGETS。丸薬 1 人 3 個）で、特性ごとの勝率。目安は
+  - 自在が、前の戦いの計算での調練の基準勝率（BIG_GOALS）の ±2 ポイント
+  - 得意な特性（BIG_FAVORED）が、自在の 1.2 倍以上
+  - どの特性も、自在の 0.75 倍以上（2 人で受ける大物の不屈だけは 0.6 倍以上）
 - 基準の大物・基準の主: 特性ごとの勝率（丸薬 1 人 3 個）。目安は、怪力とそろい、自在で約 20%
   - 基準の大物（3 人、Lv15）: ゲームにはいない物差し。体力・攻撃以外は Lv15 の表の値（ゲームの大物と同じ作り方）で、
     HP は自在の 3 人で勝率 20% になるように、体力を表の値の ELITE3_VIT 倍にした（#440 で合わせた。#438 の試作の HP 645 では 12.6% だった）
@@ -20,6 +24,7 @@
   python tools/stat_value.py                  # 全部（8 プロセスで数秒〜数十秒）
   python tools/stat_value.py --part road      # 道中だけ
   python tools/stat_value.py --part forms     # 道の物の怪の形だけ
+  python tools/stat_value.py --part bigs      # ゲームの大物・主だけ
   python tools/stat_value.py --part big -n 600
 """
 
@@ -33,10 +38,39 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import world as W  # noqa: E402
-from training import even_trials, fight  # noqa: E402
+from training import TARGETS, even_trials, fight  # noqa: E402
 
 ELITE3_VIT = 2.45  # 基準の大物（3 人）の体力の倍率（Lv15 の表の値 × 2.45 → HP 613。#440）
 ROAD_LEVELS = (5, 10, 15, 20)
+# ゲームの大物・主の目安（#454）。自在の勝率の目標は、前の戦いの計算での調練の基準勝率（%。#441 の調査）
+BIG_GOALS = {
+  "sea_monk": 20.7,
+  "great_eagle": 19.2,
+  "rock_golem": 15.7,
+  "yeti": 18.2,
+  "nue": 20.5,
+  "tenryu_serpent": 20.2,
+  "giant_centipede": 18.4,
+  "ushi_oni": 19.7,
+  "den_lord": 15.3,
+  "akiba_sanjakubo": 17.1,
+}
+BIG_FAVORED = {  # 得意な特性（ユーザーの決定。#454）
+  "sea_monk": "steadfast",
+  "great_eagle": "swift",
+  "rock_golem": "guard",
+  "yeti": "elusive",
+  "nue": "skilled",
+  "tenryu_serpent": "sturdy",
+  "giant_centipede": "strong",
+  "ushi_oni": "guard",
+  "den_lord": "strong",
+  "akiba_sanjakubo": "swift",
+}
+BIG_GOAL_GAP = 2.0  # 自在の勝率の、目標からのずれの上限（ポイント）
+FAVORED_MIN = 1.2  # 得意な特性の、自在との比の下限
+TRAIT_MIN = 0.75  # どの特性も、自在との比の下限
+STEADFAST_PAIR_MIN = 0.6  # 2 人で受ける大物の不屈だけの下限（もともと 0.72 倍前後。#454）
 FORM_LEVELS = (1, 3, 5, 10, 15, 20)  # 形の残り HP を測る Lv（基準は Lv10）
 STAT_NAMES = {
   "vit": "体力",
@@ -89,7 +123,7 @@ def road_left(world: dict, trait: str, level: int, n: int, form: str = "standard
 
 
 def big_world(world: dict, name: str) -> tuple[dict, dict, int, int]:
-  """基準の大物・主の (世界, 物の怪, 人数, もののふの Lv)。物の怪はゲームの大物・主から性質と属性を外したもの。
+  """基準の大物・主の (世界, 物の怪, 人数, もののふの Lv)。物の怪はゲームの大物・主から性質・属性・1 体ずつの倍率を外したもの。
   戦いの能力は、ゲームの大物・主と同じく combat.monsters で作る（体力・攻撃は倍率を掛け、ほかはもののふと同じ Lv の表の値）。
   物の怪の Lv ＋ level_offset が、もののふの Lv にならなければ止める（データが変わって物差しがずれないように）。"""
   kind, party, level = BIG[name]
@@ -97,7 +131,7 @@ def big_world(world: dict, name: str) -> tuple[dict, dict, int, int]:
   if name == "elite3":
     w["season"]["combat"]["monsters"]["elite"]["mult"]["vit"] = ELITE3_VIT
   base = next(m for m in sorted(w["monsters"].values(), key=lambda m: m["id"]) if m.get(kind))
-  monster = {k: v for k, v in base.items() if k not in ("trait", "element")}
+  monster = {k: v for k, v in base.items() if k not in ("trait", "element", "battle")}  # 1 体ずつの倍率も外す（#454）
   if monster["level"] + w["season"]["combat"]["monsters"][kind]["level_offset"] != level:
     raise SystemExit(f"{BIG_NAMES[name]}の物の怪（{monster['id']}）の Lv が、もののふの Lv{level} に合いません")
   return w, monster, party, level
@@ -118,6 +152,54 @@ def _road_job(job: tuple) -> tuple:
 def _form_job(job: tuple) -> tuple:
   world, form, level, n = job
   return (form, level), road_left(world, "versatile", level, n, form)
+
+
+def game_big_rate(world: dict, mid: str, trait: str, n: int) -> float:
+  """ゲームの大物・主に、調練と同じ人数・Lv（training.TARGETS）で、特性 trait のもののふが挑んだときの勝率（丸薬 1 人 3 個）。"""
+  level, party = next((lv, p) for m, lv, p in TARGETS if m == mid)
+  pers = sorted(world["season"]["personalities"])
+  return fight(world, world["monsters"][mid], trait, level, [], 3, even_trials(n, len(pers), party), party, pers)[0]
+
+
+def big_ok(rates: dict, mid: str, party: int) -> list[str]:
+  """ゲームの大物・主の勝率（{特性: 勝率}）が目安に入らない理由の一覧（空なら入る）。"""
+  base = rates["versatile"]
+  out = []
+  if abs(base * 100 - BIG_GOALS[mid]) > BIG_GOAL_GAP:
+    out.append(f"自在が目標 {BIG_GOALS[mid]:.1f}% から {BIG_GOAL_GAP:g} ポイントより離れている")
+  if rates[BIG_FAVORED[mid]] < base * FAVORED_MIN:
+    out.append(f"得意な特性が自在の {FAVORED_MIN:g} 倍に届かない")
+  for t, r in rates.items():
+    low = STEADFAST_PAIR_MIN if t == "steadfast" and party == 2 else TRAIT_MIN
+    if r < base * low:
+      out.append(f"{t} が自在の {low:g} 倍に届かない")
+  return out
+
+
+def _game_big_job(job: tuple) -> tuple:
+  world, mid, trait, n = job
+  return (mid, trait), game_big_rate(world, mid, trait, n)
+
+
+def game_big_report(world: dict, n: int, workers: int) -> list[str]:
+  """ゲームの大物・主ごとの、特性ごとの勝率と、目安に入るか（#454）。"""
+  table = world["season"]["hero_traits"]
+  rates = run([(world, mid, t, n) for mid, _, _ in TARGETS for t in table], _game_big_job, workers)
+  lines = [f"ゲームの大物・主（調練と同じ人数・Lv、丸薬 1 人 3 個、{n} 回ずつ。かっこの中は自在との比）"]
+  for mid, level, party in TARGETS:
+    got = {t: rates[(mid, t)] for t in table}
+    base = got["versatile"]
+    fav = BIG_FAVORED[mid]
+    bad = big_ok(got, mid, party)
+    lines.append(
+      f"  {world['monsters'][mid]['name']}（{party} 人 Lv{level}、目標 {BIG_GOALS[mid]:.1f}%、得意 {table[fav]['name']}）: "
+      + "・".join(
+        f"{table[t]['name']} {r:.1%}" + ("" if t == "versatile" else f"（{r / base:.2f}）" if base else "")
+        for t, r in got.items()
+      )
+      + ("" if not bad else " ← " + "、".join(bad))
+    )
+  return lines
 
 
 def _big_job(job: tuple) -> tuple:
@@ -192,7 +274,9 @@ def big_report(world: dict, n: int, workers: int, names: tuple[str, ...] = tuple
 
 def main() -> int:
   ap = argparse.ArgumentParser(description="能力と特性の効き目を、ゲームの戦いで測る（#440）")
-  ap.add_argument("--part", choices=("all", "road", "forms", "big"), default="all", help="測るもの（既定: all）")
+  ap.add_argument(
+    "--part", choices=("all", "road", "forms", "bigs", "big"), default="all", help="測るもの（既定: all）"
+  )
   ap.add_argument("-n", type=int, default=1500, help="1 つの条件で戦う回数（既定: 1500。性格の数の倍数に切り上げる）")
   ap.add_argument("--workers", type=int, default=8, help="同時に動かすプロセスの数（既定: 8。1 なら順に）")
   a = ap.parse_args()
@@ -204,6 +288,8 @@ def main() -> int:
     lines += road_report(world, a.n, a.workers)
   if a.part in ("all", "forms"):
     lines += form_report(world, a.n, a.workers)
+  if a.part in ("all", "bigs"):
+    lines += game_big_report(world, a.n, a.workers)
   if a.part in ("all", "big"):
     lines += big_report(world, a.n, a.workers)
   print("\n".join(lines))
