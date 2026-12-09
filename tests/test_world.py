@@ -371,11 +371,11 @@ class ValidateTest(unittest.TestCase):
   def test_broken_area_does_not_hide_other_monster_errors(self):
     def change(r):
       r["map"]["areas"].append({"id": ["x"], "name": "y"})
-      r["monsters"][0]["hp"] = -5
+      r["monsters"][0]["level"] = 0
 
     errors = errors_after(change)
     self.assertTrue(any("areas[" in e for e in errors), errors)
-    self.assertTrue(any("wild_dog" in e and "hp" in e for e in errors), errors)  # 物の怪の検査も最後まで動く
+    self.assertTrue(any("wild_dog" in e and "level" in e for e in errors), errors)  # 物の怪の検査も最後まで動く
     self.assertFalse(any("調べきれません" in e for e in errors), errors)
 
   def test_world_without_areas_needs_no_monster_area(self):
@@ -435,7 +435,7 @@ class ValidateTest(unittest.TestCase):
 
   def test_elements_speed_and_personas_are_checked(self):
     self.assertError(lambda r: r["monsters"][0].update(element="light"), ["wild_dog", "element"])
-    self.assertError(lambda r: r["monsters"][0].pop("spd"), ["wild_dog", "spd"])
+    self.assertError(lambda r: r["monsters"][0].pop("level"), ["wild_dog", "level"])
     self.assertError(lambda r: r["items"][0].update(element="flame", slot="helmet"), ["element", "武器"])
     self.assertError(lambda r: r["items"][0].update(spd="速い"), ["spd"])
     self.assertError(lambda r: r["elements"]["flame"].update(strong="light"), ["elements", "flame"])
@@ -454,7 +454,9 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"]["growth"]["def"].__setitem__(5, 1), ["growth", "def"])  # 下がらない
     self.assertError(lambda r: r["season"]["growth"]["ki"].pop(), ["growth", "ki"])  # 7 つの能力すべて（#446）
     self.assertError(lambda r: r["season"]["growth"].update(hp=[1] * 20), ["growth"])
-    self.assertError(lambda r: r["monsters"][0].update(dex=-1), ["wild_dog", "dex"])
+    for key in W.OLD_MONSTER_STATS:  # 昔の能力は使っていないので、書いてあれば誤り（#459）
+      self.assertError(lambda r, k=key: r["monsters"][0].update({k: 5}), ["wild_dog", key, "消して"])
+      self.assertError(lambda r, k=key: r["monster_drafts"][0].update({k: 5}), ["drafts", key, "消して"])
     self.assertError(lambda r: r["season"].pop("max_level"), ["max_level"])
     self.assertError(lambda r: r["season"]["level_up"].pop("steep_from"), ["level_up", "steep_from"])
     self.assertError(
@@ -488,7 +490,7 @@ class ValidateTest(unittest.TestCase):
       lambda r: r["monster_drafts"][0].update(home="sea_of_japan", terrain="forest"), ["drafts", "terrain"]
     )
     self.assertError(lambda r: r["monster_drafts"][0].update(home="ou", terrain="sea"), ["drafts", "terrain"])
-    self.assertError(lambda r: r["monster_drafts"][0].update(hp=0), ["drafts", "hp"])
+    self.assertError(lambda r: r["monster_drafts"][0].update(level=0), ["drafts", "level"])
     self.assertError(lambda r: r["monster_drafts"][0].update(trait="laser"), ["drafts", "trait"])
     self.assertError(lambda r: r["monster_drafts"][0].update(boss="fuji"), ["drafts", "boss", "書けません"])
     self.assertError(lambda r: r.update(monster_drafts={}), ["drafts"])

@@ -62,6 +62,8 @@ TRAITS = (
 )
 # value（倍率・割合・確率）を使う性質（#362・#364・#368・#370）
 VALUE_TRAITS = ("wounded", "regen", "phantom", "thief", "bind", "drain", "trick", "summon", "curse")
+# 物の怪の昔の能力。#455 からどこにも使っていない（#459 で消し、書いてあれば誤りにする）
+OLD_MONSTER_STATS = ("hp", "atk", "def", "spd", "dex")
 HERO_STATS = ("vit", "atk", "def", "spd", "dex", "eva", "ki")  # もののふと物の怪の能力・武具の能力の増減（#438・#446）
 COMBAT_COEF = (  # 戦いの計算の係数（season.json の combat.coef。どれも正の数）
   "damage",
@@ -1114,9 +1116,8 @@ def _check_monster_drafts(c: _Check, area_ids: set | None):
       err(f"{where}: dungeon は主（kind が boss）だけに、霊場の ID で書いてください")
     if d.get("terrain") not in TERRAINS:
       err(f"{where}: terrain は {'/'.join(TERRAINS)} のどれかにしてください")
-    for key, low in (("level", 1), ("hp", 1), ("atk", 0), ("def", 0), ("spd", 1), ("dex", 0)):
-      if not isinstance(d.get(key), int) or isinstance(d.get(key), bool) or d[key] < low:
-        err(f"{where}: {key} は {low} 以上の整数にしてください")
+    if not isinstance(d.get("level"), int) or isinstance(d.get("level"), bool) or d["level"] < 1:
+      err(f"{where}: level は 1 以上の整数にしてください")
     if "trait" in d and d["trait"] not in TRAITS:
       err(f"{where}: trait は {'/'.join(TRAITS)} のどれかにしてください")
     if "element" in d and (not _hashable(d["element"]) or d["element"] not in elements):
@@ -1130,17 +1131,21 @@ def _check_monster_drafts(c: _Check, area_ids: set | None):
         "home",
         "dungeon",
         "level",
-        "hp",
-        "atk",
-        "def",
-        "spd",
-        "dex",
+        *OLD_MONSTER_STATS,  # 書いてあれば、下の _old_stats_error で知らせる
         "terrain",
         "trait",
         "element",
       }
     ):
       err(f"{where}: {key} は書けません")
+    _old_stats_error(err, where, d)
+
+
+def _old_stats_error(err, where: str, m: dict):
+  """物の怪の昔の能力（hp など）が書いてあれば誤りにする。戦いの能力は Lv・種類・形・battle から作る（#446・#453・#454）。"""
+  for key in OLD_MONSTER_STATS:
+    if key in m:
+      err(f"{where}: {key} は使っていない値なので消してください（戦いの能力は Lv・種類・形・battle から作る。#459）")
 
 
 def _check_monsters(c: _Check, area_ids: set | None):
@@ -1190,9 +1195,9 @@ def _check_monsters(c: _Check, area_ids: set | None):
       err(f"monsters.json の {mid}: form は道の物の怪だけに、combat.monsters.road.forms の ID で書いてください（#453）")
     if "trait" in m and m["trait"] not in TRAITS:
       err(f"monsters.json の {mid}: trait は {'/'.join(TRAITS)} のどれかにしてください")
-    for key, low in (("level", 1), ("hp", 1), ("atk", 0), ("def", 0), ("spd", 1), ("dex", 0)):
-      if not isinstance(m.get(key), int) or isinstance(m.get(key), bool) or m[key] < low:
-        err(f"monsters.json の {mid}: {key} は {low} 以上の整数にしてください")
+    if not isinstance(m.get("level"), int) or isinstance(m.get("level"), bool) or m["level"] < 1:
+      err(f"monsters.json の {mid}: level は 1 以上の整数にしてください")
+    _old_stats_error(err, f"monsters.json の {mid}", m)
     for key in ("exp", "gold"):
       if key in m:
         err(
