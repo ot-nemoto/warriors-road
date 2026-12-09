@@ -189,6 +189,7 @@ def load_raw(directory: Path | None = None) -> dict:
     "items": _need(items, "items", "items.json"),
     "skills": items.get("skills", []),
     "skill_prices": items.get("skill_prices", {}),
+    "extra_skills": items.get("extra_skills", {}),
     "quests": _need(quests, "templates", "quests.json"),
     "quest_ranks": quests.get("ranks"),
     "quest_reward": quests.get("reward"),
@@ -972,6 +973,16 @@ def _check_skills(c: _Check):
     for k, v in prices.items()
   ):
     err("items.json: skill_prices は {珍しさ（common 以外）: 付ける代金（0 以上の整数）} にしてください")
+  slots = raw.get("extra_skills")  # 珍しさごとの追加スキルの数（#484）。鍛冶屋で付けられる珍しさと同じ
+  if (
+    not isinstance(slots, dict)
+    or not isinstance(prices, dict)
+    or set(slots) != set(prices)
+    or any(not isinstance(v, int) or isinstance(v, bool) or v < 1 for v in slots.values())
+  ):
+    err(
+      "items.json: extra_skills は {skill_prices と同じ珍しさ: 付けられる追加スキルの数（1 以上の整数）} にしてください"
+    )
   skills = raw.get("skills")
   if not isinstance(skills, list):
     err("items.json: skills はスキルの一覧にしてください")
@@ -1816,6 +1827,7 @@ def build(raw: dict) -> dict:
     "items": {i["id"]: i for i in raw["items"]},
     "skills": {k["id"]: k for k in raw.get("skills") or []},
     "skill_prices": dict(raw.get("skill_prices") or {}),
+    "extra_skills": dict(raw.get("extra_skills") or {}),
     # 開放した地域の common（開放した町の店で売っている品）
     "region_items": sorted({iid for t in towns for iid in places[t].get("shop", [])}),
     "quests": raw["quests"],

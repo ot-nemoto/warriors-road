@@ -92,8 +92,8 @@
   "personality": "careful",
   "style": "hayate",
   "hero": {"level": 12, "exp": 120, "max_hp": 210, "hp": 207, "gold": 1587, "potions": 3, "stored": 2},
-  "inventory": [{"id": "steel_sword", "skill": "pierce"}, {"id": "iron_sword", "skill": null}, {"id": "iron_shield", "skill": null}],
-  "storage": [{"id": "wooden_helm", "skill": null}],
+  "inventory": [{"id": "steel_sword", "skills": ["pierce"]}, {"id": "iron_sword", "skills": []}, {"id": "gengaku_odachi", "skills": ["crit_art", "combo"]}],
+  "storage": [{"id": "wooden_helm", "skills": []}],
   "place": "edo",
   "home_town": "edo",
   "road": null,
@@ -115,7 +115,7 @@
 | `day` | 通算の日数（シーズンをまたいで数える） |
 | `last_date` | 最後に進めた日（JST）。この日以前の日付では進めない（同じ日に再実行しても進まない） |
 | `hero` | レベル、経験値（次のレベルまでの途中の値）、HP、基本の最大 HP（装備なし。体力 × 10）、所持金、丸薬、溜めた行動力（`stored`。シーズンが変わると 0）。攻撃などの能力は書かず、レベル・特性・装備からその場で作る（#446。前の形式の `base_atk` などは、読み込むときに消す） |
-| `inventory` | 持っている装備（1 つずつ `{"id": 武具, "skill": スキルか null}`）。部位ごとに `season.json` の `carry` の数まで。**シーズンをまたいで持ち越す**。ふだん着ける装備は、持ち物から部位ごとにいちばん強いものを毎回選ぶ（状態には持たない）。前の形式（ID → 個数）も読める |
+| `inventory` | 持っている装備（1 つずつ `{"id": 武具, "skills": [追加スキル, …]}`。追加スキルは付けた順で、珍しさごとの数（`items.json` の `extra_skills`。★★★★ は 2 つ）まで。#484）。部位ごとに `season.json` の `carry` の数まで。**シーズンをまたいで持ち越す**。ふだん着ける装備は、持ち物から部位ごとにいちばん強いものを毎回選ぶ（状態には持たない）。前の形式（ID → 個数、追加スキル 1 つの `{"id": 武具, "skill": スキルか null}`）も読める。読み込むときに、消えたスキルと数を超えた追加スキルは外す |
 | `stones` | 地方ごとの原石の個数（`{地方: 個数}`）。シーズンをまたいで持ち越す |
 | `shards` | 地方ごとの原石のかけらの個数（`{地方: 個数}`。町の鍛冶屋で `season.json` の `shards` の `per_stone` 個と `price` 文を払うと原石 1 個になり、その分を引く。1 日 1 回。#401・#408）。シーズンをまたいで持ち越す |
 | `renown` | 町ごとの人望（`{町: 数}`）。手放す ★ の武具を社に奉納するとたまる。シーズンが変わると `{}` に戻る（#404） |
@@ -153,7 +153,7 @@ with open(".state/heroes/h1.json", encoding="utf-8") as f:
   state = json.load(f)
 hero = state["hero"]
 print(f"シーズン{state['season']} {state['season_day']}日目 Lv.{hero['level']} 所持金 {hero['gold']}文")
-print("持ち物:", ", ".join(x["id"] + (f"〔{x['skill']}〕" if x["skill"] else "") for x in state["inventory"]))
+print("持ち物:", ", ".join(x["id"] + "".join(f"〔{s}〕" for s in x["skills"]) for x in state["inventory"]))
 for r in state["seasons"]:
   print(f"シーズン{r['season']}: Lv.{r['level']} 依頼達成 {r['quests_done']}")
 ```

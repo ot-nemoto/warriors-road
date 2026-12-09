@@ -24,7 +24,7 @@ def make_hero(
   world: dict, trait: str, level: int, gear: list[str], potions: int, personality: str | None = None
 ) -> dict:
   """特性 trait のもののふを、レベルアップの伸びだけで level まで育てる（装備は gear、丸薬は potions 個）。
-  gear は装備の ID か「装備の ID:追加スキルの ID」（追加スキル付きで測る。#412）。
+  gear は装備の ID か「装備の ID:追加スキルの ID」（追加スキル付きで測る。#412。2 つなら「ID:A+B」。#484）。
   personality が None なら性格のないもののふ（倒れる前に丸薬を使う）。"""
   state = game.new_state(world, "sim", "試し")
   state["trait"] = trait
@@ -32,7 +32,9 @@ def make_hero(
   state["style"] = None  # 流派のないもののふ（優先スキルなし。#414）
   state["hero"]["level"] = level
   game.set_max_hp(world, state)  # レベルと特性で決まる最大 HP（レベルアップを繰り返したのと同じ）
-  state["inventory"] = [{"id": g.partition(":")[0], "skill": g.partition(":")[2] or None} for g in gear]
+  state["inventory"] = [
+    {"id": g.partition(":")[0], "skills": [x for x in g.partition(":")[2].split("+") if x]} for g in gear
+  ]
   state["hero"].update(potions=potions, hp=game.stats(world, state)["max_hp"], exp=0)
   return state
 

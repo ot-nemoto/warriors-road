@@ -373,7 +373,7 @@ def new_state(world: dict, hero_id: str = "h1", name: str = "もののふ") -> d
     "day": 0,
     "last_date": None,
     "hero": new_hero(world),
-    "inventory": [],  # 持っている装備（1 つずつ {"id": 武具, "skill": スキル}。部位ごとに carry の数まで）
+    "inventory": [],  # 持っている装備（1 つずつ {"id": 武具, "skills": [追加スキル, …]}。部位ごとに carry の数まで）
     "stones": {},  # 地方ごとの原石の個数
     "shards": {},  # 地方ごとの原石のかけらの個数（鍛冶屋で per_stone 個と代金を払うと原石 1 個。#401・#408）
     "renown": {},  # 町ごとの人望（社に ★ の武具を奉納するとたまる。シーズンが変わると 0。#404）
@@ -433,6 +433,11 @@ def load_state(world: dict, path: Path, hero_id: str = "h1", name: str = "もの
   fallback = start_town(world, state["id"], state["season"])
   state["inventory"] = [x for x in carried(state) if x["id"] in world["items"]]
   state["storage"] = [x for x in stored(state) if x["id"] in world["items"]]
+  for x in owned(
+    state
+  ):  # 固定と同じ・重なった・消えたスキルと、珍しさの数（extra_skills）を超えた追加スキルは外す（#484）
+    extras = equipment_skills(world, {"id": x["id"], "skills": extra_list(x)})[1]
+    x["skills"] = [e for e in extras if e in (world.get("skills") or {})][: extra_slots(world, x["id"])]
   state["season_stats"]["rares"] = [i for i in state["season_stats"]["rares"] if i in world["items"]]
   if state["place"] not in world["towns"]:
     state.update(place=fallback, road=None)
@@ -637,46 +642,62 @@ def skill_stat(world: dict, sid: str | None) -> str | None:
 def gear_bonus(world: dict, instance: dict) -> dict[str, float]:
   """装備 1 つの、能力のスキル（固定・追加）で上がる能力（{能力: 値}。#483）。"""
   out: dict[str, float] = {}
-  for sid in equipment_skills(world, instance):
+  for sid in all_skills(world, instance):
     stat = skill_stat(world, sid)
     if stat:
       out[stat] = out.get(stat, 0) + world["skills"][sid]["value"]
   return out
 
 
+def extra_list(instance: dict) -> list[str]:
+  """装備 1 つの追加スキルの一覧（状態に書いたまま）。前の形式 {"skill": スキルか None} も読む（#484）。"""
+  xs = instance.get("skills")
+  if isinstance(xs, list):
+    return [x for x in xs if isinstance(x, str)]
+  x = instance.get("skill")
+  return [x] if isinstance(x, str) else []
+
+
 def instances(value) -> list[dict]:
-  """持ち物・蔵を、1 つずつの {"id", "skill"} の一覧にする（前の形式 {ID: 個数} も読める。テストでも使う）。"""
+  """持ち物・蔵を、1 つずつの {"id", "skills"} の一覧にする。前の形式（{ID: 個数}、追加スキル 1 つの {"id", "skill"}）も
+  読める（#484。テストでも使う）。"""
   if isinstance(value, dict):
-    return [{"id": k, "skill": None} for k, n in value.items() for _ in range(n if isinstance(n, int) and n > 0 else 1)]
+    return [{"id": k, "skills": []} for k, n in value.items() for _ in range(n if isinstance(n, int) and n > 0 else 1)]
   if not isinstance(value, list):
     return []
   out = []
   for x in value:
     if isinstance(x, str):
-      out.append({"id": x, "skill": None})
+      out.append({"id": x, "skills": []})
     elif isinstance(x, dict) and isinstance(x.get("id"), str):
-      out.append({"id": x["id"], "skill": x.get("skill") if isinstance(x.get("skill"), str) else None})
+      out.append({"id": x["id"], "skills": extra_list(x)})
   return out
+
+
+def _instances_ok(xs) -> bool:
+  return isinstance(xs, list) and all(
+    isinstance(x, dict) and isinstance(x.get("id"), str) and isinstance(x.get("skills"), list) and "skill" not in x
+    for x in xs
+  )
 
 
 def carried(state: dict) -> list[dict]:
   """持っている装備（前の形式なら、ここで 1 つずつの一覧に直す）。"""
-  if not (
-    isinstance(state.get("inventory"), list)
-    and all(isinstance(x, dict) and isinstance(x.get("id"), str) for x in state["inventory"])
-  ):
+  if not _instances_ok(state.get("inventory")):
     state["inventory"] = instances(state.get("inventory"))
   return state["inventory"]
 
 
 def stored(state: dict) -> list[dict]:
   """蔵の装備。"""
-  if not (
-    isinstance(state.get("storage"), list)
-    and all(isinstance(x, dict) and isinstance(x.get("id"), str) for x in state["storage"])
-  ):
+  if not _instances_ok(state.get("storage")):
     state["storage"] = instances(state.get("storage"))
   return state["storage"]
+
+
+def extra_slots(world: dict, iid: str) -> int:
+  """武具 iid に付けられる追加スキルの数（items.json の extra_skills。珍しさごと。#484）。"""
+  return (world.get("extra_skills") or {}).get(world["items"][iid]["rarity"], 0)
 
 
 def owned(state: dict) -> list[dict]:
@@ -693,23 +714,34 @@ def carry_limit(world: dict, slot: str) -> int:
   return world["season"].get("carry", {}).get(slot, 99)
 
 
-def equipment_skills(world: dict, instance: dict) -> tuple[str | None, str | None]:
-  """装備1つの固定スキルと追加スキル。以前の追加枠に同じスキルがあれば、固定枠で効く。"""
+def equipment_skills(world: dict, instance: dict) -> tuple[str | None, list[str]]:
+  """装備 1 つの固定スキルと、追加スキルの一覧（#484）。追加枠に固定スキルと同じスキルがあれば固定枠で効き、
+  同じスキルが 2 つあれば 1 つだけ効く（重ねない）。"""
   fixed = world["items"][instance["id"]].get("fixed_skill")
-  extra = instance.get("skill")
-  return fixed, extra if extra != fixed else None
+  extras: list[str] = []
+  for x in extra_list(instance):
+    if x != fixed and x not in extras:
+      extras.append(x)
+  return fixed, extras
+
+
+def all_skills(world: dict, instance: dict) -> list[str]:
+  """装備 1 つで効くスキル（固定と追加）。"""
+  fixed, extras = equipment_skills(world, instance)
+  return ([fixed] if fixed else []) + extras
 
 
 def equipment_skill_note(world: dict, instance: dict) -> str:
   """日誌と武具の表示に使う、装備ごとのスキルの札。"""
   skills = world.get("skills") or {}
-  fixed_id, extra_id = equipment_skills(world, instance)
-  fixed, extra = skills.get(fixed_id), skills.get(extra_id)
+  fixed_id, extra_ids = equipment_skills(world, instance)
+  fixed = skills.get(fixed_id)
   # ★・★★ の固定の能力のスキル（攻撃 +1 など。#483）は「固定」を付けずに出す
   text = (f"〔{fixed['name']}〕" if fixed.get("stat") else f"〔固定 {fixed['name']}〕") if fixed else ""
-  if extra:
-    label = "追加 " if fixed else ""
-    text += f"〔{label}{extra['name']}〕"
+  label = "追加 " if fixed else ""
+  for extra in (skills.get(x) for x in extra_ids):  # 追加スキルは付けた順に並べる（★★★★ は 2 つ。#484）
+    if extra:
+      text += f"〔{label}{extra['name']}〕"
   return text
 
 
@@ -734,15 +766,20 @@ def gear_key(world: dict, item: dict, state: dict | None = None) -> tuple:
   return (rank[item["rarity"]], value, -item.get("price", 0))
 
 
+def instance_order(x: dict) -> tuple:
+  """持ち物を見る順（ID → 追加スキル）。同じ強さなら、この順で先のものを選ぶ。"""
+  return (x["id"], extra_list(x))
+
+
 def worn(world: dict, state: dict) -> dict[str, dict | None]:
   """部位ごとに、ふだん着ける装備（なければ None）。★ の多いもの → 重んじる能力のスキル（gear_key）、すべて同じなら
   流派の優先スキルの付いたもの → ID の順。戦いの武器と御守は、戦いごとに選び直す（pick_gear）。"""
   best: dict[str, dict | None] = {slot: None for slot in W.SLOTS}
   best_key: dict[str, tuple] = {}
-  for x in sorted(carried(state), key=lambda x: (x["id"], x.get("skill") or "")):
+  for x in sorted(carried(state), key=instance_order):
     item = world["items"][x["id"]]
-    fixed, extra = equipment_skills(world, x)
-    k = (gear_key(world, item, state), -prefer_index(world, state, x), bool(fixed and extra))
+    fixed, extras = equipment_skills(world, x)
+    k = (gear_key(world, item, state), -prefer_index(world, state, x), len(extras) if fixed else 0)
     if best[item["slot"]] is None or k > best_key[item["slot"]]:
       best[item["slot"]], best_key[item["slot"]] = x, k
   return best
@@ -1330,8 +1367,8 @@ def prefer_index(world: dict, state: dict, x: dict) -> int:
   """装備 x のスキルが、流派の優先スキル（prefer の部位の一覧。#414）の何番目か（0 が一番）。優先スキルでなければ 99。"""
   slot = world["items"][x["id"]]["slot"]
   prefer = style(world, state).get("prefer", {}).get(slot, [])
-  _, extra = equipment_skills(world, x)
-  return prefer.index(extra) if extra in prefer else 99
+  _, extras = equipment_skills(world, x)
+  return min((prefer.index(e) for e in extras if e in prefer), default=99)
 
 
 # ---- 1 日分を進める -------------------------------------------------------------------
@@ -1403,7 +1440,7 @@ class Day:
     if not sk:
       return None
     gear = pool if pool is not None else (self.gear if self.gear is not None else self.worn_set())
-    if any(x and sid in equipment_skills(self.world, x) for x in gear):
+    if any(x and sid in all_skills(self.world, x) for x in gear):
       return sk.get("value", True)
     return None
 
@@ -1429,7 +1466,7 @@ class Day:
     items = self.world["items"]
     usual = worn(self.world, self.state)
     usual_acc, usual_wpn, enemy = usual["accessory"], usual["weapon"], monster.get("element")
-    mine = sorted(carried(self.state), key=lambda x: (x["id"], x.get("skill") or ""))
+    mine = sorted(carried(self.state), key=instance_order)
     accessories = [usual_acc]
     for x in mine:  # 弱点を突ける属性・性質に効くスキルの御守
       if items[x["id"]]["slot"] == "accessory" and x is not usual_acc:
@@ -1461,7 +1498,7 @@ class Day:
     if x is None:
       return 0
     skills = self.world.get("skills", {})
-    return int(any(counters_monster(skills.get(sid), monster) for sid in equipment_skills(self.world, x)))
+    return int(any(counters_monster(skills.get(sid), monster) for sid in all_skills(self.world, x)))
 
   def battle(self, monster: dict) -> bool:
     """勝てば True。丸薬が尽きて HP が 0 になったら False（1 人で戦う。何人かで戦うのは party_battle）。
@@ -1639,19 +1676,19 @@ class Day:
         return None  # rare もない（宝箱など、町のない抽選）なら何も出ない
     return None
 
-  def random_item_skill(self, iid: str) -> str | None:
+  def random_item_skill(self, iid: str, instance: dict | None = None) -> str | None:
+    """武具 iid に付ける追加スキル（ランダム）。固定スキルと、instance に付いているほかの追加スキルは除く（重ねない。#484）。"""
     item = self.world["items"][iid]
+    taken = {item.get("fixed_skill"), *(equipment_skills(self.world, instance)[1] if instance else [])}
     pool = sorted(
-      sid
-      for sid, sk in self.world["skills"].items()
-      if W.skill_fits(sk, item["slot"]) and sid != item.get("fixed_skill")
+      sid for sid, sk in self.world["skills"].items() if W.skill_fits(sk, item["slot"]) and sid not in taken
     )
     return self.rng.choice(pool) if pool else None
 
   def obtain(self, iid: str, source: str, skill: str | None = None) -> None:
     item = self.world["items"][iid]
     before = equipment(self.world, self.state)[item["slot"]]
-    instance = {"id": iid, "skill": skill}
+    instance = {"id": iid, "skills": [skill] if skill else []}
     carried(self.state).append(instance)
     self.trim(item["slot"])
     mark = rarity_mark(self.world, item["rarity"])
@@ -1820,9 +1857,11 @@ class Day:
     items = self.world["items"]
 
     def plain(y: dict) -> bool:
-      fixed, extra = equipment_skills(self.world, y)
+      fixed, extras = equipment_skills(self.world, y)
       return (
-        not extra and not items[y["id"]].get("element") and (fixed is None or skill_stat(self.world, fixed) is not None)
+        not extras
+        and not items[y["id"]].get("element")
+        and (fixed is None or skill_stat(self.world, fixed) is not None)
       )
 
     if not plain(x):
@@ -1847,7 +1886,7 @@ class Day:
   def carry_key(self, x: dict, foes: list[dict] | None = None) -> tuple:
     """持つ装備の順（大きいほうを先に持つ。#405）: 依頼の物の怪（foes）に効く対策スキルの割合 → 依頼の物の怪の弱点を突ける
     属性の割合（この 2 つは依頼があるときだけ）→ 装備の優先順（gear_key: ★ の多さ → 性格で重んじる能力のスキル…）
-    → 流派の優先スキル（prefer の前のほうが先）→ 固定スキルと追加スキルの両方があるか → ID。"""
+    → 流派の優先スキル（prefer の前のほうが先）→ 固定スキルがあれば、追加スキルの数 → ID。"""
     hit = sum(self.counters(x, m) for m in foes) / len(foes) if foes else 0.0
     element = self.world["items"][x["id"]].get("element")
     weak = (
@@ -1855,13 +1894,13 @@ class Day:
       if foes and element
       else 0.0
     )
-    fixed, extra = equipment_skills(self.world, x)
+    fixed, extras = equipment_skills(self.world, x)
     return (
       hit,
       weak,
       gear_key(self.world, self.world["items"][x["id"]], self.state),
       -prefer_index(self.world, self.state, x),
-      bool(fixed and extra),
+      len(extras) if fixed else 0,
       x["id"],
     )
 
@@ -1886,8 +1925,8 @@ class Day:
   def smith(self, town: str) -> None:
     """町の鍛冶屋で、装備にスキルを付ける（1 日 1 回。行動力は使わない。#233・#235・#237）。
     付ける装備の珍しさの下限は性格の skill.from、優先スキルは流派の prefer（部位ごと。#414）で決める。
-    持っている装備を優先順（★ の多いもの → 重んじる能力のスキル）に見て、追加枠に優先スキルのない最初の装備に付ける。
-    付けるスキルは武具の固定スキルを除く同部位の候補からランダム。
+    持っている装備を優先順（★ の多いもの → 重んじる能力のスキル）に見て、付け直せる追加枠（slot_to_fill）のある最初の装備に付ける。
+    追加枠の数は珍しさで決まる（★★★★ は 2 つ。#484）。付けるスキルは、固定スキルとほかの追加スキルを除く同部位の候補からランダム。
     払うのは、代金を払っても旅籠 1 泊分が残るとき（#408）。"""
     cfg = personality(self.world, self.state).get("skill")
     prices, skills = self.world.get("skill_prices") or {}, self.world.get("skills") or {}
@@ -1904,29 +1943,44 @@ class Day:
       key=lambda x: (gear_key(self.world, items[x["id"]], self.state), x["id"]),
       reverse=True,
     )
-    foes = self.quest_foes(self.state["quest"])
-
-    def needed(x: dict) -> bool:  # 今の依頼に効く追加スキルは、付け直さない
-      _, extra = equipment_skills(self.world, x)
-      return any(counters_monster(skills.get(extra), monster) for monster in foes)
-
-    target = next((x for x in able if prefer_index(self.world, self.state, x) == 99 and not needed(x)), None)
+    target = next((x for x in able if self.slot_to_fill(x) is not None), None)
     if target is None:
       return
     cost = self.price(prices[items[target["id"]]["rarity"]])
     if self.hero["gold"] < cost + self.inn_reserve():
       return
-    extra = self.random_item_skill(target["id"])
+    extra = self.random_item_skill(target["id"], target)
     if extra is None:
       return
     self.hero["gold"] -= cost
     self.smithed = True
-    target["skill"] = extra
-    star = "（優先スキル）" if prefer_index(self.world, self.state, target) < 99 else ""
+    _, extras = equipment_skills(self.world, target)
+    at = self.slot_to_fill(target)
+    target["skills"] = extras[:at] + [extra] + extras[at + 1 :]
+    star = (
+      "（優先スキル）"
+      if extra in style(self.world, self.state).get("prefer", {}).get(items[target["id"]]["slot"], [])
+      else ""
+    )
     self.log(
       f"{self.world['places'][town]['name']}の鍛冶屋で{items[target['id']]['name']}にスキルを付けた"
-      f"（-{cost}文）: 〔{skills[target['skill']]['name']}〕{star}"
+      f"（-{cost}文）: 〔{skills[extra]['name']}〕{star}"
     )
+
+  def slot_to_fill(self, x: dict) -> int | None:
+    """鍛冶屋で、装備 x の追加スキルを付ける枠の番号（#484）。空いている枠があればそこ。なければ、流派の優先スキルでも、
+    今の依頼の物の怪に効く対策でもない追加スキルのうち、先に付けたもの。どれも付け直さなくてよければ None。"""
+    _, extras = equipment_skills(self.world, x)
+    n = extra_slots(self.world, x["id"])
+    if len(extras) < n:
+      return len(extras)
+    prefer = style(self.world, self.state).get("prefer", {}).get(self.world["items"][x["id"]]["slot"], [])
+    foes = self.quest_foes(self.state["quest"])
+    skills = self.world.get("skills") or {}
+    for i, e in enumerate(extras[:n]):
+      if e not in prefer and not any(counters_monster(skills.get(e), m) for m in foes):
+        return i
+    return None
 
   def settle(self, quest: dict, status: str) -> None:
     """高札の依頼を、達成（done）か失敗（failed）にする（翌日の朝に入れ替わる・受付中に戻る）。
@@ -2002,7 +2056,7 @@ class Day:
       better = better or (item["slot"] == "weapon" and item.get("element") and item["element"] not in elements and room)
       if better and not owns(self.state, iid) and hero["gold"] >= self.price(item["price"]) + reserve:
         hero["gold"] -= self.price(item["price"])
-        carried(self.state).append({"id": iid, "skill": None})
+        carried(self.state).append({"id": iid, "skills": []})
         best_owned[item["slot"]] = iid
         bought.append(item["name"])
     if hero["potions"] > potions_before:  # 丸薬も、装備と同じ行に買った数を残す（#382）

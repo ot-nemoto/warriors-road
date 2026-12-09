@@ -33,12 +33,16 @@ class BattleSimTest(unittest.TestCase):
     """「装備 ID:スキル ID」で、追加スキル付きの装備を持たせて測れる（#412）。"""
     state = B.make_hero(WORLD, "versatile", 10, ["steel_sword:crit_art", "tosei_gusoku"], 3)
     self.assertEqual(
-      state["inventory"], [{"id": "steel_sword", "skill": "crit_art"}, {"id": "tosei_gusoku", "skill": None}]
+      state["inventory"], [{"id": "steel_sword", "skills": ["crit_art"]}, {"id": "tosei_gusoku", "skills": []}]
     )
+    # ★★★★ は「ID:A+B」で追加スキルを 2 つ（#484）
+    state = B.make_hero(WORLD, "versatile", 10, ["gengaku_odachi:crit_art+combo"], 3)
+    self.assertEqual(state["inventory"], [{"id": "gengaku_odachi", "skills": ["crit_art", "combo"]}])
+    self.assertEqual(B.gear_name(WORLD, "gengaku_odachi:crit_art+combo"), "玄岳の大太刀〔会心の心得〕〔二の太刀〕")
     self.assertIsNone(state["style"])  # 試しのもののふには流派（優先スキル）がない（#414）
     self.assertEqual(B.gear_name(WORLD, "steel_sword:crit_art"), "業物の太刀〔会心の心得〕")
     self.assertEqual(
-      B.make_hero(WORLD, "versatile", 10, ["steel_sword:"], 3)["inventory"], [{"id": "steel_sword", "skill": None}]
+      B.make_hero(WORLD, "versatile", 10, ["steel_sword:"], 3)["inventory"], [{"id": "steel_sword", "skills": []}]
     )
 
   def test_boss_and_elites_need_a_party(self):
@@ -87,6 +91,18 @@ class BattleSimTest(unittest.TestCase):
     with mock.patch.object(sys, "argv", ["battle_sim.py", *args]), contextlib.redirect_stdout(out):
       self.assertEqual(B.main(), 0)
     return out.getvalue()
+
+  def test_gear_rejects_too_many_or_repeated_skills(self):
+    """追加スキルは、珍しさの数（★★ 1・★★★★ 2）まで、同じスキルは 1 つだけ（#484）。"""
+    for gear, message in (
+      ("steel_sword:crit_art+combo", "1 つまで"),
+      ("gengaku_odachi:crit_art+crit_art", "同じ追加のスキル"),
+      ("iron_sword:crit_art", "追加のスキルが付きません"),
+    ):
+      with self.subTest(gear=gear), mock.patch.object(sys, "argv", ["battle_sim.py", "--gear", gear]):
+        with self.assertRaises(SystemExit) as e:
+          B.main()
+        self.assertIn(message, str(e.exception.code))
 
   def test_main_uses_personalities_by_default(self):
     # 既定は、ゲームと同じく性格のあるもののふ。-n は組み合わせが同じ回数ずつ出る回数に切り上げる（#432）

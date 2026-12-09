@@ -1289,10 +1289,12 @@ def skill_cards(world: dict, table) -> list[tuple[str, str]]:
     f"<p>追加スキルは {escape(game.rarity_mark(world, next(iter(prices), 'rare')))} 以上の装備に、町の鍛冶屋で付けられる"
     f"（代金 {escape(price_text)}。1 日 1 回まで、行動力は使わない。代金を払っても旅籠 1 泊分が残るときに付ける）。"
     "部位ごとのスキルと能力のスキルのうち、抽選で 1 つが付き、"
-    "持っている装備を ★ の多い順に見て、追加枠が空か、追加枠に流派の優先スキルがない装備に付ける。付けるのは、性格で決まる ★ の数以上の装備だけ。"
-    "優先スキルや依頼に効く対策スキルが追加枠に付いていると、その枠を維持する。能力のスキルも追加枠に付く。"
+    "持っている装備を ★ の多い順に見て、空いている追加枠か、流派の優先スキルでない追加枠のある装備に付ける"
+    "（★★★★ は追加枠が 2 つあり、どちらも優先スキルになるまで付け直す。#484）。付けるのは、性格で決まる ★ の数以上の装備だけ。"
+    "優先スキルや依頼に効く対策スキルが付いている追加枠は、そのまま残す。空きがなければ、ほかの追加枠のうち先に付けたほうを付け直す。"
+    "能力のスキルも追加枠に付く。"
     "★★★ 武具の固定スキルは武具一覧に載っている。固定スキルと追加スキルは同時に効き、"
-    "追加スキルはその武具の固定スキルを除いて抽選する。主の武具には入手時から追加スキルが付いている。</p>"
+    "追加スキルは、その武具の固定スキルとほかの追加スキルを除いて抽選する（同じスキルは重ねない）。主の武具には入手時から追加スキルが 1 つ付いている。</p>"
   )
   for slot in (*W.SLOTS, W.ANY_SLOT):
     rows = [
@@ -1664,6 +1666,7 @@ def build_guide(world: dict) -> str:
       )
     )
   prices = world.get("skill_prices") or {}
+  slots = world.get("extra_skills") or {}
   skills = world.get("skills") or {}
   stat_skill = next((sk for sk in skills.values() if sk.get("stat")), None)
   rarity_rows = [
@@ -1672,7 +1675,7 @@ def build_guide(world: dict) -> str:
       "1（固定）" if rank <= 2 else "0",
       "なし" if r == W.COMMON else "付くことがある（武器・御守）",
       "0" if rank <= 2 else "1",
-      f"1（{prices[r]}文）" if r in prices else "0",
+      f"{slots.get(r, 1)}（1 つ {prices[r]}文）" if r in prices else "0",  # ★★★★ は 2 つ（#484）
     )
     for rank, r in enumerate(world["rarities"], 1)
   ]

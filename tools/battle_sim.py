@@ -9,6 +9,7 @@
   python tools/battle_sim.py                          # 酒呑童子に、Lv15・装備なし・丸薬 3 個で、特性ごとの勝率
   python tools/battle_sim.py --level 16 --gear steel_sword,cavalry_lance
   python tools/battle_sim.py --level 10 --gear steel_sword:crit_art,steel_shield:zanshin   # 追加スキル付き（#412）
+  python tools/battle_sim.py --level 20 --gear gengaku_odachi:crit_art+combo   # ★★★★ は追加スキル 2 つ（#484）
   python tools/battle_sim.py --reach                  # 特性ごとに、勝率 50% に届くレベル（とレベルごとの勝率）
   python tools/battle_sim.py --monster wild_dog --level 1 --potions 0 --hp-loss  # 勝ったときに減る HP（道の物の怪の調整）
   python tools/battle_sim.py --monster rock_golem -n 5000
@@ -45,9 +46,9 @@ def win_rate(
 
 
 def gear_name(world: dict, g: str) -> str:
-  """「装備の ID:スキルの ID」を「装備の名前〔スキルの名前〕」にする。"""
-  iid, _, skill = g.partition(":")
-  return world["items"][iid]["name"] + (f"〔{world['skills'][skill]['name']}〕" if skill else "")
+  """「装備の ID:スキルの ID（+ でいくつか）」を「装備の名前〔スキルの名前〕…」にする。"""
+  iid, _, spec = g.partition(":")
+  return world["items"][iid]["name"] + "".join(f"〔{world['skills'][x]['name']}〕" for x in spec.split("+") if x)
 
 
 def reach_level(rates: dict[int, float], goal: float = 0.5) -> int | None:
@@ -64,7 +65,11 @@ def main() -> int:
   )
   ap.add_argument("--level", type=int, help="もののふのレベル（既定: 15）")
   ap.add_argument("--trait", help="特性の ID（既定: 全部の特性）")
-  ap.add_argument("--gear", default="", help="装備の ID（追加スキルは「ID:スキル」）を , でつなぐ（既定: 装備なし）")
+  ap.add_argument(
+    "--gear",
+    default="",
+    help="装備の ID（追加スキルは「ID:スキル」、2 つなら「ID:A+B」）を , でつなぐ（既定: 装備なし）",
+  )
   ap.add_argument("--potions", type=int, help="丸薬の数（既定: 3）")
   ap.add_argument("-n", type=int, default=2000, help="戦う回数（既定: 2000）")
   ap.add_argument("--party", type=int, default=1, help="何人で力を合わせて戦うか（既定: 1）")
@@ -88,18 +93,25 @@ def main() -> int:
     raise SystemExit(f"物の怪 {a.monster!r} がいません")
   gear = [g for g in a.gear.split(",") if g]
   for g in gear:
-    iid, _, skill = g.partition(":")
+    iid, _, spec = g.partition(":")
     if iid not in world["items"]:
       raise SystemExit(f"装備 {iid!r} がありません")
     item = world["items"][iid]
-    if not skill:
+    extras = [x for x in spec.split("+") if x]  # 追加スキルは + でつなぐ（★★★★ は 2 つまで。#484）
+    if not extras:
       continue
-    if skill not in world["skills"]:
-      raise SystemExit(f"スキル {skill!r} がありません")
-    if not W.skill_fits(world["skills"][skill], item["slot"]) or skill == item.get("fixed_skill"):
-      raise SystemExit(f"スキル {skill!r} は、{item['name']}に付けられません（部位が違うか、固定のスキルと同じ）")
-    if item["rarity"] not in (world.get("skill_prices") or {}):
+    n = (world.get("extra_skills") or {}).get(item["rarity"], 0)
+    if n == 0:
       raise SystemExit(f"{item['name']}には、追加のスキルが付きません（鍛冶で付けられる珍しさではない）")
+    if len(extras) > n:
+      raise SystemExit(f"{item['name']}に付けられる追加のスキルは {n} つまでです")
+    for skill in extras:
+      if skill not in world["skills"]:
+        raise SystemExit(f"スキル {skill!r} がありません")
+      if not W.skill_fits(world["skills"][skill], item["slot"]) or skill == item.get("fixed_skill"):
+        raise SystemExit(f"スキル {skill!r} は、{item['name']}に付けられません（部位が違うか、固定のスキルと同じ）")
+    if len(set(extras)) < len(extras):
+      raise SystemExit(f"{item['name']}に、同じ追加のスキルを 2 つ付けることはできません")
   table = world["season"]["hero_traits"]
   if a.trait != "all" and a.trait not in table:
     raise SystemExit(f"特性 {a.trait!r} がありません（{'/'.join(sorted(table))}）")

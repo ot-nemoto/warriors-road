@@ -32,6 +32,11 @@ def ids(state):
   return sorted(x["id"] for x in G.carried(state))
 
 
+def extra(x: dict):
+  """装備 x の最初の追加スキル（なければ None。#484 で追加スキルを一覧にした）。"""
+  return (G.extra_list(x) or [None])[0]
+
+
 def day_of(state, d=START, seed="t"):
   return G.Day(WORLD, state, d, random.Random(seed))
 
@@ -919,7 +924,7 @@ class PartyBattleTest(unittest.TestCase):
         {"id": "lifeblood_charm", "skill": "stat_atk"},
         {"id": "soaring_leaf_charm", "skill": "antidote"},
       ]  # 同じ ★ でどちらも追加スキル付きなら、ID の順で延命の御守がふだんの御守
-      self.assertNotEqual(G.worn(WORLD, state)["accessory"]["skill"], "antidote")  # ふだんは毒よけではない
+      self.assertNotEqual(extra(G.worn(WORLD, state)["accessory"]), "antidote")  # ふだんは毒よけではない
       day = day_of(state, seed=seed)
       self.assertTrue(day.battle(dict(WORLD["monsters"]["venom_moth"])))
       self.assertFalse(any("毒で HP" in e for e in day.events), day.events)
@@ -1305,13 +1310,14 @@ class PartyQuestTest(unittest.TestCase):
             item = self.world["items"][obtained["id"]]
             self.assertEqual(item["rarity"], "epic")
             self.assertIn(town, item["towns"])
-            fixed, skill = G.equipment_skills(self.world, obtained)
+            fixed, extras = G.equipment_skills(self.world, obtained)
             self.assertEqual(fixed, item["fixed_skill"])
-            if kind == "boss":
-              self.assertEqual(self.world["skills"][skill]["slot"], item["slot"])
-              self.assertNotEqual(obtained["skill"], fixed)
+            if kind == "boss":  # 主の武具には、追加スキルが 1 つ付いて出る
+              self.assertEqual(len(extras), 1)
+              self.assertTrue(W.skill_fits(self.world["skills"][extras[0]], item["slot"]))
+              self.assertNotEqual(extras[0], fixed)
             else:
-              self.assertIsNone(skill)
+              self.assertEqual(extras, [])
 
   def test_all_down_means_everyone_falls(self):
     self.world["season"]["combat"]["monsters"]["elite"]["mult"].update(vit=100, atk=100)  # 必ず負ける大物
@@ -2864,7 +2870,7 @@ class PersonalityTest(unittest.TestCase):
       state.pop("storage")
       G.save_state(state, path)
       loaded = G.load_state(WORLD, path, "h1")
-    self.assertEqual(loaded["inventory"], [{"id": "iron_sword", "skill": None}] * 2)
+    self.assertEqual(loaded["inventory"], [{"id": "iron_sword", "skills": []}] * 2)
     self.assertEqual(loaded["storage"], [])
 
   def test_potion_is_used_below_the_rate_and_zero_hp_falls(self):
@@ -3125,8 +3131,8 @@ class PersonalityTest(unittest.TestCase):
 
 
 def gear(*pairs):
-  """装備の一覧（(ID, スキル) の組から）。"""
-  return [{"id": i, "skill": k} for i, k in pairs]
+  """装備の一覧（(ID, 追加スキルか None) の組から。#484 の形式）。"""
+  return [{"id": i, "skills": [k] if k else []} for i, k in pairs]
 
 
 class SkillTest(unittest.TestCase):
@@ -3156,7 +3162,7 @@ class SkillTest(unittest.TestCase):
     brave["hero"]["gold"] = 10_000
     day = day_of(brave)
     day.smith(brave["place"])
-    self.assertIsNotNone(G.carried(brave)[0]["skill"])
+    self.assertIsNotNone(extra(G.carried(brave)[0]))
     self.assertEqual(brave["hero"]["gold"], 10_000 - price)
     self.assertIn("鍛冶屋", day.events[-1])
     day.smith(brave["place"])  # 1 日 1 回まで
@@ -3168,17 +3174,17 @@ class SkillTest(unittest.TestCase):
         poor["inventory"] = gear(("steel_sword", None))
         poor["hero"]["gold"] = gold
         day_of(poor).smith(poor["place"])
-        self.assertEqual(G.carried(poor)[0]["skill"] is not None, done)
+        self.assertEqual(extra(G.carried(poor)[0]) is not None, done)
     careful = with_personality("careful")  # ★★★ 以上なので、★★ には付けない
     careful["inventory"] = gear(("steel_sword", None))
     careful["hero"]["gold"] = 10_000
     day_of(careful).smith(careful["place"])
-    self.assertIsNone(G.carried(careful)[0]["skill"])
+    self.assertIsNone(extra(G.carried(careful)[0]))
     common = with_personality("brave")  # ★ にはスキルを付けない
     common["inventory"] = gear(("iron_sword", None))
     common["hero"]["gold"] = 10_000
     day_of(common).smith(common["place"])
-    self.assertIsNone(G.carried(common)[0]["skill"])
+    self.assertIsNone(extra(G.carried(common)[0]))
 
   def test_bando_legendary_forge_uses_stones_and_gold_once_per_day(self):
     state = G.new_state(WORLD, "forge-test")
@@ -3193,7 +3199,7 @@ class SkillTest(unittest.TestCase):
     self.assertEqual(len(G.carried(state)), 1)
     forged = G.carried(state)[0]
     self.assertEqual(WORLD["items"][forged["id"]]["rarity"], "legendary")
-    self.assertIsNone(forged["skill"])
+    self.assertIsNone(extra(forged))
     self.assertEqual(WORLD["items"][forged["id"]]["forge_town"], "odawara")
     resumed = day_of(state)  # 同じ日付で Day を作り直しても、保存済みの生成済み記録を使う
     resumed.forge_legendary("odawara")
@@ -3277,18 +3283,78 @@ class SkillTest(unittest.TestCase):
     day = G.Day(world, brave, START, random.Random(0))
     with mock.patch.object(day.rng, "choice", return_value="hunter"):
       day.smith(brave["place"])
-    skills = {x["id"]: x["skill"] for x in G.carried(brave)}
+    skills = {x["id"]: extra(x) for x in G.carried(brave)}
     self.assertEqual(skills, {"x_epic_sword": "pierce", "steel_sword": "hunter"})  # 優先スキルの剣は変えず、次の剣に
     self.assertNotIn("（優先スキル）", day.events[-1])
     day.smithed = False  # 次の日: 優先スキルでない手柄の刀は、また付け直す
     with mock.patch.object(day.rng, "choice", return_value="sever"):
       day.smith(brave["place"])
-    self.assertEqual({x["id"]: x["skill"] for x in G.carried(brave)}["steel_sword"], "sever")
+    self.assertEqual({x["id"]: extra(x) for x in G.carried(brave)}["steel_sword"], "sever")
     self.assertIn("（優先スキル）", day.events[-1])
     day.smithed = False  # 全部に優先スキルが付いたら、もう付けない
     gold = brave["hero"]["gold"]
     day.smith(brave["place"])
     self.assertEqual(brave["hero"]["gold"], gold)
+
+  def test_smith_fills_two_slots_of_legendary_gear(self):
+    """★★★★ は追加スキルが 2 つ。空いている枠から付け、優先スキルでない枠を先に付けたほうから付け直す（#484）。"""
+    brave = with_personality("brave")
+    brave["style"] = "kibaori"  # 武器の優先スキル: 鎧通し・断ち切り
+    brave["inventory"] = gear(("gengaku_odachi", None))  # 玄岳の大太刀（固定 受け太刀）
+    brave["hero"]["gold"] = 100_000
+    sword = G.carried(brave)[0]
+    day = G.Day(WORLD, brave, START, random.Random(0))
+
+    def smith(skill):
+      day.smithed = False
+      with mock.patch.object(day.rng, "choice", return_value=skill) as choose:
+        day.smith(brave["place"])
+      return choose.call_args.args[0] if choose.call_args else None
+
+    smith("hunter")  # 1 つ目の空き
+    pool = smith("combo")  # 2 つ目の空き。固定スキルと付いているスキルは候補にない（重ねない）
+    self.assertNotIn("parry", pool)
+    self.assertNotIn("hunter", pool)
+    self.assertEqual(G.equipment_skills(WORLD, sword), ("parry", ["hunter", "combo"]))
+    smith("pierce")  # 空きがないので、優先スキルでない枠のうち先に付けた手柄を付け直す
+    self.assertEqual(sword["skills"], ["pierce", "combo"])
+    self.assertIn("（優先スキル）", day.events[-1])
+    smith("sever")  # 鎧通しは残し、二の太刀を付け直す
+    self.assertEqual(sword["skills"], ["pierce", "sever"])
+    self.assertEqual(G.prefer_index(WORLD, brave, sword), 0)  # いちばん前の優先スキル（鎧通し）の順
+    gold = brave["hero"]["gold"]
+    self.assertIsNone(smith("combo"))  # 2 つとも優先スキルになったら、もう付けない
+    self.assertEqual(brave["hero"]["gold"], gold)
+    self.assertEqual(
+      G.equipment_skill_note(WORLD, sword), "〔固定 受け太刀〕〔追加 鎧通し〕〔追加 断ち切り〕"
+    )  # 日誌・サイトに 2 つ出る
+
+  def test_old_single_skill_format_is_read_and_trimmed(self):
+    """前の形式（"skill": X か null）を読み、珍しさの数を超えた追加スキルと、消えたスキルは外す（#484）。"""
+    with tempfile.TemporaryDirectory() as d:
+      path = Path(d) / "h1.json"
+      state = G.new_state(WORLD, "h1")
+      state["inventory"] = [{"id": "steel_sword", "skill": "crit_art"}, {"id": "iron_helm", "skill": None}]
+      state["storage"] = [
+        {"id": "gengaku_odachi", "skills": ["crit_art", "gone", "combo", "pierce"]},  # ★★★★ は 2 つまで
+        {"id": "cross_spear", "skills": ["combo", "crit_art"]},  # ★★★ は 1 つまで
+        {"id": "gengaku_odachi", "skills": ["parry", "parry", ["x"], "combo"]},  # 固定と同じ・壊れた値は先に外す
+      ]
+      G.save_state(state, path)
+      loaded = G.load_state(WORLD, path, "h1")
+    self.assertEqual(
+      loaded["inventory"], [{"id": "steel_sword", "skills": ["crit_art"]}, {"id": "iron_helm", "skills": []}]
+    )
+    self.assertEqual(
+      loaded["storage"],
+      [
+        {"id": "gengaku_odachi", "skills": ["crit_art", "combo"]},
+        {"id": "cross_spear", "skills": ["combo"]},
+        {"id": "gengaku_odachi", "skills": ["combo"]},
+      ],
+    )
+    day = day_of(loaded)  # そのまま進められる
+    day.smith(loaded["place"])
 
   def test_treasure_gold_is_a_fixed_range(self):
     state = with_personality("brave")
@@ -3323,7 +3389,7 @@ class SkillTest(unittest.TestCase):
     quest = {"type": "hunt", "monster": poison["id"]}
     day = day_of(state)
     day.arrange(state["place"], quest)
-    self.assertEqual(G.carried(state)[0]["skill"], "antidote")  # 毒の物の怪の討伐なので、毒よけの頭の品を持つ
+    self.assertEqual(extra(G.carried(state)[0]), "antidote")  # 毒の物の怪の討伐なので、毒よけの頭の品を持つ
 
   def test_review_fixes(self):
     # ふだん着ける装備は ★ の多いもの。★ が同じなら、流派の優先スキルの付いたもの
@@ -3332,7 +3398,7 @@ class SkillTest(unittest.TestCase):
     state["inventory"] = gear(("crimson_grass_charm", None), ("lifeblood_charm", "potion_saver"))
     self.assertEqual(G.worn(WORLD, state)["accessory"]["id"], "crimson_grass_charm")  # ★★ を先に
     state["inventory"] = gear(("silkvine_charm", None), ("silkvine_charm", "potion_saver"))
-    self.assertEqual(G.worn(WORLD, state)["accessory"]["skill"], "potion_saver")
+    self.assertEqual(extra(G.worn(WORLD, state)["accessory"]), "potion_saver")
     state["inventory"] = gear(("silkvine_charm", "haggle"))
     self.assertEqual(day_of(state).price(100), 90)
     # 鍛冶屋は、蔵の装備には付けない
@@ -3340,7 +3406,7 @@ class SkillTest(unittest.TestCase):
     state["inventory"], state["storage"] = [], gear(("steel_sword", None))
     state["hero"]["gold"] = 10_000
     day_of(state).smith(state["place"])
-    self.assertIsNone(G.stored(state)[0]["skill"])
+    self.assertIsNone(extra(G.stored(state)[0]))
     self.assertEqual(state["hero"]["gold"], 10_000)
     # 店は、蔵のもっと強い品より弱い品を買わない
     state = with_personality("brave")
@@ -3379,7 +3445,7 @@ class SkillTest(unittest.TestCase):
     careful["hero"]["gold"] = 10_000
     day = day_of(careful)
     day.smith(careful["place"])
-    self.assertEqual(G.carried(careful)[0]["skill"], "antidote")
+    self.assertEqual(extra(G.carried(careful)[0]), "antidote")
 
   def test_battle_skills(self):
     state = with_personality("brave")
@@ -3417,11 +3483,11 @@ class SkillTest(unittest.TestCase):
     state["inventory"] = gear(("cross_spear", "pierce"))
     day = day_of(state)
     obtained = state["inventory"][0]
-    self.assertEqual(G.equipment_skills(WORLD, obtained), ("pierce", None))
+    self.assertEqual(G.equipment_skills(WORLD, obtained), ("pierce", []))
     with mock.patch.object(day.rng, "choice", return_value="combo") as choose:
       day.smith(TOWN)
     self.assertNotIn("pierce", choose.call_args.args[0])
-    self.assertEqual(G.equipment_skills(WORLD, obtained), ("pierce", "combo"))
+    self.assertEqual(G.equipment_skills(WORLD, obtained), ("pierce", ["combo"]))
     self.assertTrue(day.smithed)
 
   def test_money_and_travel_skills(self):
