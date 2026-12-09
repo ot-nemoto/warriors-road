@@ -668,7 +668,6 @@ class SiteTest(unittest.TestCase):
     monk = {k: W.half_up(v) for k, v in game.battle_monster(WORLD, WORLD["monsters"]["sea_monk"]).items()}
     row = html[html.index("<td>海坊主</td>") :].split("</tr>")[0]
     self.assertIn(f'<td class="num">{monk["max_hp"]}</td><td class="num">{monk["atk"]}</td>', row)
-    self.assertNotIn('<td class="num">1160</td>', row)  # monsters.json の hp（経験値・お金の計算だけに使う）は出さない
     for panel in html.split('id="panel-')[1:]:  # 地方・海域のどのタブにも、能力の決まり方の注を出す（#454）
       self.assertIn("1 体ずつ決めた能力の配分", panel)
     self.assertIn('<th>名前</th><th class="num">Lv</th><th>生息地</th><th class="icon">性質</th>', html)

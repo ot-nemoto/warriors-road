@@ -1479,7 +1479,7 @@ class TraitTest(unittest.TestCase):
     state["hero"]["potions"] = potions
     if hp is not None:
       state["hero"]["hp"] = hp
-    monster = dict(WORLD["monsters"]["wild_dog"], dex=0) | ({"trait": trait} if trait else {})
+    monster = dict(WORLD["monsters"]["wild_dog"]) | ({"trait": trait} if trait else {})
     day = day_of(state, seed=seed)
     return day.battle(monster), state, day
 
@@ -1506,7 +1506,7 @@ class TraitTest(unittest.TestCase):
     state = G.new_state(world)
     state["hero"]["gold"] = 100
     day = G.Day(world, state, START, random.Random("t"))
-    self.assertTrue(day.battle(dict(world["monsters"]["wild_dog"], dex=0, trait="thief")))
+    self.assertTrue(day.battle(dict(world["monsters"]["wild_dog"], trait="thief")))
     self.assertTrue(any("7文盗まれた" in e for e in day.events), day.events)
 
   def test_thief_can_steal_gold(self):
