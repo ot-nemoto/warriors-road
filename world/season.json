@@ -55,7 +55,7 @@
   "storage_cap": 5,
   "element_rates": {"strong": 1.3, "weak": 0.8},
   "item_points": {"weights": {"vit": 1, "atk": 1, "def": 1, "spd": 1, "dex": 1, "eva": 1, "ki": 1}, "element": 1, "max": {"common": 1, "rare": 2, "epic": 2, "legendary": 3}},
-  "monster_reward": {"weights": {"hp": 1, "atk": 4, "def": 4, "spd": 2, "dex": 2}, "exp_divisor": 700, "gold_rate": 0.75},
+  "monster_reward": {"exp_base": 0.4444, "exp_shift": 3.3, "exp_power": 1.74, "elite_exp": 3126, "boss_exp": 5988, "gold_rate": 0.75},
   "hero_traits": {
     "versatile": {"name": "自在", "text": "どの能力も少しずつ強い（戦いでは、すべての能力 × 1.03）", "mult": {"vit": 1.03, "atk": 1.03, "def": 1.03, "spd": 1.03, "dex": 1.03, "eva": 1.03, "ki": 1.03}},
     "sturdy": {"name": "頑丈", "text": "打たれ強い（戦いでは、体力 × 1.19）", "strong_stat": "vit", "mult": {"vit": 1.19}},
