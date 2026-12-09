@@ -91,9 +91,6 @@ STRONG = {
   "id": "x",
   "name": "魔王",
   "level": 30,
-  "hp": 999,
-  "atk": 99,
-  "def": 50,
   "exp": 1,
   "gold": 1,
   "terrain": "plain",
@@ -804,7 +801,7 @@ class AfterBattleTraitTest(unittest.TestCase):
     return day_of(state, d=today, seed=seed)
 
   def foe(self, trait):
-    return dict(WORLD["monsters"]["wild_dog"], hp=5, atk=1, trait=trait)
+    return dict(WORLD["monsters"]["wild_dog"], trait=trait)
 
   def road_fight(self, day, trait, stroll=False, go=False, kind="battle", run=None, **kw):
     """道の出来事で、trait の弱い物の怪と必ず戦う（kind は出来事の種類）。go なら、となりの町への道に出て 1 行動進む
@@ -913,7 +910,7 @@ class PartyBattleTest(unittest.TestCase):
       self.assertIsNone(day.gear)
 
   def test_only_the_one_who_finishes_gets_the_inspiration_bonus(self):
-    boss = dict(WORLD["monsters"]["den_lord"], hp=600)
+    boss = WORLD["monsters"]["den_lord"]
     days = self.party(3, seed="i")
     for d in days:  # 悟り: とどめの一撃が会心なら経験値が増える
       d.state["inventory"] = [{"id": "iron_sword", "skill": "inspiration"}]
@@ -954,7 +951,7 @@ class PartyBattleTest(unittest.TestCase):
     self.assertLess(solo, wins)  # 3 人のほうが勝ちやすい
 
   def test_monster_attacks_everyone_and_all_down_is_a_loss(self):
-    boss = dict(WORLD["monsters"]["den_lord"], hp=5000, atk=200)
+    boss = WORLD["monsters"]["den_lord"]
     days = self.party(3, potions=0)
     self.assertFalse(G.party_battle(days, boss))
     for d in days:  # 全員が倒れるまで戦う（物の怪はみんなを攻撃する）
@@ -1018,9 +1015,8 @@ class PartyQuestTest(unittest.TestCase):
       self.assertEqual(e["reward"]["gold"], gold["elite"], town)
     umi = self.world["monsters"]["sea_monk"]
     self.assertEqual(
-      (umi["name"], umi["level"], umi["hp"], umi["atk"], umi["def"], umi["spd"], umi["dex"], umi["terrain"]),
-      ("海坊主", 13, 1390, 60, 10, 12, 22, "sea"),  # 丸薬の決め方を変えたので、HP と器用さで決め直した（#433）
-    )
+      (umi["name"], umi["level"], umi["terrain"]), ("海坊主", 13, "sea")
+    )  # 戦いの能力は Lv と battle から作る（#454）。昔の hp などは消した（#459）
     self.assertNotIn("element", umi)
     self.assertNotIn("trait", umi)
     for town in want:  # 大物の ★★★ 武具は、坂東の 4 町で同じ 4 種
@@ -1985,10 +1981,6 @@ class BattleDepthTest(unittest.TestCase):
       "id": "x",
       "name": "試し",
       "level": 2,
-      "hp": 30,
-      "atk": 1,
-      "def": 0,
-      "spd": 6,
       "exp": 1,
       "gold": 0,
       "terrain": "plain",
@@ -2014,7 +2006,7 @@ class BattleDepthTest(unittest.TestCase):
     self.assertEqual(G.equipment(WORLD, state)["weapon"], "x_heavy")
     self.assertEqual(day.pick_weapon(self.monster(element="ice"))[0], "x_lance")  # 雷は氷に強い
     self.assertEqual(day.pick_weapon(self.monster())[0], "x_heavy")
-    day.battle(self.monster(element="ice", hp=1))
+    day.battle(self.monster(element="ice"))
     self.assertIn("騎兵の槍で弱点を突いた", day.events[-1])
 
   def test_speed_follows_the_weapon_in_hand(self):
@@ -2053,13 +2045,13 @@ class BattleDepthTest(unittest.TestCase):
     self.assertEqual(G.attack_element(WORLD, "x_lance", "crimson_grass_charm"), "thunder")  # 属性の武器なら、武器の属性
     _, rate, _, _ = day.pick_weapon(self.monster(element="thunder"))
     self.assertEqual(rate, WORLD["season"]["element_rates"]["strong"])  # 炎は雷に強い
-    day.battle(self.monster(element="thunder", hp=1))
+    day.battle(self.monster(element="thunder"))
     self.assertIn("（弱点を突いた）", day.events[-1])
     state["inventory"] = [
       x for x in G.carried(state) if x["id"] != "iron_sword"
     ]  # 素手で弱点を突いても、名前を出さない（落ちない）
     day = day_of(state)
-    day.battle(self.monster(element="thunder", hp=1))
+    day.battle(self.monster(element="thunder"))
     self.assertIn("（弱点を突いた）", day.events[-1])
 
   def test_elemental_accessory_is_worn_unless_the_foe_resists(self):
@@ -2088,7 +2080,7 @@ class BattleDepthTest(unittest.TestCase):
     _, rate, held, acc = day.pick_weapon(self.monster(element="thunder"))  # 雷の相手: その戦いだけ着け替える
     self.assertEqual((acc, rate), ("x_flame_charm", WORLD["season"]["element_rates"]["strong"]))
     self.assertEqual(held["dex"], G.stats(WORLD, state, gear=False)["dex"])  # その戦いは千手の御守の器 +2 がない
-    day.battle(self.monster(element="thunder", hp=1))
+    day.battle(self.monster(element="thunder"))
     self.assertIn("（試しの炎の御守で弱点を突いた）", day.events[-1])
     for enemy in ("ice", "flame", None):  # 弱点を突けない相手では、ふだんの御守のまま
       _, rate, _, acc = day.pick_weapon(self.monster(element=enemy))
@@ -2106,9 +2098,9 @@ class BattleDepthTest(unittest.TestCase):
     state["inventory"] = {"x_lance": 1, "soaring_leaf_charm": 1, "crimson_grass_charm": 1}  # 雷の武器と炎の御守
     day = day_of(state)
     # 氷: 雷の槍で突く。攻める属性は槍の雷なので、炎の御守はふだんのまま（効き目は同じ）
-    weapon, _, _, acc = day.pick_weapon(self.monster(element="ice", spd=4))
+    weapon, _, _, acc = day.pick_weapon(self.monster(element="ice"))
     self.assertEqual((weapon, acc), ("x_lance", "crimson_grass_charm"))
-    day.battle(self.monster(element="ice", spd=4, hp=1))
+    day.battle(self.monster(element="ice"))
     self.assertNotIn("御守で弱点", day.events[-1])  # 弱点を突いたのは槍（ふだんの武器）
     self.assertIn("弱点を突いた", day.events[-1])
 
