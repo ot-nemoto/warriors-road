@@ -1,13 +1,39 @@
 {
   "start": null,
   "months": 3,
-  "hero": {"max_hp": 30, "gold": 60, "potions": 1},
-  "level_up": {"hp": 8, "exp_base": 10, "exp_power": 1.5, "steep_from": 11, "steep_rate": 1.05},
+  "hero": {"gold": 60, "potions": 1},
+  "level_up": {"exp_base": 10, "exp_power": 1.5, "steep_from": 11, "steep_rate": 1.05},
   "growth": {
-    "atk": [6, 8, 10, 12, 14, 16, 17, 19, 21, 22, 23, 24, 26, 27, 28, 28, 29, 29, 30, 30],
-    "def": [6, 6, 7, 7, 8, 8, 9, 10, 12, 13, 14, 15, 17, 19, 20, 22, 24, 26, 28, 30],
-    "spd": [6, 6, 7, 8, 9, 10, 12, 13, 15, 17, 19, 21, 23, 24, 26, 27, 28, 29, 30, 30],
-    "dex": [6, 7, 9, 10, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 24, 25, 26, 27, 29, 30]
+    "vit": [12, 13.06, 14.22, 15.47, 16.84, 18.33, 19.95, 21.71, 23.63, 25.72, 27.99, 30.47, 33.16, 36.09, 39.28, 42.76, 46.54, 50.65, 55.13, 60],
+    "atk": [12, 13.06, 14.22, 15.47, 16.84, 18.33, 19.95, 21.71, 23.63, 25.72, 27.99, 30.47, 33.16, 36.09, 39.28, 42.76, 46.54, 50.65, 55.13, 60],
+    "def": [12, 13.06, 14.22, 15.47, 16.84, 18.33, 19.95, 21.71, 23.63, 25.72, 27.99, 30.47, 33.16, 36.09, 39.28, 42.76, 46.54, 50.65, 55.13, 60],
+    "spd": [12, 13.06, 14.22, 15.47, 16.84, 18.33, 19.95, 21.71, 23.63, 25.72, 27.99, 30.47, 33.16, 36.09, 39.28, 42.76, 46.54, 50.65, 55.13, 60],
+    "dex": [12, 13.06, 14.22, 15.47, 16.84, 18.33, 19.95, 21.71, 23.63, 25.72, 27.99, 30.47, 33.16, 36.09, 39.28, 42.76, 46.54, 50.65, 55.13, 60],
+    "eva": [12, 13.06, 14.22, 15.47, 16.84, 18.33, 19.95, 21.71, 23.63, 25.72, 27.99, 30.47, 33.16, 36.09, 39.28, 42.76, 46.54, 50.65, 55.13, 60],
+    "ki": [12, 13.06, 14.22, 15.47, 16.84, 18.33, 19.95, 21.71, 23.63, 25.72, 27.99, 30.47, 33.16, 36.09, 39.28, 42.76, 46.54, 50.65, 55.13, 60]
+  },
+  "combat": {
+    "coef": {"damage": 0.25, "spread": 0.5, "hp_per_vit": 10, "crit_mult": 2.25, "crit_base": 0.05, "crit_low_pow": 5, "crit_k": 6.46, "crit_pow": 2.0, "crit_max": 0.9, "evade_base": 0.1, "evade_max": 0.6, "extra_k": 5.24, "extra_pow": 2.0, "fatigue_acts": 12, "fatigue_pow": 2.0},
+    "monsters": {
+      "road": {
+        "level_offset": 0,
+        "mult": {"vit": 0.23, "atk": 0.855},
+        "forms": {
+          "standard": {"name": "標準", "text": "癖のない物の怪", "mult": {"atk": 1.019}},
+          "sturdy": {"name": "堅牢", "text": "硬いが、攻撃は軽い", "mult": {"def": 1.5, "atk": 0.685}},
+          "long": {"name": "長期戦", "text": "HP が多く、攻撃は軽い。長い戦いになる", "mult": {"vit": 2, "atk": 0.514}},
+          "swift": {"name": "俊敏", "text": "素早く何度も動くが、攻撃は軽い", "mult": {"spd": 1.5, "atk": 0.515}},
+          "skilled": {"name": "技巧", "text": "器用で、攻撃の数が多いが、1 回は軽い", "mult": {"dex": 1.5, "atk": 0.482}},
+          "evasive": {"name": "回避", "text": "攻撃をかわしやすいが、攻撃は軽い", "mult": {"eva": 1.5, "atk": 0.672}},
+          "tenacious": {"name": "粘り", "text": "HP が多く疲れにくいが、攻撃はとても軽い", "mult": {"vit": 2, "ki": 2, "atk": 0.326}},
+          "winded": {"name": "息切れ", "text": "HP は多いが、すぐ疲れる", "mult": {"vit": 2, "ki": 0.5, "atk": 1.055}},
+          "sluggish": {"name": "鈍重", "text": "動きは遅いが、一撃が重い", "mult": {"spd": 0.6, "atk": 2.011}},
+          "short": {"name": "短期戦", "text": "HP は少ないが、一撃が重い。すぐ終わる戦いになる", "mult": {"vit": 0.5, "atk": 1.97}}
+        }
+      },
+      "elite": {"level_offset": 2, "mult": {"vit": 1.156, "atk": 10.527}},
+      "boss": {"level_offset": 2, "mult": {"vit": 2.31, "atk": 11.104}}
+    }
   },
   "max_level": 20,
   "potion": {"price": 15, "heal_rate": 0.5, "keep": 3, "buy": 2},
@@ -28,16 +54,17 @@
   "carry": {"weapon": 1, "helmet": 1, "shield": 1, "accessory": 1},
   "storage_cap": 5,
   "element_rates": {"strong": 1.3, "weak": 0.8},
-  "item_points": {"weights": {"hp": 0.2, "atk": 1, "def": 0.5, "spd": 0.5, "dex": 0.2}, "element": 1, "max": {"common": 1, "rare": 2, "epic": 2, "legendary": 3}},
-  "monster_reward": {"weights": {"hp": 1, "atk": 4, "def": 4, "spd": 2, "dex": 2}, "exp_divisor": 700, "gold_rate": 0.75},
-  "critical": {"dex_divisor": 150, "multiplier": 3},
+  "item_points": {"weights": {"vit": 1, "atk": 1, "def": 1, "spd": 1, "dex": 1, "eva": 1, "ki": 1}, "element": 2, "max": {"common": 2, "rare": 4, "epic": 4, "legendary": 6}},
+  "monster_reward": {"exp_base": 0.4444, "exp_shift": 3.3, "exp_power": 1.74, "elite_exp": 3126, "boss_exp": 5988, "gold_rate": 0.75},
   "hero_traits": {
-    "strong": {"name": "怪力", "text": "攻撃の伸びが 1.25 倍。そのかわり HP の伸びが 0.7 倍（打たれ弱い）", "strong_stat": "atk", "weak_stat": "hp", "growth": {"atk": 1.25, "hp": 0.7}},
-    "sturdy": {"name": "頑丈", "text": "HP の伸びが 1.375 倍（レベルアップで +11）。そのかわり攻撃の伸びが 0.9 倍", "strong_stat": "hp", "weak_stat": "atk", "growth": {"hp": 1.375, "atk": 0.9}},
-    "guard": {"name": "鉄壁", "text": "防御の伸びが 1.25 倍", "strong_stat": "def", "growth": {"def": 1.25}},
-    "swift": {"name": "俊足", "text": "素早さの伸びが 1.25 倍", "strong_stat": "spd", "growth": {"spd": 1.25}},
-    "skilled": {"name": "技巧", "text": "器用さの伸びが 1.25 倍（会心の一撃が出やすい）", "strong_stat": "dex", "growth": {"dex": 1.25}},
-    "lucky": {"name": "強運", "text": "通常の依頼の達成報告で★★武具が出なかったとき、もう 1 度だけ引き直す（能力は伸びない）", "luck": true}
+    "versatile": {"name": "自在", "text": "どの能力も少しずつ強い（戦いでは、すべての能力 × 1.03）", "mult": {"vit": 1.03, "atk": 1.03, "def": 1.03, "spd": 1.03, "dex": 1.03, "eva": 1.03, "ki": 1.03}},
+    "sturdy": {"name": "頑丈", "text": "打たれ強い（戦いでは、体力 × 1.19）", "strong_stat": "vit", "mult": {"vit": 1.19}},
+    "strong": {"name": "怪力", "text": "攻撃が強い（戦いでは、攻撃 × 1.2）", "strong_stat": "atk", "mult": {"atk": 1.2}},
+    "guard": {"name": "鉄壁", "text": "守りが固い（戦いでは、防御 × 1.19）", "strong_stat": "def", "mult": {"def": 1.19}},
+    "swift": {"name": "俊足", "text": "速く動き、手数が多い（戦いでは、素早さ × 1.2）", "strong_stat": "spd", "mult": {"spd": 1.2}},
+    "skilled": {"name": "技巧", "text": "会心の一撃が出やすい（戦いでは、器用さ × 1.19）", "strong_stat": "dex", "mult": {"dex": 1.19}},
+    "elusive": {"name": "空蝉", "text": "攻撃をかわしやすい（戦いでは、見切り × 1.19）", "mult": {"eva": 1.19}},
+    "steadfast": {"name": "不屈", "text": "長い戦いでも疲れにくい（戦いでは、気力 × 1.19）", "mult": {"ki": 1.19}}
   },
   "personality_types": {
     "prep": {"careful": {"name": "用心", "inn_below": 0.7, "potion_below": 0.5}, "normal": {"name": "並", "inn_below": 0.5, "potion_below": 0.3}, "endure": {"name": "粘り", "inn_below": 0.3, "potion_below": 0.2}, "inn": {"name": "宿頼み", "inn_below": 0.7, "potion_below": 0.2}, "potion": {"name": "薬頼み", "inn_below": 0.3, "potion_below": 0.5}},

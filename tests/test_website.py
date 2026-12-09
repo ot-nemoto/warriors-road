@@ -290,19 +290,21 @@ class SiteTest(unittest.TestCase):
     charm = html.split("不動の御守")[1].split("</tr>")[0]  # ★★不動の御守（炎属性）
     self.assertIn('<td><a class="pill" href="towns.html#kofu">🏯 甲府</a></td>', charm)  # 依頼を出す町
     self.assertIn('<td class="icon"><span class="tag">炎属性</span></td>', charm)  # 属性の列（枠の札）
-    head = '<th class="num">HP</th><th class="num">攻</th><th class="num">防</th><th class="num">速</th><th class="num">器</th>'
+    head = "".join(f'<th class="num">{n}</th>' for n in ("体", "攻", "防", "速", "器", "見", "気"))
     self.assertIn(head + '<th class="num">値段</th><th>入手方法</th>', html)  # 能力ごとの列
     header = html.split("<th>名前</th>")[1].split("</tr>")[0]  # 表の見出しの行
     self.assertNotIn("性能", header)
     self.assertNotIn("手に入れ方", header)
-    axe = html.split("<td>鉞")[1].split("</tr>")[0]  # 攻+2・速-2、開放した 8 町の店で売っている
-    self.assertIn('<td class="num zero">0</td><td class="num">+2</td><td class="num zero">0</td>', axe)
+    axe = html.split("<td>鉞")[1].split("</tr>")[0]  # 攻+4・速-2、開放した 8 町の店で売っている
+    self.assertIn('<td class="num zero">0</td><td class="num">+4</td><td class="num zero">0</td>', axe)
     self.assertIn('<td class="num minus">-2</td>', axe)  # マイナスは赤字
+    helm = html.split("<td>編笠")[1].split("</tr>")[0]  # 防+1・速+1
+    self.assertIn('<td class="num">+1</td><td class="num">+1</td>', helm)
     self.assertEqual(axe.count('class="pill"'), 8)  # 買える店
     self.assertNotIn("依頼の報酬", html)  # 入手方法の補足の文は出さない
     self.assertNotIn("宝箱", html)
     self.assertIn(
-      '<th>名前</th><th>固定スキル</th><th class="icon">属性</th><th class="num">HP</th>', html
+      '<th>名前</th><th>固定スキル</th><th class="icon">属性</th><th class="num">体</th>', html
     )  # 特産の列はない
     self.assertNotIn("特産", html)
     sword = html.split("<td>打刀")[1].split("</tr>")[0]
@@ -475,6 +477,9 @@ class SiteTest(unittest.TestCase):
     for h, _ in entries:  # もののふの一覧（詳細のページへのリンク）
       self.assertIn(f'<a href="heroes/{h["id"]}.html">{h["name"]}</a>', html)
     self.assertIn("流派: ", html)  # 性格と並べて流派も出す（#414）
+    st = game.shown_stats(WORLD, entries[0][1])[0]
+    self.assertIn(view.stat_line(st), html)  # 7 つの能力を短い名前で（#449）
+    self.assertRegex(html, r"体\d+ 攻\d+ 防\d+ 速\d+ 器\d+ 見\d+ 気\d+")
     self.assertNotIn("<h2>もののふたち</h2>", website.build_ranking(WORLD, entries, today))  # 番付からは移した
     self.assertIn("まだもののふがいません", website.build_heroes(WORLD, [], today))
 
@@ -651,8 +656,20 @@ class SiteTest(unittest.TestCase):
     self.assertLess(south.index("<td>送り犬</td>"), south.index("<td>鎧猪</td>"))  # Lv の順
     self.assertIn('<td class="icon"><span class="tag">群れ</span></td>', south)  # 性質は名前だけの枠の札
     self.assertNotIn("数が多く", south)  # 性質の説明は出さない
-    self.assertIn('<th class="icon">属性</th><th class="num">HP</th>', html)
-    self.assertIn('<th class="num">速</th><th class="num">器</th><th class="num">EXP</th>', html)  # 器用さ
+    self.assertIn('<th class="icon">属性</th><th>形</th><th class="num">HP</th>', html)
+    dog = html[html.index("<td>送り犬</td>") :].split("</tr>")[0]  # 道の物の怪は形の名前（#453）
+    self.assertIn("<td>息切れ</td>", dog)
+    self.assertIn("<td></td>", html[html.index("<td>海坊主</td>") :].split("</tr>")[0])  # 大物・主には形がない
+    # 能力は戦いの能力（性質の効果をかける前。#449）。見切り・気力の列もある
+    self.assertIn(
+      '<th class="num">速</th><th class="num">器</th><th class="num">見</th><th class="num">気</th><th class="num">EXP</th>',
+      html,
+    )
+    monk = {k: W.half_up(v) for k, v in game.battle_monster(WORLD, WORLD["monsters"]["sea_monk"]).items()}
+    row = html[html.index("<td>海坊主</td>") :].split("</tr>")[0]
+    self.assertIn(f'<td class="num">{monk["max_hp"]}</td><td class="num">{monk["atk"]}</td>', row)
+    for panel in html.split('id="panel-')[1:]:  # 地方・海域のどのタブにも、能力の決まり方の注を出す（#454）
+      self.assertIn("1 体ずつ決めた能力の配分", panel)
     self.assertIn('<th>名前</th><th class="num">Lv</th><th>生息地</th><th class="icon">性質</th>', html)
     self.assertIn('<td class="icon"><span class="tag">氷属性</span></td>', south)  # 雪狼（武具と同じ枠の札）
     for name in ("雪女", "だいだらぼっち", "大天狗"):  # 大物（長野・甲府の討伐の依頼）も 1 度ずつ
@@ -677,7 +694,7 @@ class SiteTest(unittest.TestCase):
     self.assertIn("<h3>装備のスキル</h3>", html)
     self.assertIn("<h3>持てる数と蔵</h3>", html)
     self.assertIn("鎧通し", html)
-    self.assertIn("会心の倍率を 4 倍にする", html)  # しくみの value は値に置き換える
+    self.assertIn("会心のダメージの倍率 2.25 を 3 にする", html)  # しくみの value は値に置き換える
     self.assertIn("最大 HP の 5% 回復", html)  # HP の割合は %
     self.assertIn("スキルを付ける装備", html)  # 性格の表にスキルの行
     self.assertNotIn("スキルを付ける余裕", html)  # 余裕の倍率はなくした（#408）
@@ -740,6 +757,10 @@ class SiteTest(unittest.TestCase):
     for t in WORLD["traits"].values():  # 物の怪の性質（説明はここだけに出す）
       self.assertIn(website.html_star_icons(f'<td><span class="tag">{t["name"]}</span></td><td>{t["text"]}</td>'), html)
     self.assertIn("相性（左が右に強い）: 炎→雷→氷→炎", html)
+    # 道の物の怪の形（#453）。能力は標準の形と比べた倍率
+    self.assertIn('<td><span class="tag">標準</span></td><td>癖のない物の怪</td><td>-</td>', html)
+    self.assertIn("<td>体 ×2・攻 ×1.04・気 ×0.5</td>", html)  # 息切れ
+    self.assertIn("<td>攻 ×0.67・防 ×1.5</td>", html)  # 堅牢
     self.assertIn(
       '<td><span class="tag">雷属性</span></td><td>紫電鉄</td>', html
     )  # 属性・鉱石（強い・苦手は図で見せる）
@@ -749,22 +770,22 @@ class SiteTest(unittest.TestCase):
     self.assertIn(f'<td class="num">{game.exp_need(WORLD, 1)}</td>', html)  # 次の Lv までの経験値
     self.assertIn("<th>固定スキル</th><th>追加スキル</th>", html)
     self.assertIn('<span class="tag">鎧通し</span>', html)  # スキルも札で囲む
-    self.assertIn("器用さ ÷ 150 の確率で、ダメージが 3 倍", html)
+    self.assertIn("ダメージが 2.25 倍になる", html)  # 会心の一撃（#438）
     self.assertIn("最大 HP の 50% ぶん回復", html)
     self.assertIn("<h3>依頼の進め方</h3>", html)
     self.assertIn("引き返さない。HP が減っても、依頼が終わるか力尽きるまで進む", html)
-    self.assertIn("Lv20 で 182。特性で変わる", html)
+    self.assertIn("最大 HP は体力 × 10", html)
+    self.assertIn("体は Lv1 で 12、Lv20 で 60", html)
     self.assertIn("<h3>物の怪の経験値とお金</h3>", html)
     item = html.split("<h3>武具の強さ</h3>")[1].split("</div></div>")[0]  # 点数の重みと、珍しさごとの点数
-    self.assertIn("<tr><td>HP</td><td>0.2 点</td><td>5</td></tr>", item)
-    self.assertIn("<tr><td>防</td><td>0.5 点</td><td>2</td></tr>", item)
-    self.assertIn("<tr><td>速</td><td>0.5 点</td><td>2</td></tr>", item)
-    self.assertIn("<tr><td>属性</td><td>1 点</td><td>属性 1 つ</td></tr>", item)
-    self.assertIn("例: 鉞（攻 +2・速 -2）は 2 − 1 = 1 点", item)  # マイナスも同じ点数で引く
+    for name in ("体", "攻", "防", "速", "器", "見", "気"):  # どの能力も +1 で 1 点（#439）
+      self.assertIn(f"<tr><td>{name}</td><td>1 点</td><td>1</td></tr>", item)
+    self.assertIn("<tr><td>属性</td><td>2 点</td><td>属性 1 つ</td></tr>", item)  # #462 で 2 点
+    self.assertIn("例: 鉞（攻 +4・速 -2）は 4 − 2 = 2 点", item)  # マイナスも同じ点数で引く
     self.assertIn(
-      website.html_star_icons("<tr><td>★</td><td>1 点まで</td><td>なし</td><td>0</td><td>0</td></tr>"), item
+      website.html_star_icons("<tr><td>★</td><td>2 点まで</td><td>なし</td><td>0</td><td>0</td></tr>"), item
     )
-    for rarity, cap, fixed, price in (("★★", 2, 0, 500), ("★★★", 2, 1, 800), ("★★★★", 3, 1, 1000)):
+    for rarity, cap, fixed, price in (("★★", 4, 0, 500), ("★★★", 4, 1, 800), ("★★★★", 6, 1, 1000)):
       self.assertIn(
         website.html_star_icons(
           f"<tr><td>{rarity}</td><td>{cap} 点まで</td><td>付くことがある（武器・御守）</td>"
@@ -772,49 +793,43 @@ class SiteTest(unittest.TestCase):
         ),
         item,
       )
-    self.assertIn("特性の倍率がかかる前の値。強運のもののふと同じ", html)  # 「ふつうのもののふ」という特性はない
-    levels = html.split('<table class="levels">')[1].split("</table>")[0]  # Lv1〜20 の能力の表
+    self.assertIn("特性の倍率がかかる前の値。特性と装備で変わる", html)
+    levels = html.split('<table class="levels">')[1].split("</table>")[0]  # Lv1〜20 の能力の表（#446）
     self.assertEqual(levels.count('<td class="num">Lv'), 20)
-    self.assertIn('<tr><td class="num">Lv1</td><td class="num">30</td><td class="num">6</td>', levels)
+    row = lambda *v: "<tr>" + "".join(f'<td class="num">{x}</td>' for x in v) + "</tr>"  # noqa: E731
+    self.assertIn(row("Lv1", 120, 12, 12, 12, 12, 12, 12, 12, game.exp_need(WORLD, 1)), levels)  # HP ＝ 体力 × 10
+    self.assertIn(row("Lv20", 600, 60, 60, 60, 60, 60, 60, 60, "—"), levels)  # 最大 Lv は次の経験値なし
+    self.assertIn(row("Lv10", 257, 26, 26, 26, 26, 26, 26, 26, 316), levels)  # 25.72 を四捨五入。次の Lv まで 10×10^1.5
+    # 物の怪の経験値とお金（#455）
+    self.assertIn("0.4444 ×（Lv ＋ 性質の Lv 換算 ＋ 3.3）の 1.74 乗（四捨五入）", html)
     self.assertIn(
-      '<tr><td class="num">Lv20</td><td class="num">182</td><td class="num">30</td><td class="num">30</td>'
-      '<td class="num">30</td><td class="num">30</td><td class="num">—</td></tr>',  # 最大 Lv は次の経験値なし
-      levels,
-    )
-    self.assertIn(
-      '<tr><td class="num">Lv10</td><td class="num">102</td><td class="num">22</td><td class="num">13</td>'
-      '<td class="num">17</td><td class="num">17</td><td class="num">316</td></tr>',  # 次の Lv まで 10×10^1.5
-      levels,
-    )
-    self.assertIn("HP + 攻 × 4 + 防 × 4 + 速 × 2 + 器 × 2", html)
-    self.assertIn(
-      "先手は速 +10・毒は攻 +2・手負いは攻 +3・再生はHP +10・幻は防 +3・金縛りは防 +2・精気吸いはHP +5・化かしは防 +1として数える",
+      "先手 +0.1・毒 +1.3・群れ +0.5・凶暴 +0.4・硬い +0.6・手負い +1.1・再生 +0.8・幻 +0.9・金縛り +0.4・精気吸い +0.8。",
       html,
     )
+    self.assertIn("大物は 3,126、主は 5,988", html)
     # 物の怪の性質のしくみ（logic の value を値にする。#362）
     self.assertIn("<th>しくみ</th>", html)
-    self.assertIn("攻撃 × 1.5（四捨五入）", html)  # 手負い
-    self.assertIn("戦いのはじめの HP の 5% 回復する", html)  # 再生
+    self.assertIn("攻撃 × 1.5</td>", html)  # 手負い
+    self.assertIn("戦いのはじめの HP の 1.5% 回復する", html)  # 再生（小数の % も出す）
     self.assertIn("1 回ごとに 25% の確率で外れる", html)  # 幻
-    self.assertIn("攻撃 × 1.3（四捨五入）、防御 ÷ 2（切り捨て）", html)  # 凶暴（前からある性質にも書く）
+    self.assertIn("攻撃 × 1.3・防御 × 0.8", html)  # 凶暴（前からある性質にも書く）
     # 系統の列はない（#366）。盗みのしくみは、データから作る（#364）
     self.assertIn("<th>性質</th><th>効果</th><th>しくみ</th>", html)
     self.assertIn("<th>スキル</th><th>効果</th><th>しくみ</th>", html)
     self.assertNotIn("<th>系統</th>", html)
     self.assertIn("倒したあと、40% の確率で銭を 5〜20 文盗んで逃げる。倒したときの銭は 1.5 倍", html)
     self.assertIn("性質「盗み」で銭を盗まれる確率を 0% にする", html)  # 盗みよけに数を書き写さない
-    self.assertIn("強さ点 × 強さ点 ÷ 700", html)
     rate = WORLD["traits"]["thief"]["gold_rate"]
     self.assertIn(f"経験値 × 0.75（盗みの物の怪はさらに × {rate:g}）。最後に四捨五入", html)
-    self.assertIn("攻は Lv1 で 6、Lv20 で 30・防は Lv1 で 6", html)  # 能力ごとの値
+    self.assertIn("攻は Lv1 で 12、Lv20 で 60・防は Lv1 で 12", html)  # 能力ごとの値
 
   def test_guide_page_follows_the_data(self):
     world = copy.deepcopy(WORLD)
-    world["season"]["growth"]["def"][-1] = 40  # 防御だけ Lv20 の値を変える
+    world["season"]["growth"]["def"][-1] = 70  # 防御だけ Lv20 の値を変える
     world["elements"]["ice"]["strong"] = "thunder"  # 雷に強い属性が 2 つ、炎に強い属性はなし
     html = website.build_guide(world)
-    self.assertIn("防は Lv1 で 6、Lv20 で 40", html)
-    self.assertIn("攻は Lv1 で 6、Lv20 で 30", html)
+    self.assertIn("防は Lv1 で 12、Lv20 で 70", html)
+    self.assertIn("攻は Lv1 で 12、Lv20 で 60", html)
     self.assertNotIn('aria-label="属性の三すくみ"', html)  # 輪になっていなければ、三すくみの図は出さない
 
   def test_boss_without_an_area_is_in_the_other_group(self):
@@ -840,7 +855,7 @@ class SiteTest(unittest.TestCase):
       "<td>1</td><td>依頼の物の怪の性質に効く対策スキル（固定・追加）がある（依頼を受けているときだけ）</td>", html
     )
     self.assertIn(f"部位ごとに蔵に置けるのは {WORLD['season']['storage_cap']} つまで", html)
-    self.assertIn(website.html_star_icons("<th>通常依頼の達成報告1回</th><th>★★武具</th></tr>"), html)  # 強運は別の判定
+    self.assertIn(website.html_star_icons("<th>通常依頼の達成報告1回</th><th>★★武具</th></tr>"), html)
     self.assertIn(website.html_star_icons("<td>★★</td><td>10%</td></tr>"), html)
 
   def test_guide_shows_loot_when_chests_or_rares_are_disabled(self):
@@ -1050,7 +1065,7 @@ class SiteTest(unittest.TestCase):
       for sk in (None, *sorted(WORLD.get("skills") or {}))
       if game.equipment_skill_note(WORLD, {"id": iid, "skill": sk})
     )
-    slow = next(iid for iid in sorted(WORLD["items"]) if WORLD["items"][iid].get("spd", 0) < 0)
+    slow = next(iid for iid in sorted(WORLD["items"]) if WORLD["items"][iid].get("spd", 0) <= -1)
     state["inventory"] = [noted, {"id": slow, "skill": None}]
     worn = game.worn(WORLD, state)
     html = website.build_hero(WORLD, hero, state)
@@ -1061,9 +1076,9 @@ class SiteTest(unittest.TestCase):
     self.assertEqual(worn[WORLD["items"][noted["id"]]["slot"]], noted)  # どちらも、その部位にはこれしか持っていない
     self.assertEqual(worn[WORLD["items"][slow]["slot"]]["id"], slow)
     self.assertIn(escape(game.equipment_skill_note(WORLD, noted)), html)
-    st, base = game.stats(WORLD, state), state["hero"]["base_spd"]
-    self.assertLess(st["spd"], base)
-    self.assertIn(f'<div class="d down">基本 {base} {st["spd"] - base:+d}</div>', html)
+    st, base = (s["spd"] for s in game.shown_stats(WORLD, state))
+    self.assertLess(st, base)
+    self.assertIn(f'<div class="d down">基本 {base} {st - base:+d}</div>', html)
     self.assertIn('<div class="hp-head no-por">', html)  # 名簿に立ち絵がない
     self.assertIn(
       '<div class="hp-head"><a class="por por-l"',
