@@ -104,7 +104,7 @@ def stat_line(s: dict) -> str:
 
 
 def item_power(item: dict, world: dict | None = None) -> str:
-  """装備の性能（攻+2 防+1.5 体+1 速-0.5 炎 など）。world を渡すと、属性を名前で出す。"""
+  """装備の性能（攻+4 防+3 体+2 速-1 炎 など）。world を渡すと、属性を名前で出す。"""
   parts = [f"{STAT_SHORT[k]}{item[k]:+g}" for k in W.HERO_STATS if item.get(k)]
   if item.get("element"):
     parts.append((world or {}).get("elements", {}).get(item["element"], {}).get("name", item["element"]) + "属性")

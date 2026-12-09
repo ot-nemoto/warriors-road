@@ -2029,7 +2029,7 @@ class BattleDepthTest(unittest.TestCase):
     state = self.hero_state(atk=20)
     state["inventory"] = {"x_flame": 1}  # 試しの炎の剣（攻 +4・炎・★★）は、氷の物の怪には 0.8 倍
     day = day_of(state)
-    self.assertEqual(day.pick_weapon(self.monster(element="ice"))[:2], (None, 1.0))  # 22×0.8 < 20
+    self.assertEqual(day.pick_weapon(self.monster(element="ice"))[:2], (None, 1.0))  # 24×0.8 = 19.2 < 20
     self.assertEqual(day.pick_weapon(self.monster(element="thunder"))[0], "x_flame")
     self.assertEqual(day.pick_weapon(self.monster())[0], "x_flame")
 
@@ -2037,7 +2037,7 @@ class BattleDepthTest(unittest.TestCase):
     state = self.hero_state(atk=20, dex=1)
     state["inventory"] = {"x_bow": 1, "x_flame": 1}  # 試しの弓（攻 +2・器 +2）、試しの炎の剣（攻 +4・炎・★★）
     day = day_of(state)
-    self.assertEqual(G.equipment(WORLD, state)["weapon"], "x_flame")  # 点数の高いほう（6 点と 4 点）
+    self.assertEqual(G.equipment(WORLD, state)["weapon"], "x_flame")  # 珍しいほう（点数も高い。6 点と 4 点）
     weapon, _, held, _ = day.pick_weapon(self.monster(element="ice"))  # 氷には炎が苦手 → 試しの弓に持ち替える
     self.assertEqual(weapon, "x_bow")
     self.assertEqual((held["atk"], held["dex"]), (22, 3))  # 器用さも試しの弓のもの
@@ -2078,16 +2078,16 @@ class BattleDepthTest(unittest.TestCase):
 
   def test_elemental_accessory_is_swapped_in_against_its_weak_foe(self):
     state = self.hero_state(atk=20)
-    state["inventory"] = {"iron_sword": 1, "silkvine_charm": 1, "x_flame_charm": 1}  # 試しの炎の御守は 1 点の ★
+    state["inventory"] = {"iron_sword": 1, "silkvine_charm": 1, "x_flame_charm": 1}  # 試しの炎の御守は 2 点の ★
     WORLD["items"]["x_flame_charm"].update(rarity="common", price=1000)  # setUp で毎回作り直す仮の品
     state.update(personality="diligent")
     self.assertEqual(
       G.equipment(WORLD, state)["accessory"], "silkvine_charm"
-    )  # 同じ 1 点・同じ ★ なら安いほう（バランス）
+    )  # 同じ 2 点・同じ ★ なら安いほう（バランス）
     day = day_of(state)
     _, rate, held, acc = day.pick_weapon(self.monster(element="thunder"))  # 雷の相手: その戦いだけ着け替える
     self.assertEqual((acc, rate), ("x_flame_charm", WORLD["season"]["element_rates"]["strong"]))
-    self.assertEqual(held["dex"], G.stats(WORLD, state, gear=False)["dex"])  # その戦いは千手の御守の器 +1 がない
+    self.assertEqual(held["dex"], G.stats(WORLD, state, gear=False)["dex"])  # その戦いは千手の御守の器 +2 がない
     day.battle(self.monster(element="thunder", hp=1))
     self.assertIn("（試しの炎の御守で弱点を突いた）", day.events[-1])
     for enemy in ("ice", "flame", None):  # 弱点を突けない相手では、ふだんの御守のまま
@@ -2126,7 +2126,7 @@ class BattleDepthTest(unittest.TestCase):
     state["hero"]["gold"] = 10000
     state.update(personality="diligent")  # バランス
     state["hero"]["potions"] = 3
-    day_of(state).shop("edo")  # 頭の品はどちらも 1 点。安い編笠だけを買い、鉢金は買わない（買い直さない。#244）
+    day_of(state).shop("edo")  # 頭の品はどちらも 2 点。安い編笠だけを買い、鉢金は買わない（買い直さない。#244）
     self.assertIn("wooden_helm", ids(state))
     self.assertNotIn("iron_helm", ids(state))
     guard = self.hero_state(gold=10000)
