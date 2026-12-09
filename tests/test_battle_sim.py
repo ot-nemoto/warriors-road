@@ -16,7 +16,6 @@ import training  # noqa: E402
 import world as W  # noqa: E402
 
 WORLD = W.load_world()
-LOW_LEVEL = 5  # これより低い Lv の道の物の怪は、減る HP のずれを受け入れる（#453）
 
 
 class BattleSimTest(unittest.TestCase):
@@ -28,7 +27,7 @@ class BattleSimTest(unittest.TestCase):
   def test_make_hero_grows_by_trait(self):
     state = B.make_hero(WORLD, "sturdy", 15, [], 3)
     self.assertEqual((state["hero"]["level"], state["hero"]["potions"], state["inventory"]), (15, 3, []))
-    self.assertEqual(state["hero"]["hp"], 298)  # 装備なし、頑丈は体力 × 1.19（Lv15 の体力 25 × 1.19 × 10 = 297.5）
+    self.assertEqual(state["hero"]["hp"], 467)  # 装備なし、頑丈は体力 × 1.19（Lv15 の体力 39.28 × 1.19 × 10 = 467.4）
 
   def test_gear_can_carry_an_additional_skill(self):
     """「装備 ID:スキル ID」で、追加スキル付きの装備を持たせて測れる（#412）。"""
@@ -103,8 +102,10 @@ class BattleSimTest(unittest.TestCase):
 
   def test_road_monsters_meet_the_hp_loss_goal(self):
     # 道の物の怪は、同じ Lv のもののふ（自在・装備なし・丸薬なし）が勝つと HP が 20% ほど減る強さ（#438 の物差し）。
-    # 形（#453）ごとに、Lv10 で合わせた。勝率 99% 以上・減る HP 18〜22% を確かめる。
-    # 性質のある物の怪は、その分だけ手強い（#447）ので、減る HP は 18〜35%。毒は、勝ったあとに HP が減るので除く
+    # 性質のある物の怪は、その分だけ手強い（#447）ので、性質込みの平均で 20% になるように合わせた（#462）。
+    # 勝率 99% 以上、減る HP は性質のない物の怪で 14〜20%、性質のある物の怪で 14〜36% を確かめる
+    # （いちばん多いのは、Lv1〜2 の俊敏な群れで 35% 前後。攻撃が小さく、ダメージの最低 1 が効くため）。
+    # 伸びの表を 1 Lv ごとに同じ倍率にしたので、低い Lv も同じ基準（#462）。毒は、勝ったあとに HP が減るので除く
     ids = {m for i in WORLD["road_info"].values() for m, _ in i["monsters"]}
     for mid in ids:
       self.assert_hp_loss(mid)
@@ -115,11 +116,8 @@ class BattleSimTest(unittest.TestCase):
       return
     rate, lost = B.fight(WORLD, m, "versatile", m["level"], [], 0, 2000)
     self.assertGreaterEqual(rate, 0.99, mid)
-    if m["level"] >= LOW_LEVEL:
-      high = 0.35 if m.get("trait") else 0.22
-    else:  # 低い Lv は、攻撃の小さい形や群れで手強くなる。補正しないと決めた（#453。docs/BALANCE.md）
-      high = 0.7 if m.get("trait") else 0.3
-    self.assertTrue(lost is not None and 0.18 <= lost <= high, (mid, lost))
+    high = 0.36 if m.get("trait") else 0.20
+    self.assertTrue(lost is not None and 0.14 <= lost <= high, (mid, lost))
 
   @unittest.skipUnless(os.environ.get("CRYEPIS_SLOW_TESTS"), "遅いテスト（1 分ほど）。CRYEPIS_SLOW_TESTS=1 で動かす")
   def test_every_road_monster_meets_the_hp_loss_goal(self):

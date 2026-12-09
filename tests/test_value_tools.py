@@ -106,7 +106,7 @@ class StatValueToolTest(unittest.TestCase):
     self.assertNotIn("element", m)
     self.assertNotIn("battle", m)  # ゲームの大物・主の 1 体ずつの倍率は、物差しに入れない（#454）
     hp = __import__("game").battle_monster(w, m)["max_hp"]
-    self.assertEqual(hp, 613)  # 体力 25 × 2.45 × 10
+    self.assertEqual(hp, 962)  # 体力 39.28 × 2.45 × 10
     self.assertEqual(WORLD["season"]["combat"]["monsters"]["elite"]["mult"]["vit"], 1.156)  # ゲームの大物は変えない
     growth = WORLD["season"]["growth"]
     for name, party, level in (("elite2", 2, 15), ("boss", 3, 20)):
@@ -135,6 +135,10 @@ class StatValueToolTest(unittest.TestCase):
     self.assertEqual(len(lines), 1 + len(W.road_forms(WORLD["season"])))
     self.assertIn("堅牢（", lines[2])
     self.assertIn("Lv10", lines[2])
+    lines = V.game_road_report(WORLD, 15, 1)  # ゲームの道の物の怪（性質込み。#462）
+    self.assertIn("ゲームの道の物の怪（性質込み", lines[0])
+    self.assertIn("Lv1 ", lines[1])
+    self.assertIn("Lv15 ", lines[1])
     lines = V.big_report(WORLD, 15, 1, ("elite2",))
     self.assertIn("基準の大物（2 人・Lv15）: 自在", lines[1])
 

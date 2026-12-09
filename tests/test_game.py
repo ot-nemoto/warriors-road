@@ -493,12 +493,12 @@ class BattleAndItemTest(unittest.TestCase):
   def test_best_item_is_equipped(self):
     state = G.new_state(WORLD)
     state.update(personality="diligent", trait="versatile")  # バランス: 同じ点数なら、マイナスのない安いもの
-    state["inventory"] = {"wooden_helm": 1, "iron_helm": 1, "steel_sword": 1}  # 頭の品はどちらも 1 点、編笠のほうが安い
+    state["inventory"] = {"wooden_helm": 1, "iron_helm": 1, "steel_sword": 1}  # 頭の品はどちらも 2 点、編笠のほうが安い
     worn = G.equipment(WORLD, state)
     self.assertEqual((worn["weapon"], worn["helmet"], worn["accessory"]), ("steel_sword", "wooden_helm", None))
     s, base = G.stats(WORLD, state), G.stats(WORLD, state, gear=False)
-    self.assertEqual(s["def"], base["def"] + 0.5)  # 編笠は防 +0.5
-    self.assertEqual(s["atk"], base["atk"] + 2)  # 業物の太刀は攻 +2
+    self.assertEqual(s["def"], base["def"] + 1)  # 編笠は防 +1
+    self.assertEqual(s["atk"], base["atk"] + 4)  # 業物の太刀は攻 +4
     state.update(personality="brave", trait="guard")  # 鉄壁 × 伸ばす: 防の上がる鉢金（#244）
     self.assertEqual(G.equipment(WORLD, state)["helmet"], "iron_helm")
     state.update(personality="careful", trait="strong")  # 怪力 × 補う: 不得意な HP。頭には HP の品がないのでバランス
@@ -577,23 +577,23 @@ class BattleAndItemTest(unittest.TestCase):
     worn = G.equipment(WORLD, state)
     self.assertEqual(list(worn.values()), ["iron_sword", "iron_helm", "wooden_shield", "lifeblood_charm"])
     s, base = G.stats(WORLD, state), G.stats(WORLD, state, gear=False)
-    self.assertEqual(s["def"], base["def"] + 1 + 1)  # 鉢金 +1・刺子の着物 +1（鎖帷子は同じ 1 点で速 -0.5）
+    self.assertEqual(s["def"], base["def"] + 2 + 2)  # 鉢金 +2・刺子の着物 +2（鎖帷子は同じ 2 点で速 -1）
     self.assertEqual(s["spd"], base["spd"])
-    self.assertEqual(s["atk"], base["atk"] + 1)
-    self.assertEqual(s["max_hp"], state["hero"]["max_hp"] + 10)  # 延命の御守は体力 +1（HP +10）
+    self.assertEqual(s["atk"], base["atk"] + 2)
+    self.assertEqual(s["max_hp"], G.hp_of(WORLD, base["vit"] + 2))  # 延命の御守は体力 +2（HP +20）
 
   def test_equal_points_prefer_items_without_minus(self):
     state = G.new_state(WORLD)
-    state["inventory"] = {"iron_axe": 1, "iron_sword": 1}  # どちらも 1 点
+    state["inventory"] = {"iron_axe": 1, "iron_sword": 1}  # どちらも 2 点
     self.assertEqual(G.equipment(WORLD, state)["weapon"], "iron_sword")  # 速 -2 のない打刀
 
   def test_equipment_follows_the_item_points(self):
     state = G.new_state(WORLD)
-    state["inventory"] = {"wooden_shield": 1, "iron_shield": 1}  # どちらも 1 点。速 -1 のない刺子の着物
+    state["inventory"] = {"wooden_shield": 1, "iron_shield": 1}  # どちらも 2 点。速 -1 のない刺子の着物
     self.assertEqual(G.equipment(WORLD, state)["shield"], "wooden_shield")
-    for iid in ("wooden_helm", "iron_helm", "wooden_shield", "iron_shield"):  # 頭と胴の品はどれも 1 点
-      self.assertEqual(G.item_score(WORLD, WORLD["items"][iid]), 1, iid)
-    self.assertEqual(G.item_score(WORLD, WORLD["items"]["iron_axe"]), 1)  # 攻 +2・速 -2 は 2 − 1
+    for iid in ("wooden_helm", "iron_helm", "wooden_shield", "iron_shield"):  # 頭と胴の品はどれも 2 点
+      self.assertEqual(G.item_score(WORLD, WORLD["items"][iid]), 2, iid)
+    self.assertEqual(G.item_score(WORLD, WORLD["items"]["iron_axe"]), 2)  # 攻 +4・速 -2 は 4 − 2
 
 
 class RoadTest(unittest.TestCase):
@@ -1951,10 +1951,10 @@ class BattleDepthTest(unittest.TestCase):
   def setUp(self):
     # 持ち替えの仕組みを確かめるための仮の武器（いつもの武器は大剣、持ち替える先は雷の武器の騎兵の槍）
     test_items = {
-      "x_heavy": {"name": "試しの大剣", "atk": 7, "spd": -0.5, "vit": 1},
-      "x_lance": {"name": "騎兵の槍", "atk": 6, "element": "thunder"},
-      "x_bow": {"name": "試しの弓", "atk": 1, "dex": 1},
-      "x_flame": {"name": "試しの炎の剣", "atk": 2, "element": "flame", "rarity": "rare"},
+      "x_heavy": {"name": "試しの大剣", "atk": 14, "spd": -1, "vit": 2},
+      "x_lance": {"name": "騎兵の槍", "atk": 12, "element": "thunder"},
+      "x_bow": {"name": "試しの弓", "atk": 2, "dex": 2},
+      "x_flame": {"name": "試しの炎の剣", "atk": 4, "element": "flame", "rarity": "rare"},
       "x_flame_charm": {"name": "試しの炎の御守", "slot": "accessory", "element": "flame", "rarity": "rare"},
     }
     items = {
@@ -2009,7 +2009,7 @@ class BattleDepthTest(unittest.TestCase):
 
   def test_hero_switches_to_the_weapon_that_works(self):
     state = self.hero_state()
-    state["inventory"] = {"x_heavy": 1, "x_lance": 1}  # 大剣（攻 7）がいつもの武器、騎兵の槍（攻 6・雷）
+    state["inventory"] = {"x_heavy": 1, "x_lance": 1}  # 大剣（攻 14）がいつもの武器、騎兵の槍（攻 12・雷）
     day = day_of(state)
     self.assertEqual(G.equipment(WORLD, state)["weapon"], "x_heavy")
     self.assertEqual(day.pick_weapon(self.monster(element="ice"))[0], "x_lance")  # 雷は氷に強い
@@ -2019,15 +2019,15 @@ class BattleDepthTest(unittest.TestCase):
 
   def test_speed_follows_the_weapon_in_hand(self):
     state = self.hero_state(spd=6)
-    state["inventory"] = {"x_heavy": 1, "x_lance": 1}  # いつもは大剣（速 -0.5）で素早さ 5.5
+    state["inventory"] = {"x_heavy": 1, "x_lance": 1}  # いつもは大剣（速 -1）で素早さ 5
     day = day_of(state)
-    self.assertEqual(day.stats["spd"], 5.5)
+    self.assertEqual(day.stats["spd"], 5)
     weapon, rate, held, _ = day.pick_weapon(self.monster(element="ice"))  # 騎兵の槍に持ち替えると素早さ 6
     self.assertEqual((weapon, held["spd"]), ("x_lance", 6))
 
   def test_hero_fights_barehanded_rather_than_with_a_weak_element(self):
     state = self.hero_state(atk=20)
-    state["inventory"] = {"x_flame": 1}  # 試しの炎の剣（攻 +2・炎・★★）は、氷の物の怪には 0.8 倍
+    state["inventory"] = {"x_flame": 1}  # 試しの炎の剣（攻 +4・炎・★★）は、氷の物の怪には 0.8 倍
     day = day_of(state)
     self.assertEqual(day.pick_weapon(self.monster(element="ice"))[:2], (None, 1.0))  # 22×0.8 < 20
     self.assertEqual(day.pick_weapon(self.monster(element="thunder"))[0], "x_flame")
@@ -2035,12 +2035,12 @@ class BattleDepthTest(unittest.TestCase):
 
   def test_swapped_weapon_brings_all_its_stats(self):
     state = self.hero_state(atk=20, dex=1)
-    state["inventory"] = {"x_bow": 1, "x_flame": 1}  # 試しの弓（攻 +1・器 +1）、試しの炎の剣（攻 +2・炎・★★）
+    state["inventory"] = {"x_bow": 1, "x_flame": 1}  # 試しの弓（攻 +2・器 +2）、試しの炎の剣（攻 +4・炎・★★）
     day = day_of(state)
-    self.assertEqual(G.equipment(WORLD, state)["weapon"], "x_flame")  # どちらも 2 点。珍しいほう
+    self.assertEqual(G.equipment(WORLD, state)["weapon"], "x_flame")  # 点数の高いほう（6 点と 4 点）
     weapon, _, held, _ = day.pick_weapon(self.monster(element="ice"))  # 氷には炎が苦手 → 試しの弓に持ち替える
     self.assertEqual(weapon, "x_bow")
-    self.assertEqual((held["atk"], held["dex"]), (21, 2))  # 器用さも試しの弓のもの
+    self.assertEqual((held["atk"], held["dex"]), (22, 3))  # 器用さも試しの弓のもの
     _, _, held, _ = day.pick_weapon(self.monster(element="thunder"))
     self.assertEqual(held["dex"], 1)  # 炎の剣のときは器用さ +0
 
@@ -2065,14 +2065,14 @@ class BattleDepthTest(unittest.TestCase):
   def test_elemental_accessory_is_worn_unless_the_foe_resists(self):
     state = self.hero_state(atk=20)
     state["inventory"] = {"iron_sword": 1, "soaring_leaf_charm": 1, "crimson_grass_charm": 1}
-    # どちらも 1 点（不動の御守は炎属性の 1 点）。珍しい不動の御守がふだんの御守
+    # どちらも 2 点（不動の御守は炎属性の 2 点）。珍しい不動の御守がふだんの御守
     self.assertEqual(G.equipment(WORLD, state)["accessory"], "crimson_grass_charm")
     day = day_of(state)
     _, rate, _, acc = day.pick_weapon(self.monster(element="thunder"))  # 雷の相手: 着けたまま弱点を突く
     self.assertEqual((acc, rate), ("crimson_grass_charm", WORLD["season"]["element_rates"]["strong"]))
     _, rate, held, acc = day.pick_weapon(self.monster(element="ice"))  # 氷には炎が苦手 → 韋駄天の御守に着け替える
     self.assertEqual((acc, rate), ("soaring_leaf_charm", 1.0))
-    self.assertEqual(held["spd"], G.stats(WORLD, state, gear=False)["spd"] + 1)  # 韋駄天の御守は速 +1
+    self.assertEqual(held["spd"], G.stats(WORLD, state, gear=False)["spd"] + 2)  # 韋駄天の御守は速 +2
     _, rate, _, acc = day.pick_weapon(self.monster())  # 属性のない相手は、ふだんの御守のまま
     self.assertEqual((acc, rate), ("crimson_grass_charm", 1.0))
 
@@ -2283,23 +2283,26 @@ class BattleDepthTest(unittest.TestCase):
 
   def test_traits_grow_on_level_up(self):
     # 伸びの表 × 特性の倍率（四捨五入して見る）。最大 HP は体力 × 10（#438・#446）
-    self.assertEqual(self.grown("strong", 1), (60, 7, 6, 6, 6, 6, 6))  # 攻撃 6 × 1.2 = 7.2
-    self.assertEqual(self.grown("versatile", 1), (62, 6, 6, 6, 6, 6, 6))  # どれも × 1.03（体力 6.18）
-    self.assertEqual(self.grown("versatile", 20), (309, 31, 31, 31, 31, 31, 31))
-    self.assertEqual(self.grown("sturdy", 20), (357, 30, 30, 30, 30, 30, 30))  # 体力 × 1.19
-    self.assertEqual(self.grown("strong", 20), (300, 36, 30, 30, 30, 30, 30))  # 攻撃 × 1.2
-    self.assertEqual(self.grown("guard", 20), (300, 30, 36, 30, 30, 30, 30))  # 防御 × 1.19
-    self.assertEqual(self.grown("swift", 20), (300, 30, 30, 36, 30, 30, 30))  # 素早さ × 1.2
-    self.assertEqual(self.grown("skilled", 20), (300, 30, 30, 30, 36, 30, 30))  # 器用さ × 1.19
-    self.assertEqual(self.grown("elusive", 20), (300, 30, 30, 30, 30, 36, 30))  # 見切り × 1.19
-    self.assertEqual(self.grown("steadfast", 20), (300, 30, 30, 30, 30, 30, 35))  # 気力 × 1.15 = 34.5
-    self.assertEqual(self.grown("versatile", 15), (258, 29, 27, 25, 28, 27, 26))  # Lv15 の表 × 1.03
+    self.assertEqual(self.grown("strong", 1), (120, 14, 12, 12, 12, 12, 12))  # 攻撃 12 × 1.2 = 14.4
+    self.assertEqual(self.grown("versatile", 1), (124, 12, 12, 12, 12, 12, 12))  # どれも × 1.03（体力 12.36）
+    self.assertEqual(self.grown("versatile", 20), (618, 62, 62, 62, 62, 62, 62))
+    self.assertEqual(self.grown("sturdy", 20), (714, 60, 60, 60, 60, 60, 60))  # 体力 × 1.19
+    self.assertEqual(self.grown("strong", 20), (600, 72, 60, 60, 60, 60, 60))  # 攻撃 × 1.2
+    self.assertEqual(self.grown("guard", 20), (600, 60, 71, 60, 60, 60, 60))  # 防御 × 1.19 = 71.4
+    self.assertEqual(self.grown("swift", 20), (600, 60, 60, 72, 60, 60, 60))  # 素早さ × 1.2
+    self.assertEqual(self.grown("skilled", 20), (600, 60, 60, 60, 71, 60, 60))  # 器用さ × 1.19
+    self.assertEqual(self.grown("elusive", 20), (600, 60, 60, 60, 60, 71, 60))  # 見切り × 1.19
+    self.assertEqual(self.grown("steadfast", 20), (600, 60, 60, 60, 60, 60, 71))  # 気力 × 1.19（#462）
+    self.assertEqual(self.grown("versatile", 15), (405, 40, 40, 40, 40, 40, 40))  # Lv15 の表 39.28 × 1.03
 
   def test_level_stats_follow_the_growth_table(self):
     season = WORLD["season"]
     for stat in W.HERO_STATS:
       self.assertEqual([G.level_stats(WORLD, None, lv)[stat] for lv in range(1, 21)], season["growth"][stat])
-    self.assertAlmostEqual(G.level_stats(WORLD, "strong", 2)["atk"], 9.6)  # 8 × 1.2（小数のまま）
+    self.assertAlmostEqual(G.level_stats(WORLD, "strong", 2)["atk"], 15.672)  # 13.06 × 1.2（小数のまま）
+    growth = season["growth"]["atk"]  # 1 Lv ごとに同じ倍率で伸びる（Lv1 12 → Lv20 60。#462）
+    for a, b in zip(growth, growth[1:]):
+      self.assertAlmostEqual(b / a, 5 ** (1 / 19), delta=0.002)
     self.assertEqual(G.level_stats(WORLD, None, 99), G.level_stats(WORLD, None, 20))  # 最大レベルまで
 
   def test_level_stops_at_the_max(self):
@@ -3426,30 +3429,30 @@ class NewCombatTest(unittest.TestCase):
     s = G.stats(self.world, state)
     self.assertAlmostEqual(s["atk"], season["growth"]["atk"][14] * 1.2)  # 怪力: 攻撃 × 1.2
     self.assertEqual(s["def"], season["growth"]["def"][14])
-    self.assertEqual(s["max_hp"], season["growth"]["vit"][14] * 10)  # 最大 HP ＝ 体力 × 10
+    self.assertEqual(s["max_hp"], W.half_up(season["growth"]["vit"][14] * 10))  # 最大 HP ＝ 体力 × 10（四捨五入）
     self.assertEqual(state["hero"]["max_hp"], s["max_hp"])  # 状態の max_hp は、装備なしの最大 HP
     self.assertFalse(any(k.startswith("base_") for k in state["hero"]))  # 能力は状態に書かない
-    # 装備は、点数を保って置き換えた値を足す: 延命の御守 体力 +1、千手の御守 器用さ +1
+    # 装備は、点数を保って置き換えた値を足す: 延命の御守 体力 +2、千手の御守 器用さ +2（#462 で 2 倍）
     s2 = G.stats(self.world, self.hero(gear=("lifeblood_charm",)))
-    self.assertAlmostEqual(s2["vit"], s["vit"] + 1)
-    self.assertEqual(s2["max_hp"], s["max_hp"] + 10)
+    self.assertAlmostEqual(s2["vit"], s["vit"] + 2)
+    self.assertEqual(s2["max_hp"], G.hp_of(self.world, s["vit"] + 2))
     s3 = G.stats(self.world, self.hero(gear=("silkvine_charm",)))
-    self.assertAlmostEqual(s3["dex"], s["dex"] + 1)
+    self.assertAlmostEqual(s3["dex"], s["dex"] + 2)
     self.assertEqual(G.stats(self.world, self.hero(gear=("silkvine_charm",)), gear=False), s)
 
   def test_stats_never_go_below_one(self):
-    state = self.hero(level=1, gear=("iron_axe",))  # 鉞: 素早さ −1
+    state = self.hero(level=1, gear=("iron_axe",))  # 鉞: 素早さ −2
     world = copy.deepcopy(self.world)
     world["items"]["iron_axe"]["spd"] = -99
     self.assertEqual(G.stats(world, state)["spd"], 1.0)
 
   def test_shown_stats_are_integers(self):
     # サイト・日誌には、四捨五入した値と、装備なしの値を「基本」として出す
-    state = self.hero(trait="skilled", gear=("iron_shield",))  # 鎖帷子: 防御 +1.5、素早さ −0.5
+    state = self.hero(trait="skilled", gear=("iron_shield",))  # 鎖帷子: 防御 +3、素早さ −1
     shown, base = G.shown_stats(self.world, state)
     self.assertTrue(all(isinstance(x, int) for x in (*shown.values(), *base.values())))
     self.assertEqual(shown["dex"], W.half_up(self.world["season"]["growth"]["dex"][14] * 1.19))
-    self.assertEqual(shown["def"] - base["def"], 2)  # 26 + 1.5 = 27.5 → 28
+    self.assertEqual(shown["def"] - base["def"], 3)  # 39.28 + 3 = 42.28 → 42（基本は 39）
 
   def test_site_pages_can_be_built(self):
     import view
@@ -3459,7 +3462,7 @@ class NewCombatTest(unittest.TestCase):
     self.assertIn("能力", website.hero_stats(self.world, state))
     line = next(x for x in view.build_text(self.world, state).splitlines() if x.startswith("最大HP "))
     self.assertNotIn(".", line)  # 能力は整数で出す
-    self.assertIn("器用さ 33（基本 32）", line)  # 技巧: 器用さ 27 × 1.19 ＋ 千手の御守（器用さ +1）＝ 33.1
+    self.assertIn("器用さ 49（基本 47）", line)  # 技巧: 器用さ 39.28 × 1.19 ＋ 千手の御守（器用さ +2）＝ 48.7
     for name in ("体力", "攻撃", "防御", "素早さ", "見切り", "気力"):  # 7 つの能力（#449）
       self.assertIn(f"{name} ", line)
     page = website.hero_stats(self.world, state)
@@ -3483,12 +3486,13 @@ class NewCombatTest(unittest.TestCase):
   def test_monster_values_come_from_level_and_form(self):
     season = self.world["season"]
     road = season["combat"]["monsters"]["road"]
-    dog = self.world["monsters"]["wild_dog"]  # 道の物の怪（Lv1。息切れ）: 体力 × 0.23 に、形の倍率を掛ける（#453）
+    # 道の物の怪（Lv1。息切れ）: 体力 × 0.23・攻撃 × 0.855 に、形の倍率を掛ける（#453・#462）
+    dog = self.world["monsters"]["wild_dog"]
     self.assertEqual(dog["form"], "winded")
     got = G.battle_monster(self.world, dog)
     form = road["forms"]["winded"]["mult"]
     self.assertAlmostEqual(got["vit"], season["growth"]["vit"][0] * 0.23 * form["vit"])
-    self.assertAlmostEqual(got["atk"], season["growth"]["atk"][0] * form["atk"])
+    self.assertAlmostEqual(got["atk"], season["growth"]["atk"][0] * road["mult"]["atk"] * form["atk"])
     self.assertAlmostEqual(got["ki"], season["growth"]["ki"][0] * form["ki"])
     self.assertEqual(got["max_hp"], W.half_up(got["vit"] * 10))
     # 形を書いていない物の怪は標準
