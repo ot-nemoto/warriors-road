@@ -489,17 +489,18 @@ class BattleAndItemTest(unittest.TestCase):
 
   def test_best_item_is_equipped(self):
     state = G.new_state(WORLD)
-    state.update(personality="diligent", trait="versatile")  # バランス: 同じ点数なら、マイナスのない安いもの
-    state["inventory"] = {"wooden_helm": 1, "iron_helm": 1, "steel_sword": 1}  # 頭の品はどちらも 2 点、編笠のほうが安い
+    state.update(personality="diligent", trait="versatile")  # バランス: 同じ ★ なら安いもの、それも同じなら ID の順
+    state["inventory"] = {"wooden_helm": 1, "iron_helm": 1, "steel_sword": 1}  # 頭の品はどちらも ★ で 400文
     worn = G.equipment(WORLD, state)
-    self.assertEqual((worn["weapon"], worn["helmet"], worn["accessory"]), ("steel_sword", "wooden_helm", None))
+    self.assertEqual((worn["weapon"], worn["helmet"], worn["accessory"]), ("steel_sword", "iron_helm", None))
     s, base = G.stats(WORLD, state), G.stats(WORLD, state, gear=False)
-    self.assertEqual(s["def"], base["def"] + 1)  # 編笠は防 +1
-    self.assertEqual(s["atk"], base["atk"] + 4)  # 業物の太刀は攻 +4
-    state.update(personality="brave", trait="guard")  # 鉄壁 × 伸ばす: 防の上がる鉢金（#244）
-    self.assertEqual(G.equipment(WORLD, state)["helmet"], "iron_helm")
-    state.update(personality="careful", trait="strong")  # 怪力 × 補う: 不得意な HP。頭には HP の品がないのでバランス
+    self.assertEqual(s["ki"], base["ki"] + 1)  # 鉢金は〔気力 +1〕（#483）
+    self.assertEqual(s["atk"], base["atk"] + 1)  # 業物の太刀は〔攻撃 +1〕
+    self.assertEqual(s["def"], base["def"])
+    state.update(personality="brave", trait="elusive")  # 空蝉 × 伸ばす: 見切りの上がる編笠（#244）
     self.assertEqual(G.equipment(WORLD, state)["helmet"], "wooden_helm")
+    state.update(personality="careful", trait="strong")  # 怪力 × 補う: 不得意がないのでバランス
+    self.assertEqual(G.equipment(WORLD, state)["helmet"], "iron_helm")
 
   def test_rare_item_is_recorded(self):
     state = G.new_state(WORLD)
@@ -572,25 +573,37 @@ class BattleAndItemTest(unittest.TestCase):
     state = G.new_state(WORLD)
     state["inventory"] = {"iron_sword": 1, "iron_helm": 1, "iron_shield": 1, "lifeblood_charm": 1, "wooden_shield": 1}
     worn = G.equipment(WORLD, state)
-    self.assertEqual(list(worn.values()), ["iron_sword", "iron_helm", "wooden_shield", "lifeblood_charm"])
+    # 同じ ★ は ID の順
+    self.assertEqual(list(worn.values()), ["iron_sword", "iron_helm", "iron_shield", "lifeblood_charm"])
     s, base = G.stats(WORLD, state), G.stats(WORLD, state, gear=False)
-    self.assertEqual(s["def"], base["def"] + 2 + 2)  # 鉢金 +2・刺子の着物 +2（鎖帷子は同じ 2 点で速 -1）
-    self.assertEqual(s["spd"], base["spd"])
-    self.assertEqual(s["atk"], base["atk"] + 2)
-    self.assertEqual(s["max_hp"], G.hp_of(WORLD, base["vit"] + 2))  # 延命の御守は体力 +2（HP +20）
+    self.assertEqual(  # 打刀〔攻撃 +1〕・鉢金〔気力 +1〕・鎖帷子〔見切り +1〕（#483）
+      (s["atk"] - base["atk"], s["ki"] - base["ki"], s["eva"] - base["eva"], s["def"] - base["def"]), (1, 1, 1, 0)
+    )
+    self.assertEqual(s["max_hp"], G.hp_of(WORLD, base["vit"] + 1))  # 延命の御守は〔体力 +1〕（HP +10）
 
-  def test_equal_points_prefer_items_without_minus(self):
+  def test_same_rarity_items_follow_the_trait(self):
     state = G.new_state(WORLD)
-    state["inventory"] = {"iron_axe": 1, "iron_sword": 1}  # どちらも 2 点
-    self.assertEqual(G.equipment(WORLD, state)["weapon"], "iron_sword")  # 速 -2 のない打刀
+    state["inventory"] = {"iron_axe": 1, "iron_sword": 1}  # 鉞〔体力 +1〕と打刀〔攻撃 +1〕。どちらも ★ で 400文
+    state.update(personality="diligent", trait="strong")  # バランス: ID の順
+    self.assertEqual(G.equipment(WORLD, state)["weapon"], "iron_axe")
+    state.update(personality="brave")  # 怪力 × 伸ばす: 攻撃の上がる打刀（#244・#483）
+    self.assertEqual(G.equipment(WORLD, state)["weapon"], "iron_sword")
+    state.update(trait="sturdy")  # 頑丈 × 伸ばす: 体力の上がる鉞
+    self.assertEqual(G.equipment(WORLD, state)["weapon"], "iron_axe")
+    key = lambda iid: G.gear_key(WORLD, WORLD["items"][iid], state)  # noqa: E731
+    self.assertGreater(key("steel_shield"), key("iron_axe"))  # ★ の多さが先
+    self.assertEqual(key("iron_axe"), (0, 1, -400))  # ★ の位・重んじる能力のスキルの値・安さ
 
-  def test_equipment_follows_the_item_points(self):
+  def test_extra_stat_skills_add_to_the_stats(self):
     state = G.new_state(WORLD)
-    state["inventory"] = {"wooden_shield": 1, "iron_shield": 1}  # どちらも 2 点。速 -1 のない刺子の着物
-    self.assertEqual(G.equipment(WORLD, state)["shield"], "wooden_shield")
-    for iid in ("wooden_helm", "iron_helm", "wooden_shield", "iron_shield"):  # 頭と胴の品はどれも 2 点
-      self.assertEqual(G.item_score(WORLD, WORLD["items"][iid]), 2, iid)
-    self.assertEqual(G.item_score(WORLD, WORLD["items"]["iron_axe"]), 2)  # 攻 +4・速 -2 は 4 − 2
+    state["inventory"] = [{"id": "steel_sword", "skill": "stat_dex"}]  # 業物の太刀〔攻撃 +1〕に追加の〔器用さ +1〕
+    s, base = G.stats(WORLD, state), G.stats(WORLD, state, gear=False)
+    self.assertEqual((s["atk"], s["dex"]), (base["atk"] + 1, base["dex"] + 1))
+    self.assertEqual(G.gear_bonus(WORLD, state["inventory"][0]), {"atk": 1, "dex": 1})
+    self.assertEqual(G.equipment_skill_note(WORLD, state["inventory"][0]), "〔攻撃 +1〕〔追加 器用さ +1〕")
+    # 固定と同じ能力のスキルは追加に付かない（付いていても重ねて効かない）
+    state["inventory"] = [{"id": "steel_sword", "skill": "stat_atk"}]
+    self.assertEqual(G.gear_bonus(WORLD, state["inventory"][0]), {"atk": 1})
 
 
 class RoadTest(unittest.TestCase):
@@ -902,7 +915,10 @@ class PartyBattleTest(unittest.TestCase):
     # 毒の物の怪には、毒よけの御守に着け替えて戦う。勝ったあとの毒も、着け替えた御守のスキルで防ぐ（ふだんの御守ではない）
     for seed in range(10):
       state = self.party(1, level=15, seed=seed)[0].state
-      state["inventory"] = [{"id": "lifeblood_charm", "skill": None}, {"id": "soaring_leaf_charm", "skill": "antidote"}]
+      state["inventory"] = [
+        {"id": "lifeblood_charm", "skill": "stat_atk"},
+        {"id": "soaring_leaf_charm", "skill": "antidote"},
+      ]  # 同じ ★ でどちらも追加スキル付きなら、ID の順で延命の御守がふだんの御守
       self.assertNotEqual(G.worn(WORLD, state)["accessory"]["skill"], "antidote")  # ふだんは毒よけではない
       day = day_of(state, seed=seed)
       self.assertTrue(day.battle(dict(WORLD["monsters"]["venom_moth"])))
@@ -1945,19 +1961,29 @@ class BattleDepthTest(unittest.TestCase):
   """属性・素早さ・特性。"""
 
   def setUp(self):
-    # 持ち替えの仕組みを確かめるための仮の武器（いつもの武器は大剣、持ち替える先は雷の武器の騎兵の槍）
+    # 持ち替えの仕組みを確かめるための仮の武器（いつもの武器は大剣、持ち替える先は雷の武器の騎兵の槍）。
+    # 武具の能力は能力のスキルで上がるので（#483）、攻撃の差がはっきり出る仮の能力のスキルを付ける
+    test_skills = {
+      f"x_atk{n}": {"id": f"x_atk{n}", "name": f"攻撃 +{n}", "slot": "any", "stat": "atk", "value": n}
+      for n in (2, 4, 12, 14)
+    }
     test_items = {
-      "x_heavy": {"name": "試しの大剣", "atk": 14, "spd": -1, "vit": 2},
-      "x_lance": {"name": "騎兵の槍", "atk": 12, "element": "thunder"},
-      "x_bow": {"name": "試しの弓", "atk": 2, "dex": 2},
-      "x_flame": {"name": "試しの炎の剣", "atk": 4, "element": "flame", "rarity": "rare"},
+      "x_heavy": {"name": "試しの大剣", "fixed_skill": "x_atk14"},
+      "x_lance": {"name": "騎兵の槍", "fixed_skill": "x_atk12", "element": "thunder"},
+      "x_bow": {"name": "試しの弓", "fixed_skill": "x_atk2"},
+      "x_flame": {"name": "試しの炎の剣", "fixed_skill": "x_atk4", "element": "flame", "rarity": "rare"},
       "x_flame_charm": {"name": "試しの炎の御守", "slot": "accessory", "element": "flame", "rarity": "rare"},
     }
     items = {
       k: {"id": k, "slot": "weapon", "rarity": "common", "price": 100} | v for k, v in test_items.items()
     }  # 毎回作り直す
     odawara = WORLD["places"]["odawara"]
-    for target, values in ((WORLD["items"], items), (odawara, {"shop": odawara["shop"] + ["x_lance"]})):
+    targets = (
+      (WORLD["items"], items),
+      (WORLD["skills"], test_skills),
+      (odawara, {"shop": odawara["shop"] + ["x_lance"]}),
+    )
+    for target, values in targets:
       patch = mock.patch.dict(target, values)
       patch.start()
       self.addCleanup(patch.stop)
@@ -2011,11 +2037,13 @@ class BattleDepthTest(unittest.TestCase):
 
   def test_speed_follows_the_weapon_in_hand(self):
     state = self.hero_state(spd=6)
-    state["inventory"] = {"x_heavy": 1, "x_lance": 1}  # いつもは大剣（速 -1）で素早さ 5
+    # いつもは大剣〔追加 体力 +1〕で素早さ 6。騎兵の槍〔追加 素早さ +1〕に持ち替えると素早さ 7
+    state["inventory"] = [{"id": "x_heavy", "skill": "stat_vit"}, {"id": "x_lance", "skill": "stat_spd"}]
     day = day_of(state)
-    self.assertEqual(day.stats["spd"], 5)
-    weapon, rate, held, _ = day.pick_weapon(self.monster(element="ice"))  # 騎兵の槍に持ち替えると素早さ 6
-    self.assertEqual((weapon, held["spd"]), ("x_lance", 6))
+    self.assertEqual(G.equipment(WORLD, state)["weapon"], "x_heavy")
+    self.assertEqual(day.stats["spd"], 6)
+    weapon, rate, held, _ = day.pick_weapon(self.monster(element="ice"))
+    self.assertEqual((weapon, held["spd"]), ("x_lance", 7))
 
   def test_hero_fights_barehanded_rather_than_with_a_weak_element(self):
     state = self.hero_state(atk=20)
@@ -2027,12 +2055,13 @@ class BattleDepthTest(unittest.TestCase):
 
   def test_swapped_weapon_brings_all_its_stats(self):
     state = self.hero_state(atk=20, dex=1)
-    state["inventory"] = {"x_bow": 1, "x_flame": 1}  # 試しの弓（攻 +2・器 +2）、試しの炎の剣（攻 +4・炎・★★）
+    # 試しの弓〔攻撃 +2〕〔追加 器用さ +1〕、試しの炎の剣〔攻撃 +4〕（炎・★★）
+    state["inventory"] = [{"id": "x_bow", "skill": "stat_dex"}, {"id": "x_flame", "skill": None}]
     day = day_of(state)
-    self.assertEqual(G.equipment(WORLD, state)["weapon"], "x_flame")  # 珍しいほう（点数も高い。6 点と 4 点）
+    self.assertEqual(G.equipment(WORLD, state)["weapon"], "x_flame")  # ★ の多いほう
     weapon, _, held, _ = day.pick_weapon(self.monster(element="ice"))  # 氷には炎が苦手 → 試しの弓に持ち替える
     self.assertEqual(weapon, "x_bow")
-    self.assertEqual((held["atk"], held["dex"]), (22, 3))  # 器用さも試しの弓のもの
+    self.assertEqual((held["atk"], held["dex"]), (22, 2))  # 器用さも試しの弓のもの
     _, _, held, _ = day.pick_weapon(self.monster(element="thunder"))
     self.assertEqual(held["dex"], 1)  # 炎の剣のときは器用さ +0
 
@@ -2057,25 +2086,25 @@ class BattleDepthTest(unittest.TestCase):
   def test_elemental_accessory_is_worn_unless_the_foe_resists(self):
     state = self.hero_state(atk=20)
     state["inventory"] = {"iron_sword": 1, "soaring_leaf_charm": 1, "crimson_grass_charm": 1}
-    # どちらも 2 点（不動の御守は炎属性の 2 点）。珍しい不動の御守がふだんの御守
+    # 韋駄天の御守は ★、不動の御守（炎属性）は ★★。★ の多い不動の御守がふだんの御守
     self.assertEqual(G.equipment(WORLD, state)["accessory"], "crimson_grass_charm")
     day = day_of(state)
     _, rate, _, acc = day.pick_weapon(self.monster(element="thunder"))  # 雷の相手: 着けたまま弱点を突く
     self.assertEqual((acc, rate), ("crimson_grass_charm", WORLD["season"]["element_rates"]["strong"]))
     _, rate, held, acc = day.pick_weapon(self.monster(element="ice"))  # 氷には炎が苦手 → 韋駄天の御守に着け替える
     self.assertEqual((acc, rate), ("soaring_leaf_charm", 1.0))
-    self.assertEqual(held["spd"], G.stats(WORLD, state, gear=False)["spd"] + 2)  # 韋駄天の御守は速 +2
+    self.assertEqual(held["spd"], G.stats(WORLD, state, gear=False)["spd"] + 1)  # 韋駄天の御守は〔素早さ +1〕
     _, rate, _, acc = day.pick_weapon(self.monster())  # 属性のない相手は、ふだんの御守のまま
     self.assertEqual((acc, rate), ("crimson_grass_charm", 1.0))
 
   def test_elemental_accessory_is_swapped_in_against_its_weak_foe(self):
     state = self.hero_state(atk=20)
-    state["inventory"] = {"iron_sword": 1, "silkvine_charm": 1, "x_flame_charm": 1}  # 試しの炎の御守は 2 点の ★
+    state["inventory"] = {"iron_sword": 1, "silkvine_charm": 1, "x_flame_charm": 1}  # 試しの炎の御守は固定スキルのない ★
     WORLD["items"]["x_flame_charm"].update(rarity="common", price=1000)  # setUp で毎回作り直す仮の品
     state.update(personality="diligent")
     self.assertEqual(
       G.equipment(WORLD, state)["accessory"], "silkvine_charm"
-    )  # 同じ 2 点・同じ ★ なら安いほう（バランス）
+    )  # 同じ ★ なら安いほう（バランス）
     day = day_of(state)
     _, rate, held, acc = day.pick_weapon(self.monster(element="thunder"))  # 雷の相手: その戦いだけ着け替える
     self.assertEqual((acc, rate), ("x_flame_charm", WORLD["season"]["element_rates"]["strong"]))
@@ -2118,38 +2147,43 @@ class BattleDepthTest(unittest.TestCase):
     state["hero"]["gold"] = 10000
     state.update(personality="diligent")  # バランス
     state["hero"]["potions"] = 3
-    day_of(state).shop("edo")  # 頭の品はどちらも 2 点。安い編笠だけを買い、鉢金は買わない（買い直さない。#244）
+    # 頭の品はどちらも ★ で 400 文。先に並ぶ編笠だけを買い、鉢金は買わない（買い直さない。#244）
+    day_of(state).shop("edo")
     self.assertIn("wooden_helm", ids(state))
     self.assertNotIn("iron_helm", ids(state))
+    calm = self.hero_state(gold=10000)
+    calm.update(personality="brave", trait="steadfast")  # 不屈 × 伸ばす: 〔気力 +1〕の鉢金を買う（#483）
+    calm["hero"]["potions"] = 3
+    day_of(calm).shop("edo")
+    self.assertIn("iron_helm", ids(calm))
+    self.assertNotIn("wooden_helm", ids(calm))
     guard = self.hero_state(gold=10000)
-    guard.update(personality="brave", trait="guard")  # 鉄壁 × 伸ばす: 防の上がる鉢金・鎖帷子を買う
+    guard.update(personality="brave", trait="guard")  # 鉄壁 × 伸ばす: 〔防御 +1〕の刺子の着物を買う
     guard["hero"]["potions"] = 3
     day_of(guard).shop("edo")
-    self.assertIn("iron_helm", ids(guard))
-    self.assertIn("iron_shield", ids(guard))
-    self.assertNotIn("wooden_helm", ids(guard))
-    owner = self.hero_state(
-      gold=10000
-    )  # 同じ強さの品は、安くても買い直さない（宝箱で鉢金を拾っていても、編笠を買わない）
+    self.assertIn("wooden_shield", ids(guard))
+    self.assertNotIn("iron_shield", ids(guard))
+    owner = self.hero_state(gold=10000)  # 同じ強さの品は買い直さない（宝箱で鉢金を拾っていれば、編笠を買わない）
     owner.update(personality="diligent")
     owner["hero"]["potions"] = 3
     owner["inventory"] = {"iron_helm": 1}
     day_of(owner).shop("edo")
     self.assertNotIn("wooden_helm", ids(owner))
-    poor = self.hero_state(gold=300)  # 鉢金（400文）は買えないので、次の編笠（240文）
-    poor.update(personality="brave", trait="guard")
+    poor = self.hero_state(gold=300)  # どの品も 400 文なので、300 文では買えない
     poor["hero"]["potions"] = 3
-    poor["inventory"] = {"iron_sword": 1, "iron_shield": 1, "soaring_leaf_charm": 1}  # 頭の品だけがない
     day_of(poor).shop("edo")
-    self.assertIn("wooden_helm", ids(poor))
-    poor["hero"]["gold"] = 10000  # お金ができたら、防の上がる鉢金に買い替える
-    day_of(poor).shop("edo")
-    self.assertEqual(G.equipment(WORLD, poor)["helmet"], "iron_helm")
+    self.assertEqual(ids(poor), [])
+    swap = self.hero_state(gold=10000)  # 編笠しかない不屈の侍は、〔気力 +1〕の鉢金に買い替える
+    swap.update(personality="brave", trait="steadfast")
+    swap["hero"]["potions"] = 3
+    swap["inventory"] = {"wooden_helm": 1}
+    day_of(swap).shop("edo")
+    self.assertEqual(G.equipment(WORLD, swap)["helmet"], "iron_helm")
     rich = self.hero_state(gold=10000)
     rich["hero"]["potions"] = 3
     day_of(rich).shop("edo")
     charms = [i for i in ids(rich) if WORLD["items"][i]["slot"] == "accessory"]
-    self.assertEqual(len(charms), 1)  # 同じ点数・同じ値段の御守は 1 つだけ買う
+    self.assertEqual(len(charms), 1)  # 同じ ★・同じ値段の御守は 1 つだけ買う
 
   def test_shop_buys_weapons_with_new_elements(self):
     state = self.hero_state()
@@ -2690,7 +2724,7 @@ class PersonalityTest(unittest.TestCase):
     )
     day = G.Day(world, state, START, random.Random(0))
     day.arrange(town)
-    # 部位ごとに 1 つ。追加スキル付きの笹穂の槍は、★ と点数が同じでスキルのない鋼の刀より上位
+    # 部位ごとに 1 つ。追加スキル付きの笹穂の槍は、★ が同じでスキルのない鋼の刀より上位
     self.assertEqual(sorted(x["id"] for x in G.carried(state)), ["sasaho_spear", "steel_helm"])
     self.assertEqual([x["id"] for x in G.stored(state)], ["x_fire"])  # 属性付きは蔵
     self.assertEqual(state["renown"], {town: 3})  # 打刀・鉞・編笠は、上位の装備があるので奉納
@@ -2737,7 +2771,8 @@ class PersonalityTest(unittest.TestCase):
         "name": f"試し{i}",
         "slot": "weapon",
         "rarity": "rare",
-        "atk": 1 + i % 2,
+        "fixed_skill": "stat_atk",
+        "price": 200 - 100 * (i % 2),  # 同じ ★★ なら安いほうを先に持つ（gear_key）。x_s1・x_s3 が上
       }
     state = with_personality("diligent")
     area = world["places"][state["place"]]["area"]
@@ -3099,13 +3134,14 @@ class SkillTest(unittest.TestCase):
     by_slot = {}
     for sk in WORLD["skills"].values():
       by_slot.setdefault(sk["slot"], []).append(sk["id"])
-    self.assertEqual(sorted(by_slot), sorted(W.SLOTS))
+    self.assertEqual(sorted(by_slot), sorted((*W.SLOTS, W.ANY_SLOT)))  # 能力のスキルはどの部位にも（#483）
     sizes = {
       "weapon": 12,
       "helmet": 13,
       "shield": 14,
       "accessory": 13,
-    }  # 対策を #362・#368・#370、流派の分を #412 で足した
+      "any": 7,
+    }  # 対策を #362・#368・#370、流派の分を #412、能力のスキルを #483 で足した
     for slot, ids in by_slot.items():
       self.assertEqual(len(ids), sizes[slot], slot)
     self.assertFalse([sk["id"] for sk in WORLD["skills"].values() if "kind" in sk])  # 系統はなくした（#366）
@@ -3288,7 +3324,7 @@ class SkillTest(unittest.TestCase):
     self.assertEqual(G.carried(state)[0]["skill"], "antidote")  # 毒の物の怪の討伐なので、毒よけの頭の品を持つ
 
   def test_review_fixes(self):
-    # ふだん着ける装備は ★ の多いもの。★ と点数が同じなら、流派の優先スキルの付いたもの
+    # ふだん着ける装備は ★ の多いもの。★ が同じなら、流派の優先スキルの付いたもの
     state = with_personality("thrifty")
     state["style"] = "doto"  # 御守の優先スキル: 薬の節約
     state["inventory"] = gear(("crimson_grass_charm", None), ("lifeblood_charm", "potion_saver"))
@@ -3427,27 +3463,27 @@ class NewCombatTest(unittest.TestCase):
     self.assertEqual(s["max_hp"], W.half_up(season["growth"]["vit"][14] * 10))  # 最大 HP ＝ 体力 × 10（四捨五入）
     self.assertEqual(state["hero"]["max_hp"], s["max_hp"])  # 状態の max_hp は、装備なしの最大 HP
     self.assertFalse(any(k.startswith("base_") for k in state["hero"]))  # 能力は状態に書かない
-    # 装備は、点数を保って置き換えた値を足す: 延命の御守 体力 +2、千手の御守 器用さ +2（#462 で 2 倍）
+    # 装備は、能力のスキルの値を足す（#483）: 延命の御守〔体力 +1〕、千手の御守〔器用さ +1〕
     s2 = G.stats(self.world, self.hero(gear=("lifeblood_charm",)))
-    self.assertAlmostEqual(s2["vit"], s["vit"] + 2)
-    self.assertEqual(s2["max_hp"], G.hp_of(self.world, s["vit"] + 2))
+    self.assertAlmostEqual(s2["vit"], s["vit"] + 1)
+    self.assertEqual(s2["max_hp"], G.hp_of(self.world, s["vit"] + 1))
     s3 = G.stats(self.world, self.hero(gear=("silkvine_charm",)))
-    self.assertAlmostEqual(s3["dex"], s["dex"] + 2)
+    self.assertAlmostEqual(s3["dex"], s["dex"] + 1)
     self.assertEqual(G.stats(self.world, self.hero(gear=("silkvine_charm",)), gear=False), s)
 
   def test_stats_never_go_below_one(self):
-    state = self.hero(level=1, gear=("iron_axe",))  # 鉞: 素早さ −2
+    state = self.hero(level=1, gear=("soaring_leaf_charm",))  # 韋駄天の御守〔素早さ +1〕
     world = copy.deepcopy(self.world)
-    world["items"]["iron_axe"]["spd"] = -99
+    world["skills"]["stat_spd"]["value"] = -99  # 下げるスキルはないが、仮に大きく下げても 1 で止まる
     self.assertEqual(G.stats(world, state)["spd"], 1.0)
 
   def test_shown_stats_are_integers(self):
     # サイト・日誌には、四捨五入した値と、装備なしの値を「基本」として出す
-    state = self.hero(trait="skilled", gear=("iron_shield",))  # 鎖帷子: 防御 +3、素早さ −1
+    state = self.hero(trait="skilled", gear=("wooden_shield",))  # 刺子の着物〔防御 +1〕
     shown, base = G.shown_stats(self.world, state)
     self.assertTrue(all(isinstance(x, int) for x in (*shown.values(), *base.values())))
     self.assertEqual(shown["dex"], W.half_up(self.world["season"]["growth"]["dex"][14] * 1.2))
-    self.assertEqual(shown["def"] - base["def"], 3)  # 39 + 3 = 42（基本は 39）
+    self.assertEqual(shown["def"] - base["def"], 1)  # 39 + 1 = 40（基本は 39）
 
   def test_site_pages_can_be_built(self):
     import view
@@ -3457,7 +3493,7 @@ class NewCombatTest(unittest.TestCase):
     self.assertIn("能力", website.hero_stats(self.world, state))
     line = next(x for x in view.build_text(self.world, state).splitlines() if x.startswith("最大HP "))
     self.assertNotIn(".", line)  # 能力は整数で出す
-    self.assertIn("器用さ 49（基本 47）", line)  # 技巧: 器用さ 39 × 1.2 ＋ 千手の御守（器用さ +2）＝ 48.8
+    self.assertIn("器用さ 48（基本 47）", line)  # 技巧: 器用さ 39 × 1.2 ＋ 千手の御守〔器用さ +1〕＝ 47.8
     for name in ("体力", "攻撃", "防御", "素早さ", "見切り", "気力"):  # 7 つの能力（#449）
       self.assertIn(f"{name} ", line)
     page = website.hero_stats(self.world, state)
@@ -3719,7 +3755,7 @@ class SkillTraitCombatTest(unittest.TestCase):
     )
 
   def test_calm_works_below_30_percent(self):
-    self.road(vit=1, atk=2)  # 長い戦いにして、HP が 30% を切るようにする
+    self.road(vit=1, atk=1.2)  # 長い戦いにして、HP が 30% を切るようにする（武具の能力は #483 で小さくなった）
     pairs = self.compare(self.monster(), ("calm",))
     self.assert_never_worse(pairs)
 

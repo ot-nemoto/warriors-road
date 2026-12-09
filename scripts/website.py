@@ -117,7 +117,7 @@ table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--sub);font-weight:normal;font-size:13px;white-space:nowrap}
 .wide-table{min-width:640px;table-layout:fixed}
-.items-table{min-width:880px}
+.items-table{min-width:640px}
 .monsters{min-width:820px}
 .num{text-align:right;white-space:nowrap}
 .nw{white-space:nowrap}
@@ -140,7 +140,6 @@ padding:6px 12px;margin-bottom:-2px;cursor:pointer}
 .tab:hover{color:var(--ink)}
 .tab[aria-selected="true"]{color:var(--ink);border-bottom-color:#e8833a}
 h2.area{font-size:17px;margin:6px 0 10px;border-left:0;padding-left:0}
-.minus{color:var(--minus);font-weight:bold}
 h3.sub{font-size:15px;margin:18px 0 0}
 .guide th:first-child,.guide td:first-child{width:9em;white-space:nowrap}
 .card h3+p,.card h3+.scroll{margin-top:8px}
@@ -156,7 +155,6 @@ font-weight:bold;letter-spacing:.06em;color:var(--sub)}
 h4.sub{font-size:14px;margin:16px 0 4px}
 .levels{max-width:420px}
 td.icon .tag,.items-table td .tag{margin-left:0}
-.zero{color:var(--sub)}
 .pill{display:inline-block;margin:2px 6px 2px 0;padding:1px 10px;border:1.5px solid #f0a868;border-radius:999px;
   background:var(--card);color:var(--ink);text-decoration:none;font-size:13px;white-space:nowrap}
 .pill:hover{border-color:#e8833a}
@@ -801,14 +799,12 @@ def item_rows(world: dict) -> dict[str, list[dict]]:
         {"id": iid, "item": it, "shops": shops.get(iid, []), "towns": towns, "forge_town": forge_town}
       )
   for slot in rows:
-    rows[slot].sort(
-      key=lambda r: (-rank[r["item"]["rarity"]], -game.item_score(world, r["item"]), r["item"].get("price", 0))
-    )
+    rows[slot].sort(key=lambda r: (-rank[r["item"]["rarity"]], r["item"].get("price", 0)))
   return rows
 
 
 SLOT_EMOJI = {"weapon": "⚔️", "helmet": "🪖", "shield": "🥋", "accessory": "📿"}  # 部位の名前の先頭に付ける
-ITEM_STATS = (  # 武具ページの能力の列（#446）
+ITEM_STATS = (  # 能力の短い名前（育ちの表など。#446）
   ("vit", "体"),
   ("atk", "攻"),
   ("def", "防"),
@@ -831,12 +827,6 @@ def town_pill(world: dict, town: str) -> str:
   return f'<a class="pill" href="towns.html#{escape(town)}">{escape(label)}</a>'
 
 
-def stat_cell(value: float) -> str:
-  """能力の値の欄（装備で増える・減る値なので +7・-1 のように符号を付ける。マイナスは赤字、0 は薄く）。"""
-  cls = "num minus" if value < 0 else "num zero" if value == 0 else "num"
-  return f'<td class="{cls}">{value:+g}</td>' if value else f'<td class="{cls}">0</td>'
-
-
 def element_cell(world: dict, element: str | None) -> str:
   """属性の欄（「炎属性」などの枠の札）。属性がなければ空。"""
   e = world["elements"].get(element)
@@ -851,7 +841,7 @@ def element_label(world: dict, element: str | None) -> str:
 
 def build_items(world: dict) -> str:
   """開放した地域で手に入る武具の一覧。装備の種類ごとのタブで、珍しさで絞り込める。
-  能力は HP・攻・防・速・器の列に分けて出す。入手方法は町の札（レアは報酬で出る依頼の町、ほかは買える店）。"""
+  武具に能力の値はなく、能力のスキルは固定スキルの列に出す（#483）。入手方法は町の札（レアは報酬で出る依頼の町、ほかは買える店）。"""
   rows = item_rows(world)
   used = [r for r in world["rarities"] if any(x["item"]["rarity"] == r for rs in rows.values() for x in rs)]
   slots = [slot for slot in W.SLOTS if rows[slot]]  # 開放した地域で手に入る装備のない種類は、タブを出さない
@@ -880,16 +870,13 @@ def build_items(world: dict) -> str:
         + (f'<br><span class="note">{escape(it["text"])}</span>' if it.get("text") else "")
         + f"</td><td>{skill_tag(fixed['name']) if fixed else '—'}</td>"
         + element_cell(world, it.get("element"))
-        + "".join(stat_cell(it.get(k, 0)) for k, _ in ITEM_STATS)
         + f'<td class="num">{str(it["price"]) + "文" if it.get("price") else "—"}</td><td>{how}</td></tr>'
       )
     table = (
       '<div class="card board"><div class="scroll"><table class="wide-table items-table"><colgroup>'
       '<col style="width:4.5em"><col style="width:16em"><col style="width:7em"><col style="width:5em">'
-      + '<col style="width:3em">' * len(ITEM_STATS)
       + '<col style="width:5.5em"><col></colgroup><tr><th></th><th>名前</th><th>固定スキル</th>'
       + '<th class="icon">属性</th>'
-      + "".join(f'<th class="num">{name}</th>' for _, name in ITEM_STATS)
       + '<th class="num">値段</th><th>入手方法</th></tr>'
       + "".join(trs)
       + "</table></div></div>"
@@ -1271,7 +1258,7 @@ def skill_cards(world: dict, table) -> list[tuple[str, str]]:
           [
             ("1", "依頼の物の怪の性質に効く対策スキル（固定・追加）がある（依頼を受けているときだけ）"),
             ("2", "依頼の物の怪の弱点を突ける属性（依頼を受けているときだけ）"),
-            ("3", "装備の強さ（★ の多さ → 点数 → 性格で重んじる能力）"),
+            ("3", "装備の強さ（★ の多さ → 性格で重んじる能力のスキル）"),
             ("4", "流派の優先スキルがある（優先の高いスキルが先）"),
             ("5", "固定スキルと追加スキルの両方がある"),
           ],
@@ -1284,7 +1271,7 @@ def skill_cards(world: dict, table) -> list[tuple[str, str]]:
             ("1. 重なり", "追加スキルのない同じ武具の、2 つ目から"),
             (
               "2. 上位がある",
-              "固定スキル・追加スキル・属性のどれもなく、同じ部位に ★ の数と点数が同じか上の武具があるもの",
+              "追加スキル・属性がなく、固定スキルも能力のスキルだけで、同じ部位に ★ の数が同じか上の武具があるもの",
             ),
             (
               "3. 蔵の上限",
@@ -1301,19 +1288,21 @@ def skill_cards(world: dict, table) -> list[tuple[str, str]]:
   body = (
     f"<p>追加スキルは {escape(game.rarity_mark(world, next(iter(prices), 'rare')))} 以上の装備に、町の鍛冶屋で付けられる"
     f"（代金 {escape(price_text)}。1 日 1 回まで、行動力は使わない。代金を払っても旅籠 1 泊分が残るときに付ける）。"
-    "部位ごとのスキルのうち、抽選で 1 つが付き、"
+    "部位ごとのスキルと能力のスキルのうち、抽選で 1 つが付き、"
     "持っている装備を ★ の多い順に見て、追加枠が空か、追加枠に流派の優先スキルがない装備に付ける。付けるのは、性格で決まる ★ の数以上の装備だけ。"
-    "優先スキルや依頼に効く対策スキルが追加枠に付いていると、その枠を維持する。スキルは点数（武具の強さ）には入らない。"
+    "優先スキルや依頼に効く対策スキルが追加枠に付いていると、その枠を維持する。能力のスキルも追加枠に付く。"
     "★★★ 武具の固定スキルは武具一覧に載っている。固定スキルと追加スキルは同時に効き、"
     "追加スキルはその武具の固定スキルを除いて抽選する。主の武具には入手時から追加スキルが付いている。</p>"
   )
-  for slot in W.SLOTS:
+  for slot in (*W.SLOTS, W.ANY_SLOT):
     rows = [
       (skill_tag(sk["name"]), escape(sk["text"]), escape(skill_logic(sk)))
       for sk in skills.values()
       if sk["slot"] == slot
     ]
-    body += f'<h4 class="sub">{escape(W.SLOT_NAMES[slot])}</h4>' + table(("スキル", "効果", "しくみ"), rows)
+    name = W.SLOT_NAMES.get(slot, "どの部位にも（能力のスキル。#483）")
+    if rows:
+      body += f'<h4 class="sub">{escape(name)}</h4>' + table(("スキル", "効果", "しくみ"), rows)
   cards.append(("装備のスキル", body))
   return cards
 
@@ -1393,7 +1382,7 @@ def personality_table(world: dict, table) -> str:
     ("余った行動", ("型", "その日の残りの行動"), [(t["name"], spare(t)) for t in types.get("spare", {}).values()], ""),
     (
       "装備の選び方",
-      ("型", "同じ点数の装備から選ぶもの"),
+      ("型", "同じ ★ の装備から選ぶもの"),
       [tuple(v.rstrip("）").split("（", 1)) for v in GEAR_NAMES.values()],
       "",
     ),
@@ -1645,7 +1634,7 @@ def build_guide(world: dict) -> str:
       "もののふの特性",
       table(("特性", "効果", "得意"), hero_traits)
       + '<p class="note">旅立ちのときに抽選で決まり、シーズンが変わっても変わらない。'
-      "得意は、同じ点数の装備のどれを選ぶかに使う（性格が「伸ばす」のとき）</p>",
+      "得意は、同じ ★ の装備のどれを選ぶかに使う（性格が「伸ばす」のとき。その能力のスキルの付いた武具）</p>",
     ),
     ("もののふの性格", personality_table(world, table)),
     ("もののふの流派", style_table(world, table)),
@@ -1674,42 +1663,33 @@ def build_guide(world: dict) -> str:
         "属性の武器は、その属性の力を持つ鉱石から作られる</p>",
       )
     )
-  points = world["season"]["item_points"]
-  labels = dict(ITEM_STATS)
-  weight_rows = [
-    (escape(labels[k]), escape(f"{v:g} 点"), escape(f"{1 / v:g}" if v else "—")) for k, v in points["weights"].items()
-  ] + [("属性", escape(f"{points.get('element', 0):g} 点"), "属性 1 つ")]
   prices = world.get("skill_prices") or {}
+  skills = world.get("skills") or {}
+  stat_skill = next((sk for sk in skills.values() if sk.get("stat")), None)
   rarity_rows = [
     (
       escape(game.rarity_mark(world, r)),
-      escape(f"{points['max'][r]:g} 点まで"),
+      "1（固定）" if rank <= 2 else "0",
       "なし" if r == W.COMMON else "付くことがある（武器・御守）",
-      "1" if rank >= 3 else "0",
+      "0" if rank <= 2 else "1",
       f"1（{prices[r]}文）" if r in prices else "0",
     )
     for rank, r in enumerate(world["rarities"], 1)
   ]
-  # 例には、マイナスの能力のある武具（なければ最初の武具）を使う
-  items = list(world["items"].values())
-  sample = next((i for i in items if any(i.get(k, 0) < 0 for k, _ in ITEM_STATS)), items[0])
-  parts = [(labels[k], sample[k], points["weights"][k] * sample[k]) for k, _ in ITEM_STATS if sample.get(k)]
-  example = (
-    f"例: {sample['name']}（{'・'.join(f'{n} {v:+g}' for n, v, _ in parts)}）は "
-    + " ".join(f"{'−' if p < 0 else '+'} {abs(p):g}" for _, _, p in parts).lstrip("+ ")
-    + f" = {W.item_points(sample, points):g} 点"
+  stat_note = (
+    f"能力のスキル（{escape(stat_skill['name'])} など。7 つの能力に 1 つずつ）は、どの部位にも付き、戦いの能力に +{stat_skill['value']:g} する。"
+    if stat_skill
+    else ""
   )
   cards.append(
     (
       "武具の強さ",
-      "<p>武具の強さは点数で決まる。能力の増減に、能力ごとの点数を掛けて足す（マイナスの能力も同じ点数で引く）</p>"
-      + table(("能力", "+1 あたり", "1 点になる量"), weight_rows)
-      + '<h4 class="sub">珍しさごとの点数</h4>'
-      + table(("珍しさ", "点数の上限", "属性", "固定スキル", "追加スキル"), rarity_rows)
-      + '<p class="note">追加スキルの価格は鍛冶屋で1回付けるときの代金。★★★★武具は地方ごとの鍛冶屋で生成し、固定スキルは武具ごとに決まる。</p>'
-      + f'<p class="note">{escape(example)}。もののふは ★ の多い武具を装備し（★ が同じなら点数の高いもの。'
-      "それも同じなら、特性と性格で選ぶ。もののふの性格の「同じ点数の装備」）、店でもその順に買う（同じ強さの品は買い直さない）。"
-      "スキルは点数に入らない</p>",
+      "<p>武具の強さは ★ の数とスキルで決まる。武具そのものに能力の値はなく、能力を上げるのは能力のスキル（#483）</p>"
+      + table(("珍しさ", "能力のスキル", "属性", "固定スキル", "追加スキル"), [*rarity_rows])
+      + f'<p class="note">{stat_note}追加スキルの価格は鍛冶屋で1回付けるときの代金。追加スキルの候補には、能力のスキルも入る。'
+      "★★★★武具は地方ごとの鍛冶屋で生成し、固定スキルは武具ごとに決まる。</p>"
+      + '<p class="note">もののふは ★ の多い武具を装備し（★ が同じなら、特性と性格で選ぶ。もののふの性格の「同じ ★ の装備」）、'
+      "店でもその順に買う（同じ強さの品は買い直さない）</p>",
     )
   )
   renown = world["season"]["renown"]
@@ -2125,7 +2105,6 @@ def hero_items(world: dict, state: dict) -> str:
       xs,
       key=lambda x: (
         -rank[world["items"][x["id"]]["rarity"]],
-        -game.item_score(world, world["items"][x["id"]]),
         x["id"],
       ),
     )

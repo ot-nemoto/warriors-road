@@ -104,8 +104,9 @@ def stat_line(s: dict) -> str:
 
 
 def item_power(item: dict, world: dict | None = None) -> str:
-  """装備の性能（攻+4 防+3 体+2 速-1 炎 など）。world を渡すと、属性を名前で出す。"""
-  parts = [f"{STAT_SHORT[k]}{item[k]:+g}" for k in W.HERO_STATS if item.get(k)]
+  """装備の性能（固定の能力のスキルの 攻+1 など と、炎属性 など。#483）。world を渡すと、能力のスキルと属性の名前を出す。"""
+  fixed = ((world or {}).get("skills") or {}).get(item.get("fixed_skill") or "")
+  parts = [f"{STAT_SHORT[fixed['stat']]}{fixed['value']:+g}"] if fixed and fixed.get("stat") else []
   if item.get("element"):
     parts.append((world or {}).get("elements", {}).get(item["element"], {}).get("name", item["element"]) + "属性")
   return " ".join(parts)
@@ -190,7 +191,6 @@ def build_text(world: dict, state: dict) -> str:
       xs,
       key=lambda x: (
         -rank[world["items"][x["id"]]["rarity"]],
-        -game.item_score(world, world["items"][x["id"]]),
         x["id"],
       ),
     )

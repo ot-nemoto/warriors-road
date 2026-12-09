@@ -628,15 +628,20 @@ def save_state(state: dict, path: Path) -> None:
 
 
 # ---- 装備と能力値 ----------------------------------------------------------------------
-def item_score(world: dict, item: dict) -> float:
-  """武具の強さ（点数。season.json の item_points）。装備を選ぶ・買うときに比べる。"""
-  return W.item_points(item, world["season"]["item_points"])
+def skill_stat(world: dict, sid: str | None) -> str | None:
+  """能力のスキルなら、上げる能力の名前（vit・atk など）。ほかのスキル・スキルなしは None（#483）。"""
+  sk = (world.get("skills") or {}).get(sid) if sid else None
+  return sk.get("stat") if sk else None
 
 
-def minus_points(world: dict, item: dict) -> float:
-  """武具のマイナスの能力の点数（0 以上。損のない武具は 0）。"""
-  weights = world["season"]["item_points"]["weights"]
-  return -sum(weights.get(k, 0) * v for k, v in item.items() if k in W.HERO_STATS and W._num(v) and v < 0)
+def gear_bonus(world: dict, instance: dict) -> dict[str, float]:
+  """装備 1 つの、能力のスキル（固定・追加）で上がる能力（{能力: 値}。#483）。"""
+  out: dict[str, float] = {}
+  for sid in equipment_skills(world, instance):
+    stat = skill_stat(world, sid)
+    if stat:
+      out[stat] = out.get(stat, 0) + world["skills"][sid]["value"]
+  return out
 
 
 def instances(value) -> list[dict]:
@@ -700,7 +705,8 @@ def equipment_skill_note(world: dict, instance: dict) -> str:
   skills = world.get("skills") or {}
   fixed_id, extra_id = equipment_skills(world, instance)
   fixed, extra = skills.get(fixed_id), skills.get(extra_id)
-  text = f"〔固定 {fixed['name']}〕" if fixed else ""
+  # ★・★★ の固定の能力のスキル（攻撃 +1 など。#483）は「固定」を付けずに出す
+  text = (f"〔{fixed['name']}〕" if fixed.get("stat") else f"〔固定 {fixed['name']}〕") if fixed else ""
   if extra:
     label = "追加 " if fixed else ""
     text += f"〔{label}{extra['name']}〕"
@@ -708,7 +714,7 @@ def equipment_skill_note(world: dict, instance: dict) -> str:
 
 
 def gear_stat(world: dict, state: dict | None) -> str | None:
-  """同じ点数の装備を選ぶときに重んじる能力（#244）。特性の得意（strong_stat）・不得意（weak_stat。今の特性にはない）を、
+  """同じ ★ の装備を選ぶときに重んじる能力（#244）。特性の得意（strong_stat）・不得意（weak_stat。今の特性にはない）を、
   性格の扱い方（gear: grow＝伸ばす・cover＝補う・balance＝無難）で選ぶ。なければ None（無難）。"""
   if not state:
     return None
@@ -718,16 +724,18 @@ def gear_stat(world: dict, state: dict | None) -> str | None:
 
 
 def gear_key(world: dict, item: dict, state: dict | None = None) -> tuple:
-  """装備の優先順（大きいほど先）: ★ の多さ → 点数 → 重んじる能力（gear_stat）の上がり方 → マイナスの少なさ → 安さ。
-  （#237: ★ の多い装備を優先する。#244: 同じ点数なら、特性と性格で選ぶ。値段の高さでは比べない）"""
+  """装備の優先順（大きいほど先）: ★ の多さ → 重んじる能力（gear_stat）の固定の能力のスキルか → 安さ。
+  （#237: ★ の多い装備を優先する。#244: 同じ ★ なら、特性と性格で選ぶ。#483: 武具の強さは ★ の数とスキルで決める。
+  値段の高さでは比べない）"""
   rank = {r: i for i, r in enumerate(world["rarities"])}
-  stat = gear_stat(world, state)
-  value = item.get(stat, 0) if stat else 0  # stat は能力の名前（vit・atk・def・spd・dex・eva・ki）
-  return (rank[item["rarity"]], item_score(world, item), value, -minus_points(world, item), -item.get("price", 0))
+  stat = gear_stat(world, state)  # 能力の名前（vit・atk・def・spd・dex・eva・ki）
+  fixed = item.get("fixed_skill")
+  value = world["skills"][fixed]["value"] if stat and skill_stat(world, fixed) == stat else 0
+  return (rank[item["rarity"]], value, -item.get("price", 0))
 
 
 def worn(world: dict, state: dict) -> dict[str, dict | None]:
-  """部位ごとに、ふだん着ける装備（なければ None）。★ の多いもの → 点数の高いもの（gear_key）、すべて同じなら
+  """部位ごとに、ふだん着ける装備（なければ None）。★ の多いもの → 重んじる能力のスキル（gear_key）、すべて同じなら
   流派の優先スキルの付いたもの → ID の順。戦いの武器と御守は、戦いごとに選び直す（pick_gear）。"""
   best: dict[str, dict | None] = {slot: None for slot in W.SLOTS}
   best_key: dict[str, tuple] = {}
@@ -749,15 +757,15 @@ def hero_trait(world: dict, state: dict) -> dict:
   return world["season"]["hero_traits"].get(state.get("trait"), {})
 
 
-def stats(world: dict, state: dict, held: dict[str, str | None] | None = None, gear: bool = True) -> dict:
-  """能力: 伸びの表（Lv）× 特性の倍率 ＋ 装備（小数のまま。どれも 1 より下にはならない）と、
+def stats(world: dict, state: dict, held: dict[str, dict | None] | None = None, gear: bool = True) -> dict:
+  """能力: 伸びの表（Lv）× 特性の倍率 ＋ 装備の能力のスキル（固定・追加。#483）（小数のまま。どれも 1 より下にはならない）と、
   最大 HP（体力から。hp_of）。状態には書かず、その場で作る（#438・#446）。
-  held を渡すと、その部位だけ持ち替えた能力（{"weapon": ID か None}。戦いで武器を持ち替えたとき）。gear が False なら装備なし。"""
+  held を渡すと、その部位だけ持ち替えた能力（{"weapon": 装備か None}。戦いで武器を持ち替えたとき）。gear が False なら装備なし。"""
   out = level_stats(world, state.get("trait"), state["hero"]["level"])
-  for iid in (equipment(world, state) | (held or {})).values() if gear else ():
-    if iid:
-      for k in W.HERO_STATS:
-        out[k] += world["items"][iid].get(k, 0)
+  for x in (worn(world, state) | (held or {})).values() if gear else ():
+    if x:
+      for k, v in gear_bonus(world, x).items():
+        out[k] += v
   out = {k: max(1.0, x) for k, x in out.items()}
   out["max_hp"] = hp_of(world, out["vit"])
   return out
@@ -1434,7 +1442,7 @@ class Day:
     for acc in accessories:
       for w in [*(x for x in mine if items[x["id"]]["slot"] == "weapon"), None]:
         wid, aid = (w["id"] if w else None), (acc["id"] if acc else None)
-        s = stats(self.world, self.state, {"weapon": wid, "accessory": aid})
+        s = stats(self.world, self.state, {"weapon": w, "accessory": acc})
         rate = element_rate(self.world, attack_element(self.world, wid, aid), enemy)
         if rate > 1 and self.skill("weak_point", [w]):  # 弱点突き
           rate = self.skill("weak_point", [w])
@@ -1634,7 +1642,9 @@ class Day:
   def random_item_skill(self, iid: str) -> str | None:
     item = self.world["items"][iid]
     pool = sorted(
-      sid for sid, sk in self.world["skills"].items() if sk["slot"] == item["slot"] and sid != item.get("fixed_skill")
+      sid
+      for sid, sk in self.world["skills"].items()
+      if W.skill_fits(sk, item["slot"]) and sid != item.get("fixed_skill")
     )
     return self.rng.choice(pool) if pool else None
 
@@ -1760,7 +1770,7 @@ class Day:
     持つ順は carry_key（依頼の物の怪に効く対策スキル → 依頼の物の怪の弱点を突ける属性 → 装備の強さ → 流派の優先スキル）。
     余った装備は、次の順で処分する（#405）。★ は社に奉納し（#404）、★★・★★★ は原石のかけらにする（#401）。★★★★ は処分しない。
     1. 同じ装備の重なり（追加スキルなし）の 2 つ目から
-    2. 固定スキル・追加スキル・属性のどれもなく、同じ部位に ★ の数と点数が同じか上の装備があるもの（上位の装備がある）
+    2. 追加スキル・属性がなく、固定スキルも能力のスキルだけで、同じ部位に ★ の数が同じか上の装備があるもの（上位の装備がある）
     3. 部位ごとに、蔵の上限（storage_cap）を超えた分を、持つ順の低いものから"""
     state, items = self.state, self.world["items"]
     foes = self.quest_foes(quest)
@@ -1805,21 +1815,22 @@ class Day:
     return plain(x) and any(y["id"] == x["id"] and plain(y) for y in kept)
 
   def outclassed(self, x: dict, mine: list[dict], rank: dict) -> bool:
-    """上位の装備がある（処分の 2。#405）: x に固定スキル・追加スキル・属性のどれもなく、同じ部位に ★ の数と点数が同じか上の
-    装備がほかにあるか。どちらも当てはまる 2 つは、持つ順の高いほう（先に見たほう）を残す（互いを理由に両方を処分しない）。"""
+    """上位の装備がある（処分の 2。#405）: x に追加スキル・属性がなく、固定スキルも能力のスキル（#483）だけで、同じ部位に ★ の数が
+    同じか上の装備がほかにあるか。どちらも当てはまる 2 つは、持つ順の高いほう（先に見たほう）を残す（互いを理由に両方を処分しない）。"""
     items = self.world["items"]
 
     def plain(y: dict) -> bool:
-      return not any(equipment_skills(self.world, y)) and not items[y["id"]].get("element")
+      fixed, extra = equipment_skills(self.world, y)
+      return (
+        not extra and not items[y["id"]].get("element") and (fixed is None or skill_stat(self.world, fixed) is not None)
+      )
 
     if not plain(x):
       return False
     item = items[x["id"]]
-    score = item_score(self.world, item)
 
     def better(y: dict) -> bool:
-      other = items[y["id"]]
-      return rank[other["rarity"]] >= rank[item["rarity"]] and item_score(self.world, other) >= score
+      return rank[items[y["id"]]["rarity"]] >= rank[item["rarity"]]
 
     before = mine[: next(i for i, y in enumerate(mine) if y is x)]
     # x より持つ順の低い plain な装備は、x を処分する理由にしない（そちらが x を理由に処分される）
@@ -1835,7 +1846,7 @@ class Day:
 
   def carry_key(self, x: dict, foes: list[dict] | None = None) -> tuple:
     """持つ装備の順（大きいほうを先に持つ。#405）: 依頼の物の怪（foes）に効く対策スキルの割合 → 依頼の物の怪の弱点を突ける
-    属性の割合（この 2 つは依頼があるときだけ）→ 装備の優先順（gear_key: ★ の多さ → 点数 → 性格で重んじる能力…）
+    属性の割合（この 2 つは依頼があるときだけ）→ 装備の優先順（gear_key: ★ の多さ → 性格で重んじる能力のスキル…）
     → 流派の優先スキル（prefer の前のほうが先）→ 固定スキルと追加スキルの両方があるか → ID。"""
     hit = sum(self.counters(x, m) for m in foes) / len(foes) if foes else 0.0
     element = self.world["items"][x["id"]].get("element")
@@ -1875,7 +1886,7 @@ class Day:
   def smith(self, town: str) -> None:
     """町の鍛冶屋で、装備にスキルを付ける（1 日 1 回。行動力は使わない。#233・#235・#237）。
     付ける装備の珍しさの下限は性格の skill.from、優先スキルは流派の prefer（部位ごと。#414）で決める。
-    持っている装備を優先順（★ の多いもの → 点数の高いもの）に見て、追加枠に優先スキルのない最初の装備に付ける。
+    持っている装備を優先順（★ の多いもの → 重んじる能力のスキル）に見て、追加枠に優先スキルのない最初の装備に付ける。
     付けるスキルは武具の固定スキルを除く同部位の候補からランダム。
     払うのは、代金を払っても旅籠 1 泊分が残るとき（#408）。"""
     cfg = personality(self.world, self.state).get("skill")
@@ -1971,7 +1982,7 @@ class Day:
     potions_before = hero["potions"] if potions_before is None else potions_before
     self.buy_potions()
     reserve = self.inn_reserve()
-    key = lambda i: gear_key(self.world, items[i], self.state)  # noqa: E731  装備を選ぶとき（worn）と同じ比べ方（★ → 点数）
+    key = lambda i: gear_key(self.world, items[i], self.state)  # noqa: E731  装備を選ぶとき（worn）と同じ比べ方（★ → 能力のスキル）
     best_owned: dict[str, str | None] = {slot: None for slot in W.SLOTS}  # 蔵も含めて、部位ごとにいちばん強い品
     for x in owned(self.state):
       slot = items[x["id"]]["slot"]
