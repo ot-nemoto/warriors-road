@@ -433,8 +433,11 @@ def load_state(world: dict, path: Path, hero_id: str = "h1", name: str = "もの
   fallback = start_town(world, state["id"], state["season"])
   state["inventory"] = [x for x in carried(state) if x["id"] in world["items"]]
   state["storage"] = [x for x in stored(state) if x["id"] in world["items"]]
-  for x in owned(state):  # 消えたスキルと、珍しさの数（extra_skills）を超えた追加スキルは外す（#484）
-    x["skills"] = [e for e in x["skills"] if e in (world.get("skills") or {})][: extra_slots(world, x["id"])]
+  for x in owned(
+    state
+  ):  # 固定と同じ・重なった・消えたスキルと、珍しさの数（extra_skills）を超えた追加スキルは外す（#484）
+    extras = equipment_skills(world, {"id": x["id"], "skills": extra_list(x)})[1]
+    x["skills"] = [e for e in extras if e in (world.get("skills") or {})][: extra_slots(world, x["id"])]
   state["season_stats"]["rares"] = [i for i in state["season_stats"]["rares"] if i in world["items"]]
   if state["place"] not in world["towns"]:
     state.update(place=fallback, road=None)

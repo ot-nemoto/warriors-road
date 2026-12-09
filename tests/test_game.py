@@ -3338,6 +3338,7 @@ class SkillTest(unittest.TestCase):
       state["storage"] = [
         {"id": "gengaku_odachi", "skills": ["crit_art", "gone", "combo", "pierce"]},  # ★★★★ は 2 つまで
         {"id": "cross_spear", "skills": ["combo", "crit_art"]},  # ★★★ は 1 つまで
+        {"id": "gengaku_odachi", "skills": ["parry", "parry", ["x"], "combo"]},  # 固定と同じ・壊れた値は先に外す
       ]
       G.save_state(state, path)
       loaded = G.load_state(WORLD, path, "h1")
@@ -3346,7 +3347,11 @@ class SkillTest(unittest.TestCase):
     )
     self.assertEqual(
       loaded["storage"],
-      [{"id": "gengaku_odachi", "skills": ["crit_art", "combo"]}, {"id": "cross_spear", "skills": ["combo"]}],
+      [
+        {"id": "gengaku_odachi", "skills": ["crit_art", "combo"]},
+        {"id": "cross_spear", "skills": ["combo"]},
+        {"id": "gengaku_odachi", "skills": ["combo"]},
+      ],
     )
     day = day_of(loaded)  # そのまま進められる
     day.smith(loaded["place"])
