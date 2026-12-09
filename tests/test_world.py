@@ -541,6 +541,23 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"]["combat"]["monsters"]["boss"]["mult"].update(hp=2), ["monsters の boss"])
     self.assertError(lambda r: r["season"].pop("combat"), ["combat"])
 
+  def test_huge_integers_are_reported_as_errors(self):
+    # 小数にできないほど大きな整数は、「調べきれませんでした」ではなく、その項目の誤りにする（#460）
+    self.assertFalse(W._num_ok(10**400))
+    self.assertTrue(W._num_ok(10**300))  # 小数にできる大きさなら数として扱う
+
+    def huge(r):
+      r["season"]["combat"]["monsters"]["elite"]["mult"]["vit"] = 10**400
+      r["season"]["combat"]["coef"]["spread"] = 1.5  # 同じ検査のほかの誤りも知らせる
+
+    errors = errors_after(huge)
+    self.assertFalse(any("調べきれません" in e for e in errors), errors)
+    self.assertTrue(any("monsters の elite" in e for e in errors), errors)
+    self.assertTrue(any("combat.coef" in e and "1 以下" in e for e in errors), errors)
+    errors = errors_after(lambda r: den_lord(r)["battle"].update(vit=10**400))
+    self.assertFalse(any("調べきれません" in e for e in errors), errors)
+    self.assertTrue(any("den_lord" in e and "battle" in e for e in errors), errors)
+
   def test_monster_forms_are_checked(self):
     # 道の物の怪の形（season.json の combat.monsters.road.forms と、monsters.json の form。#453）
     forms = lambda r: r["season"]["combat"]["monsters"]["road"]["forms"]  # noqa: E731
