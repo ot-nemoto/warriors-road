@@ -69,7 +69,7 @@ BEAST_TRAITS = ("armored", "regen", "swarm", "fierce", "wounded")
 
 def level_stats(world: dict, trait_id: str | None, level: int) -> dict[str, float]:
   """レベルと特性で決まる能力（装備なし）: 伸びの表（season.json の growth）× 特性の倍率（hero_traits の mult）。
-  小数のまま（#438・#446）。"""
+  小数のまま（#438・#446。伸びの表は整数だが、特性の倍率で小数になる。#479）。"""
   season = world["season"]
   mult = season["hero_traits"].get(trait_id, {}).get("mult", {})
   level = max(1, min(level, season["max_level"]))
