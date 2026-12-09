@@ -1582,22 +1582,28 @@ def build_guide(world: dict) -> str:
     ),
   ]
   reward = cfg["monster_reward"]
-  names_all = {"hp": "HP", "atk": "攻", "def": "防", "spd": "速", "dex": "器"}
-  score_text = " + ".join(f"{names_all[k]}" + (f" × {w}" if w != 1 else "") for k, w in reward["weights"].items() if w)
-  trait_bonus = "・".join(
-    f"{t['name']}は" + "・".join(f"{names_all.get(k, k)} {v:+g}" for k, v in t["score"].items())
-    for t in world["traits"].values()
-    if t.get("score")
+  trait_levels = "・".join(  # 性質の Lv 換算（#455）
+    f"{t['name']} +{t['level']:g}" for t in world["traits"].values() if t.get("level")
   )
   reward_rows = [
     (
-      "強さ点",
+      "道の物の怪の経験値",
       escape(
-        f"{score_text}。性質の効果がかかったあとの値で数える（凶暴・硬い・群れ）"
-        + (f"。{trait_bonus}として数える" if trait_bonus else "")
+        f"{reward['exp_base']:g} ×（Lv ＋ 性質の Lv 換算 ＋ {reward['exp_shift']:g}）の {reward['exp_power']:g} 乗（四捨五入）。"
+        "形は手強さをそろえてあるので数えない"
       ),
     ),
-    ("経験値", escape(f"強さ点 × 強さ点 ÷ {reward['exp_divisor']:g}（四捨五入）")),
+    (
+      "性質の Lv 換算",
+      escape(
+        (f"{trait_levels}。" if trait_levels else "")
+        + "同じ手強さにするのに、もののふの Lv がいくつ多く要るか。書いていない性質は 0"
+      ),
+    ),
+    (
+      "大物・主の経験値",
+      escape(f"大物は {reward['elite_exp']:,}、主は {reward['boss_exp']:,}（手強さをそろえたので、種類ごとに同じ）"),
+    ),
     (
       "お金",
       escape(

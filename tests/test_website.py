@@ -801,11 +801,13 @@ class SiteTest(unittest.TestCase):
     self.assertIn(row("Lv1", 60, 6, 6, 6, 6, 6, 6, 6, game.exp_need(WORLD, 1)), levels)  # HP ＝ 体力 × 10
     self.assertIn(row("Lv20", 300, 30, 30, 30, 30, 30, 30, 30, "—"), levels)  # 最大 Lv は次の経験値なし
     self.assertIn(row("Lv10", 180, 18, 21, 19, 17, 20, 19, 18, 316), levels)  # 次の Lv まで 10×10^1.5
-    self.assertIn("HP + 攻 × 4 + 防 × 4 + 速 × 2 + 器 × 2", html)
+    # 物の怪の経験値とお金（#455）
+    self.assertIn("0.4444 ×（Lv ＋ 性質の Lv 換算 ＋ 3.3）の 1.74 乗（四捨五入）", html)
     self.assertIn(
-      "先手は速 +10・毒は攻 +2・手負いは攻 +3・再生はHP +10・幻は防 +3・金縛りは防 +2・精気吸いはHP +5・化かしは防 +1として数える",
+      "先手 +0.1・毒 +1.3・群れ +0.5・凶暴 +0.4・硬い +0.6・手負い +1.1・再生 +0.8・幻 +0.9・金縛り +0.4・精気吸い +0.8。",
       html,
     )
+    self.assertIn("大物は 3,126、主は 5,988", html)
     # 物の怪の性質のしくみ（logic の value を値にする。#362）
     self.assertIn("<th>しくみ</th>", html)
     self.assertIn("攻撃 × 1.5</td>", html)  # 手負い
@@ -818,7 +820,6 @@ class SiteTest(unittest.TestCase):
     self.assertNotIn("<th>系統</th>", html)
     self.assertIn("倒したあと、40% の確率で銭を 5〜20 文盗んで逃げる。倒したときの銭は 1.5 倍", html)
     self.assertIn("性質「盗み」で銭を盗まれる確率を 0% にする", html)  # 盗みよけに数を書き写さない
-    self.assertIn("強さ点 × 強さ点 ÷ 700", html)
     rate = WORLD["traits"]["thief"]["gold_rate"]
     self.assertIn(f"経験値 × 0.75（盗みの物の怪はさらに × {rate:g}）。最後に四捨五入", html)
     self.assertIn("攻は Lv1 で 6、Lv20 で 30・防は Lv1 で 6", html)  # 能力ごとの値
