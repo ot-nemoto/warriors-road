@@ -138,7 +138,7 @@ class DataTest(unittest.TestCase):
 
   def test_trait_logic_matches_the_code(self):
     """性質のしくみ（logic）に書いた数が、戦いのコードの数（game.TRAIT_STATS）と合う（#362・#447）。
-    報酬の計算（world.trait_effect）は前の値のまま（#441 で決め直す）。盗みの数はデータの名前で書く。"""
+    盗みの数はデータの名前で書く。"""
     world = W.load_world()
     traits = world["traits"]
     cases = {"fierce": ("攻撃", "防御"), "armored": ("攻撃", "防御"), "swarm": ("体力", "攻撃")}
@@ -501,6 +501,10 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"].update(monster_reward=[1]), ["monster_reward"])
     self.assertError(lambda r: r["traits"]["poison"].update(level="1"), ["poison", "level"])
     self.assertError(lambda r: r["traits"]["poison"].update(level=-0.5), ["poison", "level"])
+    self.assertError(lambda r: r["traits"]["poison"].update(level=float("inf")), ["poison", "level"])  # 有限の数
+    self.assertError(lambda r: r["season"]["monster_reward"].update(exp_shift=float("nan")), ["monster_reward"])
+    self.assertError(lambda r: r["season"]["monster_reward"].update(exp_power=1000), ["monster_reward"])
+    self.assertError(lambda r: r["season"]["monster_reward"].update(elite_exp=3126.5), ["monster_reward"])  # 整数
     self.assertError(lambda r: r["traits"]["thief"].update(gold_rate=-1), ["thief", "gold_rate"])
     # 性質のしくみ（#362）: logic は必須、value は正の数、手負い・再生・幻は value が要る、再生・幻の value は 1 未満
     self.assertError(lambda r: r["traits"]["fierce"].pop("logic"), ["fierce", "logic"])

@@ -1015,14 +1015,17 @@ def _check_monster_reward(c: _Check):
   cfg = season.get("monster_reward")
   cfg = cfg if isinstance(cfg, dict) else {}
   if (
-    any(not _num_ok(cfg.get(k)) for k in ("exp_base", "exp_power", "elite_exp", "boss_exp"))
-    or not _num(cfg.get("exp_shift"))
+    any(not _num_ok(cfg.get(k)) for k in ("exp_base", "exp_power"))
+    or cfg["exp_power"] > 4  # 大きすぎると、計算があふれる
+    or any(not _count_ok(cfg.get(k)) for k in ("elite_exp", "boss_exp"))
+    or not _num_ok(cfg.get("exp_shift"), -1)
     or cfg["exp_shift"] < 0
     or not _num(cfg.get("gold_rate"))
     or cfg["gold_rate"] < 0
   ):
     err(
-      "season.json: monster_reward は {exp_base・exp_power・elite_exp・boss_exp: 正の数, exp_shift: 0 以上の数, "
+      "season.json: monster_reward は {exp_base: 正の数, exp_power: 4 以下の正の数, elite_exp・boss_exp: 正の整数, "
+      "exp_shift: 0 以上の数, "
       "gold_rate: 0 以上の数} にしてください"
     )
 
@@ -1037,7 +1040,7 @@ def _check_monster_traits(c: _Check):
   for key in TRAITS:
     if not isinstance(traits.get(key), dict) or not traits[key].get("name"):
       err(f"monsters.json: traits に {key}（name のある項目）を書いてください")
-    elif "level" in traits[key] and (not _num(traits[key]["level"]) or traits[key]["level"] < 0):
+    elif "level" in traits[key] and (not _num_ok(traits[key]["level"], -1) or traits[key]["level"] < 0):
       err(f"monsters.json の traits の {key}: level（経験値に足す Lv 換算）は 0 以上の数にしてください")
     if isinstance(traits.get(key), dict) and (
       "gold_rate" in traits[key] and (not _num(traits[key]["gold_rate"]) or traits[key]["gold_rate"] < 0)
@@ -1192,7 +1195,9 @@ def _check_monsters(c: _Check, area_ids: set | None):
         err(f"monsters.json の {mid}: {key} は {low} 以上の整数にしてください")
     for key in ("exp", "gold"):
       if key in m:
-        err(f"monsters.json の {mid}: {key} は書かないでください（能力から計算する。season.json の monster_reward）")
+        err(
+          f"monsters.json の {mid}: {key} は書かないでください（Lv と性質から計算する。season.json の monster_reward。#455）"
+        )
     if "boss" in m and (not isinstance(m["boss"], str) or places.get(m["boss"], {}).get("type") != "dungeon"):
       err(f"monsters.json の {mid}: boss は、その主がいる霊場の ID にしてください")
     if "elite" in m and (not isinstance(m["elite"], bool) or (m["elite"] and "boss" in m)):
@@ -1729,6 +1734,11 @@ def deliveries_ok(dv, n_ranks: int, places: dict, err) -> None:
       err(f"{where}: 危なさの段階ごと（{len(dangers)} 個）に、荷物の名前の一覧を書いてください")
     elif key == "_any" and not all(lists):
       err(f"{where}: どの危なさにも、荷物を 1 つ以上書いてください")
+
+
+def _count_ok(v) -> bool:
+  """1 以上の整数（真偽値は数にしない）。"""
+  return isinstance(v, int) and not isinstance(v, bool) and v >= 1
 
 
 def _num(v) -> bool:
