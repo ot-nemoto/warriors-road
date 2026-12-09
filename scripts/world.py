@@ -80,7 +80,7 @@ COMBAT_COEF = (  # 戦いの計算の係数（season.json の combat.coef。ど�
   "fatigue_acts",
   "fatigue_pow",
 )
-MONSTER_KINDS = ("road", "elite", "boss")  # 物の怪の仮の能力の作り方（道・大物・主。season.json の combat.monsters）
+MONSTER_KINDS = ("road", "elite", "boss")  # 物の怪の戦いの能力の作り方（道・大物・主。season.json の combat.monsters）
 REWARD_STATS = ("hp", "atk", "def", "spd", "dex")  # 物の怪の強さ点に使う能力（season.json の monster_reward）
 QUEST_TYPES = ("hunt", "deliver")
 ROAD_EVENTS = ("battle", "treasure", "nothing")
@@ -1544,7 +1544,7 @@ def road_forms(season: dict) -> dict:
 
 
 def _check_combat(c: _Check):
-  """season.json の combat（戦いの計算の係数と、物の怪の仮の能力の作り方。#438・#446）。"""
+  """season.json の combat（戦いの計算の係数と、物の怪の戦いの能力の作り方。#438・#446・#453）。"""
   err, season = c.err, c.season
   combat = season.get("combat")
   if not isinstance(combat, dict):
