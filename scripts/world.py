@@ -213,19 +213,11 @@ def _range_ok(value) -> bool:
 
 
 def _point_ok(value) -> bool:
-  return (
-    isinstance(value, list)
-    and len(value) == 2
-    and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value)
-  )
+  return isinstance(value, list) and len(value) == 2 and all(_num(v) for v in value)
 
 
 def _weights_ok(pairs) -> bool:
-  return (
-    isinstance(pairs, list)
-    and pairs
-    and all(isinstance(p, list) and len(p) == 2 and isinstance(p[1], (int, float)) and p[1] > 0 for p in pairs)
-  )
+  return isinstance(pairs, list) and pairs and all(isinstance(p, list) and len(p) == 2 and _num_ok(p[1]) for p in pairs)
 
 
 def open_towns(mp: dict) -> set:
@@ -487,7 +479,7 @@ def _check_season(c: _Check):
   if (
     not isinstance(events, dict)
     or not events
-    or any(k not in ROAD_EVENTS or not isinstance(v, (int, float)) or v < 0 for k, v in events.items())
+    or any(k not in ROAD_EVENTS or not _num(v) or v < 0 for k, v in events.items())
     or sum(events.values()) <= 0
   ):
     err(f"season.json: road_events は {'/'.join(ROAD_EVENTS)} の重み（0 以上、合計が正）にしてください")
@@ -775,10 +767,7 @@ def _check_element_rates(c: _Check):
   """season.json の element_rates（属性の相性の倍率）。"""
   err, season = c.err, c.season
   rates = season.get("element_rates")
-  if not isinstance(rates, dict) or any(
-    not isinstance(rates.get(k), (int, float)) or isinstance(rates.get(k), bool) or rates[k] <= 0
-    for k in ("strong", "weak")
-  ):
+  if not isinstance(rates, dict) or any(not _num_ok(rates.get(k)) for k in ("strong", "weak")):
     err("season.json: element_rates には strong と weak（正の数）を書いてください")
 
 
@@ -812,7 +801,7 @@ def _weights_dict_ok(table, keys) -> bool:
   return (
     isinstance(table, dict)
     and bool(table)
-    and all(k in keys and isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 for k, v in table.items())
+    and all(k in keys and _num(v) and v >= 0 for k, v in table.items())
     and sum(table.values()) > 0
   )
 
@@ -999,7 +988,7 @@ def _check_skills(c: _Check):
         err(f"{where}: {key}（文字列）を書いてください")
     if k.get("slot") not in SLOTS:
       err(f"{where}: slot は {'/'.join(SLOTS)} のどれかにしてください")
-    if "value" in k and (not isinstance(k["value"], (int, float)) or isinstance(k["value"], bool)):
+    if "value" in k and not _num(k["value"]):
       err(f"{where}: value は数にしてください")
     if "value" not in k and "value" in str(k.get("logic", "")):  # しくみに value を使うスキルは、値がいる
       err(f"{where}: logic に value を使うので、value（数）を書いてください")
@@ -1341,7 +1330,7 @@ def _check_quest_ranks(c: _Check) -> list:
       err(f"{where}: mark（★ の表示）を書いてください")
       continue
     for key in ("weight", "reward"):
-      if not isinstance(r.get(key), (int, float)) or isinstance(r.get(key), bool) or r[key] <= 0:
+      if not _num_ok(r.get(key)):
         err(f"{where}: {key} は正の数にしてください")
     c.table_ok(f"{where} の item", r.get("item"))
   return ranks
@@ -1351,9 +1340,7 @@ def _check_quest_reward(c: _Check):
   """quests.json の reward（1 行動あたりの報酬）。"""
   err, raw = c.err, c.raw
   base = raw.get("quest_reward")  # 1 行動あたりの報酬（× 必要な行動力 × レアリティの倍率）
-  if not isinstance(base, dict) or any(
-    not isinstance(base.get(k), (int, float)) or isinstance(base.get(k), bool) or base[k] < 0 for k in ("exp", "gold")
-  ):
+  if not isinstance(base, dict) or any(not _num(base.get(k)) or base[k] < 0 for k in ("exp", "gold")):
     err("quests.json: reward には、1 行動あたりの exp と gold（0 以上の数）を書いてください")
   elif "deliver_rate" in base and (not _num(base["deliver_rate"]) or base["deliver_rate"] <= 0):
     err("quests.json: reward の deliver_rate（配達のお金の倍率）は正の数にしてください")
@@ -1392,7 +1379,7 @@ def _check_quest_templates(c: _Check):
       err(f"{where}: type は {'/'.join(QUEST_TYPES)} のどれかにしてください")
     if "rank" in q:  # 共通の依頼の ★ は計算で決める（討伐は物の怪の Lv と数、配達は距離と危なさ）
       err(f"{where}: rank は書かないでください（★ は、討伐は物の怪の Lv と数、配達は距離と危なさで決まる）")
-    if not isinstance(q.get("weight"), (int, float)) or q["weight"] <= 0:
+    if not _num_ok(q.get("weight")):
       err(f"{where}: weight は正の数にしてください")
     if q.get("type") == "hunt" and not _range_ok(q.get("count")):
       err(f"{where}: count は [最小, 最大]（1 以上）にしてください")

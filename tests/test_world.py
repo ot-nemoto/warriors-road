@@ -568,6 +568,36 @@ class ValidateTest(unittest.TestCase):
     errors = errors_after(lambda r: r["season"]["monster_reward"].update(gold_rate=10**400))
     self.assertTrue(any("monster_reward" in e for e in errors), errors)
 
+  def test_numbers_that_only_had_their_type_checked_must_be_finite(self):
+    # 型だけを見ていた数の項目も、とても大きな整数・無限大をその項目の誤りにする（#468）
+    def place(r):
+      return r["map"]["places"][0]
+
+    def road(r):
+      return r["map"]["roads"][0]
+
+    cases = {
+      "pos": (lambda r, v: place(r).update(pos=[v, 1]), ["pos"]),
+      "size": (lambda r, v: r["map"]["layout"].update(size=[v, 1]), ["layout", "size"]),
+      "path": (lambda r, v: road(r)["path"].__setitem__(0, [v, 1]), ["path"]),
+      "terrain": (lambda r, v: road(r)["terrain"][0].__setitem__(1, v), ["terrain"]),
+      "item": (lambda r, v: r["quest_ranks"][0]["item"][0].__setitem__(1, v), ["ranks[1] の item"]),
+      "road_events": (lambda r, v: r["season"]["road_events"].update(battle=v), ["road_events"]),
+      "element_rates": (lambda r, v: r["season"]["element_rates"].update(weak=v), ["element_rates"]),
+      "stroll_treasure": (lambda r, v: r["season"]["stroll_treasure"].update(common=v), ["stroll_treasure"]),
+      "skill value": (lambda r, v: r["skills"][0].update(value=v), ["pierce", "value"]),
+      "quest_ranks": (lambda r, v: r["quest_ranks"][0].update(reward=v), ["ranks[1]", "reward"]),
+      "quest_reward": (lambda r, v: r["quest_reward"].update(exp=v), ["reward", "exp"]),
+      "quests": (lambda r, v: r["quests"][0].update(weight=v), ["hunt", "weight"]),
+    }
+    for name, (change, words) in cases.items():
+      for value in (10**400, float("inf"), float("nan")):
+        with self.subTest(name, value=value):
+          errors = errors_after(lambda r, c=change, v=value: c(r, v))
+          self.assertFalse(any("調べきれません" in e for e in errors), errors)
+          self.assertTrue(any(all(w in e for w in words) for e in errors), errors)
+    self.assertError(lambda r: r["quests"][0].update(weight=True), ["hunt", "weight"])  # 真偽値は数にしない
+
   def test_monster_forms_are_checked(self):
     # 道の物の怪の形（season.json の combat.monsters.road.forms と、monsters.json の form。#453）
     forms = lambda r: r["season"]["combat"]["monsters"]["road"]["forms"]  # noqa: E731
