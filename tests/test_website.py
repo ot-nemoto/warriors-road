@@ -371,7 +371,7 @@ class SiteTest(unittest.TestCase):
     self.assertIn("依頼の枠 6 件", kyoto)
     self.assertNotIn("特産品", html)  # 町ごとの特産はない
     self.assertIn(website.html_star_icons("★★★★武具を生成"), html)
-    self.assertIn("玄岳鋼 10 個・10,000文", html)
+    self.assertIn("玄岳鋼 5 個・5,000文", html)
     self.assertNotIn("打刀", kyoto)
 
     kofu = html[html.index('id="kofu"') : html.index('id="nagano"')]  # 坂東の中は places の順
@@ -412,6 +412,7 @@ class SiteTest(unittest.TestCase):
 
   def test_guide_lists_legendary_forge_probability(self):
     html = website.build_guide(WORLD)
+    self.assertNotIn("入手時から追加スキル", html)  # 主の武具も追加スキルなしで出る（#491）
     for iid in ("gengaku_odachi", "gengaku_helmet", "gengaku_armor", "gengaku_charm"):
       self.assertIn(f"<td>{WORLD['items'][iid]['name']}</td><td>25%</td>", html)
     for area in WORLD["areas"].values():
@@ -877,8 +878,9 @@ class SiteTest(unittest.TestCase):
     self.assertIn("<td>散策の宝箱</td><td>40%</td><td>0%</td><td>0%</td><td>20%</td><td>40%</td>", html)
     self.assertIn("<td>移動の宝箱</td><td>30%</td><td>0%</td><td>0%</td><td>30%</td><td>40%</td>", html)
     self.assertIn(website.html_star_icons("<td>★★★</td><td>0%</td></tr>"), html)
-    self.assertIn("<td>大物</td><td>原石 1 個を 1 人に</td><td>原石 50%、武具 0%</td>", html)
-    self.assertIn("<td>主</td><td>原石 3 個を 1 人に</td><td>原石 33.3333%、武具 0%</td>", html)
+    self.assertIn("<td>大物</td><td>原石 1 個</td></tr>", html)  # 配布を止めると、原石だけ（#491）
+    self.assertIn("<td>主</td><td>原石 5 個</td></tr>", html)
+    self.assertIn("<p>原石の地方は依頼元の町で決まる。</p>", html)
 
   def test_guide_page_season_and_elements(self):
     html = website.build_guide(WORLD)

@@ -698,6 +698,7 @@ def build_guild(world: dict, entries: list[tuple[dict, dict]], today: date, guil
 def build_towns(world: dict) -> str:
   """町の情報（説明・口入れ屋の規模・店の品ぞろえ・依頼で出るレア・道）。全部の町を地方ごとに出し
   （開放した町のある地方が先）、開放していない町は、店の品ぞろえなどを「-」にする。"""
+  forge_cfg = world["season"]["legendary_forge"]
   places, items = world["places"], world["items"]
   opened = set(world["towns"])
   towns = [t for t, p in places.items() if p["type"] == "town"]
@@ -733,7 +734,8 @@ def build_towns(world: dict) -> str:
     )
     kinds = {"land": "陸路", "sea": "航路"}
     forge = (
-      f"★★★★武具を生成（{escape(game.stone_name(world, places[town].get('area', '')))} 10 個・10,000文）"
+      f"★★★★武具を生成（{escape(game.stone_name(world, places[town].get('area', '')))} "
+      f"{forge_cfg['stones']} 個・{forge_cfg['price']:,}文）"
       if places[town].get("legendary_forge")
       else "—"
     )
@@ -1294,7 +1296,7 @@ def skill_cards(world: dict, table) -> list[tuple[str, str]]:
     "優先スキルや依頼に効く対策スキルが付いている追加枠は、そのまま残す。空きがなければ、ほかの追加枠のうち先に付けたほうを付け直す。"
     "能力のスキルも追加枠に付く。"
     "★★★ 武具の固定スキルは武具一覧に載っている。固定スキルと追加スキルは同時に効き、"
-    "追加スキルは、その武具の固定スキルとほかの追加スキルを除いて抽選する（同じスキルは重ねない）。主の武具には入手時から追加スキルが 1 つ付いている。</p>"
+    "追加スキルは、その武具の固定スキルとほかの追加スキルを除いて抽選する（同じスキルは重ねない）。</p>"
   )
   for slot in (*W.SLOTS, W.ANY_SLOT):
     rows = [
@@ -1813,16 +1815,11 @@ def build_guide(world: dict) -> str:
     if weights.get("rare"):
       chance_ = weights["rare"] / sum(weights.values()) if rare_drops else 0
       quest_loot.append((escape(rank["mark"]), percent(chance_)))
-  party = cfg["party"]
   stones, shards = cfg["party_stones"], cfg["shards"]
-  party_loot = []
-  for kind, label, gear in (("elite", "大物", "★★★武具"), ("boss", "主", "抽選で決まる追加スキル付き★★★武具")):
-    reward = f"原石 {stones[kind]} 個を 1 人に"
-    gear_chance = 0
-    if rare_drops:
-      reward += f"、{gear}を残り {party[kind] - 1} 人に 1 つずつ"
-      gear_chance = (party[kind] - 1) / party[kind]
-    party_loot.append((label, reward, f"原石 {percent(1 / party[kind])}、武具 {percent(gear_chance)}"))
+  party_loot = [  # 参加した全員が同じものを受け取る（#491）
+    (label, f"原石 {stones[kind]} 個" + ("、★★★武具 1 つ（追加スキルなし）" if rare_drops else ""))
+    for kind, label in (("elite", "大物"), ("boss", "主"))
+  ]
   forge_rows = []
   for town in world["towns"]:
     pool = sorted(
@@ -1858,8 +1855,12 @@ def build_guide(world: dict) -> str:
       "宝箱から出る武具と原石は散策した町、または出発した町で決まる。</p>"
       + table(("通常依頼の達成報告1回", "★★武具"), quest_loot)
       + "<p>依頼から出る★★武具は依頼元の町で決まる。</p>"
-      + table(("討伐成功1回", "一行の褒美", "各自の確率"), party_loot)
-      + "<p>原石を受け取る人は参加者の中から均等に決める。原石の地方と武具の候補は依頼元の町で決まる。</p>"
+      + table(("討伐成功1回", "参加した全員に"), party_loot)
+      + (
+        "<p>原石の地方と武具の候補は依頼元の町で決まる。</p>"
+        if rare_drops
+        else "<p>原石の地方は依頼元の町で決まる。</p>"
+      )
       + '<h4 class="sub">原石のかけら</h4>'
       + "<p>町の口入れ屋で手放す★★・★★★の武具（「持てる数と蔵」の処分の決まり）は、"
       + f"★★は {shards['rare']} 個、★★★は {shards['epic']} 個の、その町の地方の原石のかけらになり、"
@@ -1870,7 +1871,8 @@ def build_guide(world: dict) -> str:
       + "<p>原石の性質は、将来その地方で作る武具の意匠と能力を考える手がかり。性質そのものに数値効果はなく、武具ごとの能力で決まる。</p>"
       + table(("地方", "原石", "素材の性質"), ore_rows)
       + '<h4 class="sub">★★★★武具の生成</h4>'
-      + "<p>地方ごとの名工の鍛冶屋で、その地方の原石を 10 個と 10,000 文使うと、4 部位の★★★★武具から均等に 1 つ生成する。"
+      + f"<p>地方ごとの名工の鍛冶屋で、その地方の原石を {cfg['legendary_forge']['stones']} 個と "
+      f"{cfg['legendary_forge']['price']:,} 文使うと、4 部位の★★★★武具から均等に 1 つ生成する。"
       + "1 日 1 回まで。行動回数は使わず、町での買い物時に行う。旅籠 1 泊分のお金は残す。</p>"
       + table(("町", "生成される武具", "確率"), forge_rows)
       + "<p>現在は"
