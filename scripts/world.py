@@ -967,7 +967,13 @@ def _check_styles(c: _Check):
       err(f"{where}: prefer は {'/'.join(SLOTS)} ごとの優先スキルの一覧にしてください")
       continue
     for slot, ids in prefer.items():
-      if not isinstance(ids, list) or len(ids) != 2 or len(set(ids)) != 2 or any(slots_of.get(i) != slot for i in ids):
+      if (
+        not isinstance(ids, list)
+        or not all(isinstance(i, str) for i in ids)
+        or len(ids) != 2
+        or len(set(ids)) != 2
+        or any(slots_of.get(i) != slot for i in ids)
+      ):
         err(f"{where}: prefer の {slot} は、その部位のスキルの ID 2 つの一覧にしてください（#488）")
         continue
       for i in ids:

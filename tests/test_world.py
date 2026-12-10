@@ -1003,6 +1003,7 @@ class ValidateTest(unittest.TestCase):
     self.assertError(
       lambda r: r["season"]["styles"]["issen"]["prefer"].update(weapon=["crit_art", "combo"]), ["combo", "重なって"]
     )
+    self.assertError(lambda r: r["season"]["styles"]["issen"]["prefer"].update(weapon=[["crit_art"], "iai"]), ["issen"])
     self.assertError(lambda r: r["season"]["styles"]["issen"].update(kind="magic"), ["issen", "kind"])
     self.assertError(lambda r: r["season"]["styles"]["issen"].pop("reading"), ["issen", "reading"])
     self.assertError(lambda r: r["season"].update(styles={}), ["styles"])

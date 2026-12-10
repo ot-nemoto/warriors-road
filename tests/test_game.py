@@ -3466,6 +3466,18 @@ class SkillTest(unittest.TestCase):
       self.assertIn(t, WORLD["traits"])
       self.assertIn(WORLD["traits"][t]["name"], logic)
 
+  def test_trait_skill_groups_match_the_skill_text(self):
+    """破邪流・牙折流・看破流の対策スキルが効く性質は、どれも物の怪の性質にあり、しくみの文に名前が出る（#494）。"""
+    for traits, sids in (
+      (G.SPIRIT_TRAITS, ("exorcist_blade", "barrier")),
+      (G.BEAST_TRAITS, ("beast_sense", "hunt_lore")),
+      (G.WATCH_TRAITS, ("kanpa_blade", "kanpa_eye", "kanpa_stance", "kanpa_charm")),
+    ):
+      for sid in sids:
+        for t in traits:
+          self.assertIn(t, WORLD["traits"])
+          self.assertIn(WORLD["traits"][t]["name"], WORLD["skills"][sid]["logic"], sid)
+
   def test_fixed_and_additional_skills_both_apply(self):
     state = with_personality("brave")
     state["inventory"] = gear(
@@ -3991,8 +4003,11 @@ class SkillTraitCombatTest(unittest.TestCase):
   def test_poison_seal_and_kanpa_charm_after_the_fight(self):
     # 毒封じ: 毒の減りが半分（四捨五入）。看破の御守: 看破流の性質の物の怪から手に入るお金 × 1.2（#494）
     lost = lambda events: next(int(e.split("HP が ")[1].split(" ")[0]) for e in events if e.startswith("毒で HP が"))  # noqa: E731
-    sealed, plain = self.fight(self.monster("poison"), 1, ("poison_seal",))[2], self.fight(self.monster("poison"), 1)[2]
-    self.assertEqual(lost(sealed), W.half_up(lost(plain) * 0.5))
+    won, hp, events, state = self.fight(self.monster("poison"), 1, ("poison_seal",))
+    full = max(1, G.stats(self.world, state)["max_hp"] // 10)  # 毒の減り（最大 HP の 1/10）
+    self.assertTrue(won)
+    self.assertEqual(lost(events), min(hp + lost(events) - 1, W.half_up(full * 0.5)))  # 残り HP 1 までに収める
+    self.assertEqual(lost(self.fight(self.monster("poison"), 1)[2]), min(hp + lost(events) - 1, full))
     for trait, more in (("poison", True), ("drain", False)):
       with_charm = self.fight(self.monster(trait), 1, ("kanpa_charm",))[3]["hero"]["gold"]
       without = self.fight(self.monster(trait), 1)[3]["hero"]["gold"]
