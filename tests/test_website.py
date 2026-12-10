@@ -727,7 +727,7 @@ class SiteTest(unittest.TestCase):
     self.assertNotIn("偏りを避ける", html)
     for name in ("残心", "身軽", "急所見", "狩人の守り"):  # 流派に合うスキル（#412）
       self.assertIn(name, html)
-    self.assertIn(website.html_star_icons("★★ 500文"), html)
+    self.assertIn(website.html_star_icons("★★ 200文"), html)
     items = website.build_items(WORLD)
     self.assertIn("鍛冶屋で追加スキルを付けられる", items)
 
@@ -781,8 +781,8 @@ class SiteTest(unittest.TestCase):
       website.html_star_icons("<tr><td>★</td><td>1（固定）</td><td>なし</td><td>0</td><td>0</td></tr>"), item
     )
     for rarity, stat, fixed, n, price in (
-      ("★★", "1（固定）", 0, 1, 500),
-      ("★★★", "0", 1, 1, 800),
+      ("★★", "1（固定）", 0, 1, 200),
+      ("★★★", "0", 1, 1, 500),
       ("★★★★", "0", 1, 2, 1000),  # ★★★★ の追加スキルは 2 つ（#484）
     ):
       self.assertIn(

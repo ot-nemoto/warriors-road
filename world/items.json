@@ -1,6 +1,6 @@
 {
  "rarities": ["common", "rare", "epic", "legendary"],
- "skill_prices": {"rare": 500, "epic": 800, "legendary": 1000},
+ "skill_prices": {"rare": 200, "epic": 500, "legendary": 1000},
  "extra_skills": {"rare": 1, "epic": 1, "legendary": 2},
  "skills": [
   {"id": "pierce", "name": "鎧通し", "slot": "weapon", "text": "硬い物の怪へのダメージが増える", "logic": "性質「硬い」の物の怪への最終ダメージを value 倍し、四捨五入する", "value": 1.1, "counter": {"trait": "armored"}},
