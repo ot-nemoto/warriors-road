@@ -3895,7 +3895,6 @@ class SkillTraitCombatTest(unittest.TestCase):
       "flurry",
       "tailwind_charm",
       "riposte",
-      "mirror_stance",
       "retort_charm",
       "firm_charm",
       "water_charm",
@@ -3905,6 +3904,14 @@ class SkillTraitCombatTest(unittest.TestCase):
     ):
       with self.subTest(sid=sid):
         self.assert_better_on_average(self.compare(self.monster(), (sid,), seeds=range(60), trait="swift"))
+
+  def test_mirror_stance_returns_part_of_big_hits(self):
+    # 鏡の構え: 受けたダメージの value 倍（四捨五入）を返す。返す分が 0 なら、効かない（#493）
+    self.road(vit=1)
+    self.world["skills"]["mirror_stance"]["value"] = 0.2  # 道の物の怪の一撃でも返す分が出るようにする
+    self.assert_better_on_average(self.compare(self.monster(), ("mirror_stance",), seeds=range(60)))
+    self.world["skills"]["mirror_stance"]["value"] = 0.001
+    self.assertEqual(self.compare(self.monster(), ("mirror_stance",)), self.compare(self.monster(), ()))
 
   def test_speed_skills_need_to_be_faster(self):
     # 疾風の太刀・風の衣は、素早さが物の怪より高いときだけ効く（#493）
