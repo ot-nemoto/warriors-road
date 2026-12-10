@@ -412,6 +412,7 @@ class SiteTest(unittest.TestCase):
 
   def test_guide_lists_legendary_forge_probability(self):
     html = website.build_guide(WORLD)
+    self.assertNotIn("入手時から追加スキル", html)  # 主の武具も追加スキルなしで出る（#491）
     for iid in ("gengaku_odachi", "gengaku_helmet", "gengaku_armor", "gengaku_charm"):
       self.assertIn(f"<td>{WORLD['items'][iid]['name']}</td><td>25%</td>", html)
     for area in WORLD["areas"].values():
@@ -879,6 +880,7 @@ class SiteTest(unittest.TestCase):
     self.assertIn(website.html_star_icons("<td>★★★</td><td>0%</td></tr>"), html)
     self.assertIn("<td>大物</td><td>原石 1 個</td></tr>", html)  # 配布を止めると、原石だけ（#491）
     self.assertIn("<td>主</td><td>原石 5 個</td></tr>", html)
+    self.assertIn("<p>原石の地方は依頼元の町で決まる。</p>", html)
 
   def test_guide_page_season_and_elements(self):
     html = website.build_guide(WORLD)
