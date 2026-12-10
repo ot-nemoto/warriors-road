@@ -98,7 +98,7 @@ class DataTest(unittest.TestCase):
     self.assertEqual(len(names), len(set(names)))  # 地方・海域どうしで名前が重ならない
 
   def test_hero_trait_favored_stat_matches_mult(self):
-    # 自在以外の特性は、倍率を掛ける能力を得意（strong_stat）にする。装備選び（性格の「伸ばす」）と手引きの表に使う（#477）
+    # 自在以外の特性は、倍率を掛ける能力を得意（strong_stat）にする。同じ ★ の装備選びと手引きの表に使う（#477）
     world = W.load_world()
     for tid, t in world["season"]["hero_traits"].items():
       if tid == "versatile":
@@ -458,8 +458,6 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(mult={"atk": "2"}), ["strong", "mult"])
     self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(mult={"hp": 1.2}), ["strong", "mult"])
     self.assertError(lambda r: r["season"]["hero_traits"]["strong"].pop("mult"), ["strong", "mult"])
-    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(weak_stat=["x"]), ["strong", "weak_stat"])
-    self.assertError(lambda r: r["season"]["hero_traits"]["strong"].update(weak_stat="hp"), ["strong", "weak_stat"])
     self.assertError(lambda r: r["season"]["growth"]["atk"].pop(), ["growth", "atk"])  # 最大レベルの数だけ要る
     self.assertError(lambda r: r["season"]["growth"]["def"].__setitem__(5, 1), ["growth", "def"])  # 下がらない
     self.assertError(lambda r: r["season"]["growth"]["ki"].pop(), ["growth", "ki"])  # 7 つの能力すべて（#446）
@@ -1033,7 +1031,6 @@ class ValidateTest(unittest.TestCase):
     )
     self.assertError(lambda r: r["season"]["personalities"]["brave"]["types"].pop("prep"), ["brave", "types"])
     self.assertError(lambda r: r["season"]["personalities"]["brave"].update(inn_below=0.5), ["brave", "inn_below"])
-    self.assertError(lambda r: r["season"]["personalities"]["brave"].update(gear="x"), ["brave", "gear"])
     self.assertError(
       lambda r: r["season"]["hero_traits"]["strong"].update(strong_stat="luck"), ["strong", "strong_stat"]
     )
