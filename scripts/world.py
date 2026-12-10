@@ -954,6 +954,7 @@ def _check_styles(c: _Check):
     err("season.json: styles（流派）を 1 つ以上書いてください")
     return
   slots_of = {k.get("id"): k.get("slot") for k in (c.raw.get("skills") or []) if isinstance(k, dict) and k.get("id")}
+  seen: dict[str, str] = {}  # 優先スキル → それを使う流派（#488）
   for sid, st in table.items():
     where = f"season.json の styles の {sid}"
     if not isinstance(st, dict) or not all(isinstance(st.get(k), str) and st[k] for k in ("name", "reading", "text")):
@@ -966,8 +967,13 @@ def _check_styles(c: _Check):
       err(f"{where}: prefer は {'/'.join(SLOTS)} ごとの優先スキルの一覧にしてください")
       continue
     for slot, ids in prefer.items():
-      if not isinstance(ids, list) or not ids or any(slots_of.get(i) != slot for i in ids):
-        err(f"{where}: prefer の {slot} は、その部位のスキルの ID の一覧（1 つ以上）にしてください")
+      if not isinstance(ids, list) or len(ids) != 2 or len(set(ids)) != 2 or any(slots_of.get(i) != slot for i in ids):
+        err(f"{where}: prefer の {slot} は、その部位のスキルの ID 2 つの一覧にしてください（#488）")
+        continue
+      for i in ids:
+        if i in seen:
+          err(f"{where}: prefer の {i} は、{seen[i]} の優先スキルと重なっています（流派の間で重ねない。#488）")
+        seen[i] = sid
 
 
 def _check_skills(c: _Check):
