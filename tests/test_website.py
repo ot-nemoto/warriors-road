@@ -454,6 +454,13 @@ class SiteTest(unittest.TestCase):
     self.assertIn('<button id="tcost" class="wide" aria-pressed="true"', html)
     self.assertIn('<button id="tname" class="wide" aria-pressed="true"', html)
     self.assertIn("#map.no-cost .road-cost,#map.no-name .place-name{display:none}", html)
+    # ボタンの wide は、文字に合った幅にするだけ。ほかのページの、幅を広げる規則は効かない（#497）
+    css = "".join(re.findall(r"<style[^>]*>(.*?)</style>", html, re.S))
+    rules = [r.split("{")[0].strip() for r in re.findall(r"[^{}]+\{[^{}]*\}", css) if "min-width" in r]
+    self.assertFalse([r for r in rules if re.search(r"(^|[\s,])\.wide(?![\w-])", r)], rules)
+    guide = website.build_guide(WORLD)  # 性格の表の説明は、せまい画面でも細くならない（#424）
+    self.assertIn('<span class="p-text">', guide)
+    self.assertIn(".p-text{display:block;min-width:24em}", guide)
     self.assertIn("['tcost','no-cost'],['tname','no-name']", html)
     self.assertIn('class="road-cost"', html)
     self.assertIn('class="place-name"', html)
