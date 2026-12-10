@@ -1776,7 +1776,7 @@ class Day:
     self.arrange(town, state["quest"])
 
   def forge_legendary(self, town: str) -> None:
-    """地方の名工の鍛冶屋で、原石 10 個と代金を使って ★★★★ 武具を生成する（1 日 1 回）。"""
+    """地方の名工の鍛冶屋で、原石と代金（season.json の legendary_forge。#491）を使って ★★★★ 武具を生成する（1 日 1 回）。"""
     if self.forged or self.state["place"] != town or not self.world["places"][town].get("legendary_forge"):
       return
     area = self.world["places"][town].get("area")
@@ -1786,13 +1786,14 @@ class Day:
       for iid, item in self.world["items"].items()
       if item.get("forge_town") == town and item["rarity"] == "legendary"
     )
-    if len(pool) != 4 or stones.get(area, 0) < 10:
+    need = self.cfg["legendary_forge"]["stones"]
+    if len(pool) != 4 or stones.get(area, 0) < need:
       return
-    cost = self.price(10_000)
+    cost = self.price(self.cfg["legendary_forge"]["price"])
     if self.hero["gold"] < cost + self.inn_reserve():  # 旅籠 1 泊分は残す（#408）
       return
     iid = self.rng.choice(pool)
-    stones[area] -= 10
+    stones[area] -= need
     if not stones[area]:
       del stones[area]
     self.hero["gold"] -= cost
@@ -1800,7 +1801,7 @@ class Day:
     self.remember("forged")
     stone = stone_name(self.world, area)
     self.obtain(iid, f"{self.world['places'][town]['name']}の鍛冶屋で{stone}を打ち", None)
-    self.log(f"{stone}を 10 個使った（-{cost}文）")
+    self.log(f"{stone}を {need} 個使った（-{cost}文）")
 
   def arrange(self, town: str, quest: dict | None = None) -> None:
     """町の口入れ屋で、持ち物と蔵を入れ替える（部位ごとに carry の数まで持ち、残りは蔵。#232・#234・#405）。
@@ -2383,20 +2384,12 @@ class Day:
     return won
 
   def party_loot(self, members: list[Day], town: str, kind: str) -> None:
-    """石を受け取る 1 人を決め、残りのもののふにはそれぞれ武具を渡す。"""
-    stone_recipient = self.rng.choice(members)
-    stone_recipient.obtain_stones(town, self.cfg["party_stones"][kind], "討伐の褒美で")
-    if not self.cfg.get("rare_drops", True):
-      return
-    pool = W.party_gear(self.world["items"], town)
-    if not pool:
-      return
+    """参加した全員に、原石（party_stones の個数）と、依頼元の町の ★★★ 武具 1 つ（追加スキルなし）を渡す（#491）。"""
+    pool = W.party_gear(self.world["items"], town) if self.cfg.get("rare_drops", True) else []
     for member in members:
-      if member is stone_recipient:
-        continue
-      iid = member.rng.choice(pool)
-      skill = member.random_item_skill(iid) if kind == "boss" else None
-      member.obtain(iid, "討伐の褒美で", skill)
+      member.obtain_stones(town, self.cfg["party_stones"][kind], "討伐の褒美で")
+      if pool:
+        member.obtain(member.rng.choice(pool), "討伐の褒美で", None)
 
   def stroll(self, town: str) -> bool:
     """その日はもう依頼を受けたので、町の周りを散策する（道の出来事だけが起きる。町からは動かない）。"""

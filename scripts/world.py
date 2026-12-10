@@ -444,6 +444,13 @@ def _check_season(c: _Check):
     or not all(type(n) is int and n > 0 for n in stones.values())
   ):
     err("season.json: party_stones の elite・boss は石の個数（正の整数）にしてください")
+  forge = season.get("legendary_forge")
+  if (
+    not isinstance(forge, dict)
+    or set(forge) != {"stones", "price"}
+    or not all(type(n) is int and n > 0 for n in forge.values())
+  ):
+    err("season.json: legendary_forge の stones（原石の個数）と price（代金）は、正の整数にしてください")
   shards = season.get("shards")
   if (
     not isinstance(shards, dict)

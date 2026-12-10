@@ -123,7 +123,8 @@
       "prefer": {"weapon": ["silence"], "helmet": ["antidote"], "shield": ["seal_drain"], "accessory": ["anti_theft"]}}
   },
   "rare_drops": true,
-  "party_stones": {"elite": 1, "boss": 3},
+  "party_stones": {"elite": 1, "boss": 5},
+  "legendary_forge": {"stones": 5, "price": 5000},
   "shards": {"rare": 1, "epic": 3, "per_stone": 10, "price": 1000},
   "renown": {"offer": 1, "first_call": 1},
   "treasure_gold": [10, 30],

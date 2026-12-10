@@ -1292,32 +1292,33 @@ class PartyQuestTest(unittest.TestCase):
       self.assertEqual((ss["elite_kills"], ss["boss_kills"]), (1, 0))
       self.assertGreaterEqual(ss["kills"], 1)
 
-  def test_party_rewards_go_to_different_members(self):
-    for kind, size, stone_count in (("elite", 2, 1), ("boss", 3, 3)):
+  def test_party_rewards_go_to_every_member(self):
+    """大物・主に勝つと、参加した全員が原石（大物 1 個・主 5 個）と、追加スキルなしの ★★★ 武具 1 つを受け取る（#491）。"""
+    for kind, size, stone_count in (("elite", 2, 1), ("boss", 3, 5)):
       with self.subTest(kind=kind):
         states = [self.hero(f"h{i}") for i in range(size)]
         days = [G.Day(self.world, st, START, random.Random(i)) for i, st in enumerate(states)]
         town = "nagano" if kind == "elite" else "kofu"
         days[0].party_loot(days, town, kind)
-        self.assertEqual(sum(st["stones"].get("bando", 0) for st in states), stone_count)
-        self.assertEqual(sum(bool(st["stones"]) for st in states), 1)
         for st in states:
-          if st["stones"]:
-            self.assertFalse(st["inventory"])
-          else:
-            self.assertEqual(len(st["inventory"]), 1)
-            obtained = st["inventory"][0]
-            item = self.world["items"][obtained["id"]]
-            self.assertEqual(item["rarity"], "epic")
-            self.assertIn(town, item["towns"])
-            fixed, extras = G.equipment_skills(self.world, obtained)
-            self.assertEqual(fixed, item["fixed_skill"])
-            if kind == "boss":  # 主の武具には、追加スキルが 1 つ付いて出る
-              self.assertEqual(len(extras), 1)
-              self.assertTrue(W.skill_fits(self.world["skills"][extras[0]], item["slot"]))
-              self.assertNotEqual(extras[0], fixed)
-            else:
-              self.assertEqual(extras, [])
+          self.assertEqual(st["stones"], {"bando": stone_count})
+          self.assertEqual(len(st["inventory"]), 1)
+          obtained = st["inventory"][0]
+          item = self.world["items"][obtained["id"]]
+          self.assertEqual(item["rarity"], "epic")
+          self.assertIn(town, item["towns"])
+          fixed, extras = G.equipment_skills(self.world, obtained)
+          self.assertEqual(fixed, item["fixed_skill"])
+          self.assertEqual(extras, [])
+
+  def test_party_rewards_without_rare_drops_are_stones_only(self):
+    self.world["season"]["rare_drops"] = False
+    states = [self.hero(f"h{i}") for i in range(2)]
+    days = [G.Day(self.world, st, START, random.Random(i)) for i, st in enumerate(states)]
+    days[0].party_loot(days, "nagano", "elite")
+    for st in states:
+      self.assertEqual(st["stones"], {"bando": 1})
+      self.assertFalse(st["inventory"])
 
   def test_all_down_means_everyone_falls(self):
     self.world["season"]["combat"]["monsters"]["elite"]["mult"].update(vit=100, atk=100)  # 必ず負ける大物
@@ -3187,15 +3188,17 @@ class SkillTest(unittest.TestCase):
     self.assertIsNone(extra(G.carried(common)[0]))
 
   def test_bando_legendary_forge_uses_stones_and_gold_once_per_day(self):
+    """原石 5 個と 5,000 文で ★★★★ 武具を 1 つ作る（season.json の legendary_forge。#491）。"""
+    self.assertEqual(WORLD["season"]["legendary_forge"], {"stones": 5, "price": 5000})
     state = G.new_state(WORLD, "forge-test")
     state["place"] = state["home_town"] = "odawara"
-    state["stones"] = {"bando": 20}
+    state["stones"] = {"bando": 10}
     reserve = WORLD["season"]["inn"]["price"]  # 旅籠 1 泊分だけ残す（#408）
-    state["hero"]["gold"] = 20_000 + reserve
+    state["hero"]["gold"] = 10_000 + reserve
     day = day_of(state)
     day.forge_legendary("odawara")
-    self.assertEqual(state["stones"], {"bando": 10})
-    self.assertEqual(state["hero"]["gold"], 10_000 + reserve)
+    self.assertEqual(state["stones"], {"bando": 5})
+    self.assertEqual(state["hero"]["gold"], 5_000 + reserve)
     self.assertEqual(len(G.carried(state)), 1)
     forged = G.carried(state)[0]
     self.assertEqual(WORLD["items"][forged["id"]]["rarity"], "legendary")
@@ -3204,8 +3207,8 @@ class SkillTest(unittest.TestCase):
     resumed = day_of(state)  # 同じ日付で Day を作り直しても、保存済みの生成済み記録を使う
     resumed.forge_legendary("odawara")
     self.assertEqual(len(G.carried(state)), 1)
-    self.assertEqual(state["stones"], {"bando": 10})
-    self.assertEqual(state["hero"]["gold"], 10_000 + reserve)
+    self.assertEqual(state["stones"], {"bando": 5})
+    self.assertEqual(state["hero"]["gold"], 5_000 + reserve)
 
   def test_town_spends_money_in_the_priority_order(self):
     """町に着いたら、丸薬 → かけらを原石に → ★★★★ の生成 → 店の武具 → 鍛冶 の順で払う（旅籠代は残す。#408）。"""
@@ -3214,49 +3217,50 @@ class SkillTest(unittest.TestCase):
     potions = cfg["potion"]["price"] * cfg["potion"]["buy"]
     state = with_personality("brave")
     state["place"] = state["home_town"] = "odawara"
-    state.update(stones={"bando": 9}, shards={"bando": per}, inventory=[])
-    state["hero"].update(potions=0, gold=potions + cfg["shards"]["price"] + 10_000 + inn + 100)
+    state.update(stones={"bando": 4}, shards={"bando": per}, inventory=[])
+    state["hero"].update(potions=0, gold=potions + cfg["shards"]["price"] + 5_000 + inn + 100)
     day = day_of(state)
     day.visit_town("odawara")
     self.assertEqual(state["hero"]["potions"], cfg["potion"]["buy"])
-    self.assertEqual(state["stones"], {})  # かけらで 10 個にして、そのまま生成に使った
+    self.assertEqual(state["stones"], {})  # かけらで 5 個にして、そのまま生成に使った
     self.assertEqual(state["shards"], {})
     owned = [WORLD["items"][x["id"]]["rarity"] for x in G.owned(state)]
     self.assertEqual(owned, ["legendary"])  # 店の武具は買えない（100 文しか残らない）
     self.assertEqual(state["hero"]["gold"], inn + 100)
     text = "\n".join(day.events)
-    self.assertLess(text.index("打ち直し"), text.index("を 10 個使った"))
+    self.assertLess(text.index("打ち直し"), text.index("を 5 個使った"))
 
   def test_tokai_legendary_forge_in_hamamatsu_uses_tokai_stones(self):
-    """東海の名工の鍛冶屋は浜松。潮風銀 10 個で、東海の ★★★★ 武具を作る（坂東の原石は使わない。#336）。"""
+    """東海の名工の鍛冶屋は浜松。潮風銀 5 個で、東海の ★★★★ 武具を作る（坂東の原石は使わない。#336）。"""
     state = G.new_state(WORLD, "tokai-forge")
     state["place"] = state["home_town"] = "hamamatsu"
-    state["stones"] = {"bando": 10, "tokai": 10}
+    state["stones"] = {"bando": 5, "tokai": 5}
     state["hero"]["gold"] = 100_000
     day_of(state).forge_legendary("hamamatsu")
-    self.assertEqual(state["stones"], {"bando": 10})
+    self.assertEqual(state["stones"], {"bando": 5})
     (forged,) = G.carried(state)
     self.assertEqual(WORLD["items"][forged["id"]]["forge_town"], "hamamatsu")
     state = G.new_state(WORLD, "tokai-forge-2")
     state["place"] = state["home_town"] = "odawara"
-    state["stones"] = {"tokai": 10}
+    state["stones"] = {"tokai": 5}
     state["hero"]["gold"] = 100_000
     day_of(state).forge_legendary("odawara")  # 小田原では潮風銀は使えない
-    self.assertEqual(state["stones"], {"tokai": 10})
+    self.assertEqual(state["stones"], {"tokai": 5})
 
   def test_town_visit_triggers_legendary_forge_automatically(self):
     state = G.new_state(WORLD, "automatic-forge")
     state.update(place="odawara", home_town="odawara", season=G.season_of(WORLD, START), season_day=0)
-    state["stones"] = {"bando": 10}
+    state["stones"] = {"bando": 5}
     state["hero"]["gold"] = 100_000
     G.advance(WORLD, state, START, actions=0)
     forged = [x for x in G.owned(state) if WORLD["items"][x["id"]]["rarity"] == "legendary"]
     self.assertEqual(len(forged), 1)
     self.assertEqual(sum(state["stones"].values()), 0)
-    self.assertTrue(any("玄岳鋼を 10 個使った" in e for e in state["last"]["events"]))
+    self.assertTrue(any("玄岳鋼を 5 個使った" in e for e in state["last"]["events"]))
 
   def test_bando_legendary_forge_requires_materials_money_and_local_smithy(self):
-    for town, stones, gold in (("odawara", 9, 20_000), ("odawara", 10, 10_000), ("edo", 10, 20_000)):
+    reserve = WORLD["season"]["inn"]["price"]  # 代金のほかに、旅籠 1 泊分が要る（#408）
+    for town, stones, gold in (("odawara", 4, 20_000), ("odawara", 5, 5_000 + reserve - 1), ("edo", 5, 20_000)):
       with self.subTest(town=town, stones=stones, gold=gold):
         state = G.new_state(WORLD, f"forge-{town}-{stones}-{gold}")
         state["place"] = state["home_town"] = town

@@ -971,6 +971,10 @@ class ValidateTest(unittest.TestCase):
     self.assertError(lambda r: r["season"].update(renown={"offer": 1}), ["renown"])
     self.assertError(lambda r: r["season"].update(renown={"offer": 1, "first_call": 0}), ["renown"])
     self.assertError(lambda r: r["season"].update(shards={"rare": 0, "epic": 3, "per_stone": 10}), ["shards"])
+    self.assertError(lambda r: r["season"].pop("legendary_forge"), ["legendary_forge"])  # #491
+    self.assertError(lambda r: r["season"].update(legendary_forge={"stones": 5}), ["legendary_forge", "price"])
+    self.assertError(lambda r: r["season"].update(legendary_forge={"stones": 0, "price": 5000}), ["legendary_forge"])
+    self.assertError(lambda r: r["season"].update(legendary_forge={"stones": 5, "price": 5000.0}), ["legendary_forge"])
     self.assertError(lambda r: r["skills"][0].update(slot="boots"), ["skills", "slot"])
     self.assertError(lambda r: r["skills"][0].update(counter={"trait": "laser"}), ["skills", "counter"])
     self.assertError(lambda r: r["skill_prices"].update(common=1), ["skill_prices"])
