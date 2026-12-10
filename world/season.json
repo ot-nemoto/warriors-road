@@ -116,11 +116,11 @@
     "hyakusetsu": {"name": "百折流", "reading": "ひゃくせつりゅう", "kind": "guard", "text": "倒れずに立て直す",
       "prefer": {"weapon": ["lifesteal", "last_stand"], "helmet": ["calm", "unbowed"], "shield": ["endure", "break_fall"], "accessory": ["revive_art", "camper"]}},
     "haja": {"name": "破邪流", "reading": "はじゃりゅう", "kind": "counter", "text": "幻・化かし・祟り・金縛り・精気吸いに強い",
-      "prefer": {"weapon": ["weak_point"], "helmet": ["see_through", "pathfinder"], "shield": ["seal_drain"], "accessory": ["ward_bind", "purify"]}},
+      "prefer": {"weapon": ["weak_point", "exorcist_blade"], "helmet": ["see_through", "pathfinder"], "shield": ["seal_drain", "barrier"], "accessory": ["ward_bind", "purify"]}},
     "kibaori": {"name": "牙折流", "reading": "きばおりりゅう", "kind": "counter", "text": "硬い・再生・群れ・凶暴・手負いに強い",
-      "prefer": {"weapon": ["pierce", "sever"], "helmet": ["vital_eye"], "shield": ["swarm_guard", "deflect"], "accessory": ["beast_hunt"]}},
+      "prefer": {"weapon": ["pierce", "sever"], "helmet": ["vital_eye", "beast_sense"], "shield": ["swarm_guard", "deflect"], "accessory": ["beast_hunt", "hunt_lore"]}},
     "kanpa": {"name": "看破流", "reading": "かんぱりゅう", "kind": "counter", "text": "毒・盗み・呼び寄せに強い",
-      "prefer": {"weapon": ["silence"], "helmet": ["antidote"], "shield": ["seal_drain"], "accessory": ["anti_theft"]}}
+      "prefer": {"weapon": ["silence", "kanpa_blade"], "helmet": ["antidote", "kanpa_eye"], "shield": ["kanpa_stance", "poison_seal"], "accessory": ["anti_theft", "kanpa_charm"]}}
   },
   "rare_drops": true,
   "party_stones": {"elite": 1, "boss": 5},

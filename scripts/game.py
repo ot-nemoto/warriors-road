@@ -65,6 +65,8 @@ def season_range(world: dict, season: int) -> tuple[date | None, date | None]:
 # ---- 状態 -----------------------------------------------------------------------------
 # 狩人の守りが効く、獣の性質（#412）
 BEAST_TRAITS = ("armored", "regen", "swarm", "fierce", "wounded")
+SPIRIT_TRAITS = ("phantom", "trick", "curse", "bind", "drain")  # 破邪流の性質（破魔の太刀・結界。#494）
+WATCH_TRAITS = ("poison", "thief", "summon")  # 看破流の性質（看破の太刀・看破の眼・看破の構え・看破の御守。#494）
 
 
 def level_stats(world: dict, trait_id: str | None, level: int) -> dict[str, float]:
@@ -1523,6 +1525,8 @@ class Day:
     gold = monster["gold"] // c["party"]
     if sk("keen_eye"):
       gold = W.half_up(gold * sk("keen_eye"))
+    if sk("kanpa_charm") and trait in WATCH_TRAITS:  # 看破の御守（#494）
+      gold = W.half_up(gold * sk("kanpa_charm"))
     hero["gold"] += gold
     ss = self.state["season_stats"]
     ss["kills"] += 1
@@ -1557,7 +1561,10 @@ class Day:
     if sk("war_cry_charm"):  # 勝ち鬨の御守: その日の次の戦いの、最初の攻撃が強くなる（仲間の番の戦いでも。#493）
       self.remember("war_cry")
     if trait == "poison" and not sk("antidote"):  # 毒: 倒したあとも HP が減る（0 にはならない）
-      lost = min(hero["hp"] - 1, max(1, self.stats["max_hp"] // 10))
+      lost = max(1, self.stats["max_hp"] // 10)
+      if sk("poison_seal"):  # 毒封じ: 減りを小さくする（#494）
+        lost = W.half_up(lost * sk("poison_seal"))
+      lost = min(hero["hp"] - 1, lost)
       if lost > 0:
         hero["hp"] -= lost
         self.log(f"毒で HP が {lost} 減った")
@@ -2578,6 +2585,21 @@ def party_battle(days: list[Day], monster: dict) -> bool:
           "crit_guard": sk("crit_guard") or None,  # 守りの心得
           "pierce": (sk("pierce") or 1) if trait == "armored" else 1,  # 鎧通し
           "beast_hunt": (sk("beast_hunt") or 1) if trait in BEAST_TRAITS else 1,  # 狩人の守り（#412）
+          # 破魔の太刀・看破の太刀（#494）
+          "trait_blade": (sk("exorcist_blade") or 1)
+          if trait in SPIRIT_TRAITS
+          else (sk("kanpa_blade") or 1)
+          if trait in WATCH_TRAITS
+          else 1,
+          # 結界・狩りの心得・看破の構え: その性質の物の怪から受けるダメージ（#494）
+          "trait_guard": (sk("barrier") or 1)
+          if trait in SPIRIT_TRAITS
+          else (sk("hunt_lore") or 1)
+          if trait in BEAST_TRAITS
+          else (sk("kanpa_stance") or 1)
+          if trait in WATCH_TRAITS
+          else 1,
+          "trait_eva": (sk("kanpa_eye") or 1) if trait in WATCH_TRAITS else 1,  # 看破の眼（#494）
           "zanshin": sk("zanshin"),  # 残心（#412）
           "after_crit": False,  # 自分の会心のあと、まだ物の怪に攻撃されていないか（残心）
           "calm_beast": trait == "wounded" and bool(sk("calm_beast")),  # 鎮め
@@ -2586,7 +2608,8 @@ def party_battle(days: list[Day], monster: dict) -> bool:
           "ward_bind": trait == "bind" and bool(sk("ward_bind")),  # 護符（#368）
           "seal_drain": trait == "drain" and bool(sk("seal_drain")),  # 精気封じ
           "insight": bool(sk("insight")),  # 機先
-          "first_move": bool(sk("first_move")),  # 先駆け
+          "first_move": bool(sk("first_move"))
+          or (trait in BEAST_TRAITS and bool(sk("beast_sense"))),  # 先駆け・獣の気配
           "bound": False,  # 金縛りで、次の自分の行動を休むか
           "was_bound": False,  # 金縛りにかかったか（日誌に 1 回だけ残す）
           "missed": False,  # 幻で攻撃が外れたか（日誌に 1 回だけ残す）
@@ -2668,7 +2691,7 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
   def hero_hit(c: dict, second: bool = False) -> bool:  # もののふの 1 回の攻撃。物の怪を倒したら True
     nonlocal hp
     d, sk = c["day"], c["day"].skill
-    mult = c["rate"] * c["pierce"] * c["beast_hunt"]
+    mult = c["rate"] * c["pierce"] * c["beast_hunt"] * c["trait_blade"]
     crit_p = c["crit_p"]
     if d.skill("finisher") and hp <= full * 0.2:  # とどめ
       mult *= d.skill("finisher")
@@ -2728,6 +2751,7 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
       mult *= sk("calm")
     if zanshin:  # 残心
       mult *= c["zanshin"]
+    mult *= c["trait_guard"]  # 結界・狩りの心得・看破の構え（#494）
     if sk("blade_lock"):  # 鍔迫り（#493）
       mult *= sk("blade_lock")
     if sk("unbowed") and hero["hp"] < c["max_hp"] * 0.3:  # 不撓
@@ -2749,7 +2773,7 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
       1,
       least,
       evade=evade,
-      eva=sk("water_moon") or 1,  # 水月
+      eva=(sk("water_moon") or 1) * c["trait_eva"],  # 水月・看破の眼
     )
     if dmg is None:  # かわした
       if sk("clear_mirror"):  # 明鏡: 次の攻撃の会心が出やすい

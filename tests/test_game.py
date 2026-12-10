@@ -3145,12 +3145,12 @@ class SkillTest(unittest.TestCase):
       by_slot.setdefault(sk["slot"], []).append(sk["id"])
     self.assertEqual(sorted(by_slot), sorted((*W.SLOTS, W.ANY_SLOT)))  # 能力のスキルはどの部位にも（#483）
     sizes = {
-      "weapon": 19,
-      "helmet": 20,
-      "shield": 19,
-      "accessory": 19,
+      "weapon": 21,
+      "helmet": 22,
+      "shield": 22,
+      "accessory": 21,
       "any": 7,
-    }  # 対策を #362・#368・#370、流派の分を #412・#493、能力のスキルを #483 で足した
+    }  # 対策を #362・#368・#370、流派の分を #412・#493・#494、能力のスキルを #483 で足した
     for slot, ids in by_slot.items():
       self.assertEqual(len(ids), sizes[slot], slot)
     self.assertFalse([sk["id"] for sk in WORLD["skills"].values() if "kind" in sk])  # 系統はなくした（#366）
@@ -3465,6 +3465,18 @@ class SkillTest(unittest.TestCase):
     for t in G.BEAST_TRAITS:
       self.assertIn(t, WORLD["traits"])
       self.assertIn(WORLD["traits"][t]["name"], logic)
+
+  def test_trait_skill_groups_match_the_skill_text(self):
+    """破邪流・牙折流・看破流の対策スキルが効く性質は、どれも物の怪の性質にあり、しくみの文に名前が出る（#494）。"""
+    for traits, sids in (
+      (G.SPIRIT_TRAITS, ("exorcist_blade", "barrier")),
+      (G.BEAST_TRAITS, ("beast_sense", "hunt_lore")),
+      (G.WATCH_TRAITS, ("kanpa_blade", "kanpa_eye", "kanpa_stance", "kanpa_charm")),
+    ):
+      for sid in sids:
+        for t in traits:
+          self.assertIn(t, WORLD["traits"])
+          self.assertIn(WORLD["traits"][t]["name"], WORLD["skills"][sid]["logic"], sid)
 
   def test_fixed_and_additional_skills_both_apply(self):
     state = with_personality("brave")
@@ -3958,6 +3970,48 @@ class SkillTraitCombatTest(unittest.TestCase):
       for s in range(40)
     ]
     self.assert_never_worse(pairs)  # 最初の攻撃だけが強くなる（乱数は引かない）
+
+  def test_trait_skills_work_only_on_their_traits(self):
+    # 破魔の太刀・結界（破邪流の性質）、狩りの心得（牙折流の性質）、看破の太刀・看破の構え・看破の眼（看破流の性質）（#494）
+    self.road(vit=1)
+    for sid, trait, other in (
+      ("exorcist_blade", "bind", "poison"),
+      ("barrier", "drain", "fierce"),
+      ("hunt_lore", "fierce", "drain"),
+      ("kanpa_blade", "poison", "bind"),
+      ("kanpa_stance", "summon", "fierce"),
+      ("kanpa_eye", "poison", "drain"),
+    ):
+      with self.subTest(sid=sid):
+        self.assert_better_on_average(self.compare(self.monster(trait), (sid,), seeds=range(60)))
+        self.assertEqual(
+          self.compare(self.monster(other), (sid,), seeds=range(10)),
+          self.compare(self.monster(other), (), seeds=range(10)),
+        )
+
+  def test_beast_sense_moves_first_against_beasts(self):
+    # 獣の気配: 牙折流の性質の物の怪との戦いでは、もののふが最初に動く（#494）
+    self.road(atk=50, vit=0.01, dex=50)  # 一撃で倒し合う強さにすると、先に動いたほうが勝つ
+    beast = self.monster("armored")
+    self.assertTrue(all(self.fight(beast, s, ("beast_sense",))[0] for s in range(10)))
+    self.assertFalse(all(self.fight(beast, s)[0] for s in range(10)))
+    plain = self.monster("poison")
+    self.assertEqual(
+      [self.fight(plain, s, ("beast_sense",))[0] for s in range(10)], [self.fight(plain, s)[0] for s in range(10)]
+    )
+
+  def test_poison_seal_and_kanpa_charm_after_the_fight(self):
+    # 毒封じ: 毒の減りが半分（四捨五入）。看破の御守: 看破流の性質の物の怪から手に入るお金 × 1.2（#494）
+    lost = lambda events: next(int(e.split("HP が ")[1].split(" ")[0]) for e in events if e.startswith("毒で HP が"))  # noqa: E731
+    won, hp, events, state = self.fight(self.monster("poison"), 1, ("poison_seal",))
+    full = max(1, G.stats(self.world, state)["max_hp"] // 10)  # 毒の減り（最大 HP の 1/10）
+    self.assertTrue(won)
+    self.assertEqual(lost(events), min(hp + lost(events) - 1, W.half_up(full * 0.5)))  # 残り HP 1 までに収める
+    self.assertEqual(lost(self.fight(self.monster("poison"), 1)[2]), min(hp + lost(events) - 1, full))
+    for trait, more in (("poison", True), ("drain", False)):
+      with_charm = self.fight(self.monster(trait), 1, ("kanpa_charm",))[3]["hero"]["gold"]
+      without = self.fight(self.monster(trait), 1)[3]["hero"]["gold"]
+      self.assertEqual(with_charm > without, more, trait)
 
   def test_deflect_and_swarm_guard(self):
     # 受け流し: 凶暴の攻撃の増え分がなくなる（防御は下がったまま）ので、性質のない物の怪より楽になる
