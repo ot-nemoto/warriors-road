@@ -3865,7 +3865,9 @@ class SkillTraitCombatTest(unittest.TestCase):
     state = self.hero(skills, **kw)
     day = G.Day(self.world, state, START, random.Random(seed))
     day.gain_exp = lambda exp: None
-    day.hunting, day.chain_kills, day.war_cry = bool(hunting), hunting, war_cry
+    day.hunting, day.chain_kills = bool(hunting), hunting
+    if war_cry:
+      day.remember("war_cry")
     won = G.party_battle([day], dict(monster))
     return won, state["hero"]["hp"], day.events, day
 
@@ -3944,8 +3946,12 @@ class SkillTraitCombatTest(unittest.TestCase):
   def test_hunting_counts_kills_and_war_cry_charm_carries_to_the_next_fight(self):
     _, _, _, day = self.fight_on(self.monster(), 1, ("war_cry_charm",), hunting=1)
     self.assertEqual(day.chain_kills, 2)  # 連戦で倒した数が増える
-    self.assertTrue(day.war_cry)  # 勝ち鬨の御守: 次の戦いに効く
-    self.assertFalse(self.fight_on(self.monster(), 1)[3].war_cry)  # 御守がなければ効かない
+    self.assertTrue(day.state["used_today"]["war_cry"])  # 勝ち鬨の御守: 次の戦いに効く（仲間の番の戦いでも）
+    self.assertNotIn(
+      "war_cry", self.fight_on(self.monster(), 1)[3].state.get("used_today") or {}
+    )  # 御守がなければ効かない
+    _, _, _, day = self.fight_on(self.monster(), 1, war_cry=True)  # 御守なしで戦うと、残っていた分も消える
+    self.assertNotIn("war_cry", day.state["used_today"])
     self.road(vit=1)
     pairs = [
       (self.fight_on(self.monster(), s, ("war_cry_charm",), war_cry=True)[1], self.fight(self.monster(), s)[1])

@@ -1405,7 +1405,6 @@ class Day:
     self.summoned = False  # 呼び寄せで仲間を呼ばれたか（勝ったあと、もう 1 体と戦う）
     self.hunting = False  # 討伐の連戦の途中か（スキルの息継ぎ）
     self.chain_kills = 0  # 討伐の連戦で、これまでに倒した数（気炎・不退の構え。#493）
-    self.war_cry = False  # 物の怪を倒し、勝ち鬨の御守が次の戦いの最初の攻撃に効くか（#493）
     self.smithed = False  # 今日、鍛冶屋でスキルを付けたか（1 日 1 回）
     self.forged = bool(same_day and used.get("forged"))  # 今日、★★★★武具を生成したか（1 日 1 回）
     self.refined = bool(same_day and used.get("refined"))  # 今日、かけらを原石にしたか（1 日 1 回。#408）
@@ -1424,6 +1423,12 @@ class Day:
       used = {"date": self.today.isoformat()}
     used[flag] = True
     self.state["used_today"] = used
+
+  def forget(self, flag: str) -> None:
+    """remember で残した今日の印を消す（勝ち鬨の御守を次の戦いで使った。#493）。"""
+    used = self.state.get("used_today") or {}
+    if used.get("date") == self.today.isoformat():
+      used.pop(flag, None)
 
   @property
   def stats(self) -> dict:
@@ -1549,8 +1554,8 @@ class Day:
       self.heal(sk("second_wind"))
     if self.hunting:  # 連戦で倒した数（気炎・不退の構え。#493）
       self.chain_kills += 1
-    if sk("war_cry_charm"):  # 勝ち鬨の御守: その日の次の戦いの、最初の攻撃が強くなる（#493）
-      self.war_cry = True
+    if sk("war_cry_charm"):  # 勝ち鬨の御守: その日の次の戦いの、最初の攻撃が強くなる（仲間の番の戦いでも。#493）
+      self.remember("war_cry")
     if trait == "poison" and not sk("antidote"):  # 毒: 倒したあとも HP が減る（0 にはならない）
       lost = min(hero["hp"] - 1, max(1, self.stats["max_hp"] // 10))
       if lost > 0:
@@ -2543,8 +2548,9 @@ def party_battle(days: list[Day], monster: dict) -> bool:
         s = dict(s, atk=s["atk"] * world["traits"]["curse"]["value"])
       if sk("fervor") and d.hunting and d.chain_kills:  # 気炎: 連戦で倒した数だけ素早さが上がる（#493）
         s = dict(s, spd=s["spd"] + sk("fervor") * d.chain_kills)
-      war_cry = bool(d.war_cry and sk("war_cry_charm"))  # 勝ち鬨の御守（#493）
-      d.war_cry = False
+      used = d.state.get("used_today") or {}
+      war_cry = bool(used.get("date") == d.today.isoformat() and used.get("war_cry") and sk("war_cry_charm"))
+      d.forget("war_cry")  # 勝ち鬨の御守は、倒したあとの次の戦いだけ（#493）
       guard = m["def"] * ((sk("vital_eye") or 1) if trait == "armored" else 1)  # 急所見（#412）
       sides.append(
         {
