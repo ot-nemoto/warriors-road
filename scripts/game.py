@@ -1404,6 +1404,8 @@ class Day:
     self.lost_way = False  # 化かしで道に迷ったか（その行動では道が進まない）
     self.summoned = False  # 呼び寄せで仲間を呼ばれたか（勝ったあと、もう 1 体と戦う）
     self.hunting = False  # 討伐の連戦の途中か（スキルの息継ぎ）
+    self.chain_kills = 0  # 討伐の連戦で、これまでに倒した数（気炎・不退の構え。#493）
+    self.war_cry = False  # 物の怪を倒し、勝ち鬨の御守が次の戦いの最初の攻撃に効くか（#493）
     self.smithed = False  # 今日、鍛冶屋でスキルを付けたか（1 日 1 回）
     self.forged = bool(same_day and used.get("forged"))  # 今日、★★★★武具を生成したか（1 日 1 回）
     self.refined = bool(same_day and used.get("refined"))  # 今日、かけらを原石にしたか（1 日 1 回。#408）
@@ -1545,6 +1547,10 @@ class Day:
       self.heal(sk("breath"))
     if sk("second_wind") and self.hunting:
       self.heal(sk("second_wind"))
+    if self.hunting:  # 連戦で倒した数（気炎・不退の構え。#493）
+      self.chain_kills += 1
+    if sk("war_cry_charm"):  # 勝ち鬨の御守: その日の次の戦いの、最初の攻撃が強くなる（#493）
+      self.war_cry = True
     if trait == "poison" and not sk("antidote"):  # 毒: 倒したあとも HP が減る（0 にはならない）
       lost = min(hero["hp"] - 1, max(1, self.stats["max_hp"] // 10))
       if lost > 0:
@@ -2291,6 +2297,7 @@ class Day:
       if left > 1:
         self.log(f"{self.world['monsters'][quest['monster']]['name']}が{left}体現れた")
       self.hunting = True  # 連戦の途中（息継ぎ）
+      self.chain_kills = 0
       try:
         while quest["progress"] < quest["count"]:
           if not self.battle(self.world["monsters"][quest["monster"]]):
@@ -2298,6 +2305,7 @@ class Day:
           quest["progress"] += 1
       finally:
         self.hunting = False
+        self.chain_kills = 0
       self.log(f"討伐の目標を果たした（{quest['count']}体）")
       phase[1] = 1  # 何体いても 1 行動（前の形式の段取りも、ここで終わる）
     else:
@@ -2533,6 +2541,10 @@ def party_battle(days: list[Day], monster: dict) -> bool:
       scale = s  # 戦いの規模 G・物差し P は、祟りで下げる前の能力で計算する（性質と同じく、狙った能力だけを変える）
       if d.cursed:  # 祟り: その日の残りの戦いは、攻撃が下がる（#370）
         s = dict(s, atk=s["atk"] * world["traits"]["curse"]["value"])
+      if sk("fervor") and d.hunting and d.chain_kills:  # 気炎: 連戦で倒した数だけ素早さが上がる（#493）
+        s = dict(s, spd=s["spd"] + sk("fervor") * d.chain_kills)
+      war_cry = bool(d.war_cry and sk("war_cry_charm"))  # 勝ち鬨の御守（#493）
+      d.war_cry = False
       guard = m["def"] * ((sk("vital_eye") or 1) if trait == "armored" else 1)  # 急所見（#412）
       sides.append(
         {
@@ -2546,9 +2558,17 @@ def party_battle(days: list[Day], monster: dict) -> bool:
           "guard": guard,  # このもののふが攻めるときの物の怪の防御
           "matk": base["atk"] if trait == "fierce" and sk("deflect") else m["atk"],  # 受け流し: 凶暴の増え分を 0
           "hits": max(1, hits - 1) if trait == "swarm" and sk("swarm_guard") else hits,  # 群れ払い
-          "quick": (sk("combo") or 1) * (sk("light_step") or 1),  # 二の太刀・身軽: 続けて攻撃するかの判定だけ
+          # 二の太刀・身軽・追い風の御守: 続けて攻撃するかの判定だけ
+          "quick": (sk("combo") or 1) * (sk("light_step") or 1) * (sk("tailwind_charm") or 1),
           "crit_mult": sk("crit_art") or None,  # 会心の心得
-          "crit_p": sk("focus") or 1,  # 心眼
+          "crit_p": (sk("focus") or 1) * (sk("crit_charm") or 1),  # 心眼・会心の御守
+          "sharp": sk("sharp_eye") or 1,  # 鋭眼: 会心の確率を決めるときの器用さの倍率（#493）
+          "war_cry": war_cry,  # 勝ち鬨の御守: 最初の攻撃が強くなる（#493）
+          "attacked": False,  # もう攻撃したか（居合）
+          "single": False,  # この行動では 1 回しか攻撃しないか（一刀の構え）
+          "mirror": False,  # 物の怪の攻撃をかわし、次の攻撃の会心が出やすいか（明鏡）
+          "riposte": False,  # 攻撃を受け、次の攻撃が強くなるか（切り返し）
+          "hit_taken": False,  # この戦いで、もうダメージを受けたか（鉢金の守り）
           "crit_guard": sk("crit_guard") or None,  # 守りの心得
           "pierce": (sk("pierce") or 1) if trait == "armored" else 1,  # 鎧通し
           "beast_hunt": (sk("beast_hunt") or 1) if trait in BEAST_TRAITS else 1,  # 狩人の守り（#412）
@@ -2616,30 +2636,65 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
   def extra(spd: float, foe: float) -> float:  # 続けて攻撃する確率
     return min(1.0, cf["extra_k"] * max(0.0, spd / foe - 1) ** cf["extra_pow"])
 
-  def strike(a: dict, d: dict, guard: float, mult: float, crit_mult: float, crit_p: float, least: int):
+  def strike(
+    a: dict,
+    d: dict,
+    guard: float,
+    mult: float,
+    crit_mult: float,
+    crit_p: float,
+    least: int,
+    evade: float = 1.0,
+    eva: float = 1.0,
+    sharp: float = 1.0,
+  ):
     """1 回の攻撃。(ダメージ, 会心か)。かわされたら (None, False)。mult はスキル・性質・属性の倍率、
-    crit_mult は会心の倍率、crit_p は会心の確率の倍率、least はダメージの最小。"""
-    if rng.random() < min(cf["evade_max"], max(0.0, 1 - (1 - cf["evade_base"]) * P / d["eva"])):
+    crit_mult は会心の倍率、crit_p は会心の確率の倍率、least はダメージの最小。
+    evade はかわす確率の倍率、eva はかわすかを決めるときの見切りの倍率、sharp は会心を決めるときの器用さの倍率（#493）。"""
+    if rng.random() < min(cf["evade_max"], max(0.0, 1 - (1 - cf["evade_base"]) * P / (d["eva"] * eva)) * evade):
       return None, False
     x = cf["damage"] * G * a["atk"] / guard * (1 + rng.uniform(-cf["spread"], cf["spread"]))
-    r = a["dex"] / P
+    r = a["dex"] * sharp / P
     p = cf["crit_base"] * min(1.0, r) ** cf["crit_low_pow"] + cf["crit_k"] * max(0.0, r - 1) ** cf["crit_pow"]
     crit = rng.random() < min(cf["crit_max"], p * crit_p)
     return max(least, W.half_up(x * (crit_mult if crit else 1) * mult)), crit
 
-  def hero_hit(c: dict) -> bool:  # もののふの 1 回の攻撃。物の怪を倒したら True
+  def hero_hit(c: dict, second: bool = False) -> bool:  # もののふの 1 回の攻撃。物の怪を倒したら True
     nonlocal hp
-    d = c["day"]
+    d, sk = c["day"], c["day"].skill
+    mult = c["rate"] * c["pierce"] * c["beast_hunt"]
+    crit_p = c["crit_p"]
+    if d.skill("finisher") and hp <= full * 0.2:  # とどめ
+      mult *= d.skill("finisher")
+    if sk("swift_blade") and c["s"]["spd"] > m["spd"]:  # 疾風の太刀（#493）
+      mult *= sk("swift_blade")
+    if sk("last_stand") and d.hero["hp"] < c["max_hp"] * 0.3:  # 起死回生
+      mult *= sk("last_stand")
+    if second and sk("flurry"):  # 乱れ打ち: 続けて攻撃した 2 回目
+      mult *= sk("flurry")
+    if c["riposte"]:  # 切り返し: 攻撃を受けたあとの、次の攻撃
+      mult *= sk("riposte")
+      c["riposte"] = False
+    if c["war_cry"]:  # 勝ち鬨の御守: 最初の攻撃
+      mult *= sk("war_cry_charm")
+      c["war_cry"] = False
+    if not c["attacked"] and sk("iai"):  # 居合: 最初の攻撃
+      crit_p *= sk("iai")
+    if sk("keen_sight") and hp <= full * 0.2:  # 疾見
+      crit_p *= sk("keen_sight")
+    if c["single"] and sk("single_stroke"):  # 一刀の構え: 1 回しか攻撃しない行動
+      crit_p *= sk("single_stroke")
+    if c["mirror"]:  # 明鏡: かわしたあとの、次の攻撃
+      crit_p *= sk("clear_mirror")
+      c["mirror"] = False
+    c["attacked"] = True
     if trait == "phantom" and not c["see_through"] and rng.random() < value:  # 幻: 外れる（回避とは別）
       c["killing_crit"] = False
       if not c["missed"]:
         c["missed"] = True
         d.log("攻撃がすり抜けた")
       return False
-    mult = c["rate"] * c["pierce"] * c["beast_hunt"]
-    if d.skill("finisher") and hp <= full * 0.2:  # とどめ
-      mult *= d.skill("finisher")
-    dmg, crit = strike(c["s"], m, c["guard"], mult, c["crit_mult"] or cf["crit_mult"], c["crit_p"], 1)
+    dmg, crit = strike(c["s"], m, c["guard"], mult, c["crit_mult"] or cf["crit_mult"], crit_p, 1, sharp=c["sharp"])
     if dmg is None:
       return False
     hp -= dmg
@@ -2667,10 +2722,43 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
       mult *= sk("calm")
     if zanshin:  # 残心
       mult *= c["zanshin"]
+    if sk("blade_lock"):  # 鍔迫り（#493）
+      mult *= sk("blade_lock")
+    if sk("unbowed") and hero["hp"] < c["max_hp"] * 0.3:  # 不撓
+      mult *= sk("unbowed")
+    if sk("unyielding") and d.hunting and d.chain_kills:  # 不退の構え: 連戦の 2 体目から
+      mult *= sk("unyielding")
+    if sk("brow_guard") and not c["hit_taken"]:  # 鉢金の守り: 最初に受けるダメージ
+      mult *= sk("brow_guard")
+    evade = sk("water_charm") or 1  # 水面の御守
+    if sk("wind_cloak") and c["s"]["spd"] > m["spd"]:  # 風の衣
+      evade *= sk("wind_cloak")
     least = 0 if sk("sturdy") else 1  # 金剛
-    dmg, _ = strike(dict(m, atk=atk), c["s"], c["s"]["def"], mult, c["crit_guard"] or cf["crit_mult"], 1, least)
-    if not dmg:  # かわした（金剛でダメージ 0 のときも、何も起きない）
+    dmg, _ = strike(
+      dict(m, atk=atk),
+      c["s"],
+      c["s"]["def"],
+      mult,
+      c["crit_guard"] or cf["crit_mult"],
+      1,
+      least,
+      evade=evade,
+      eva=sk("water_moon") or 1,  # 水月
+    )
+    if dmg is None:  # かわした
+      if sk("clear_mirror"):  # 明鏡: 次の攻撃の会心が出やすい
+        c["mirror"] = True
+      if not c["bound"] and sk("swallow_cut") and rng.random() < sk("swallow_cut"):  # 燕返し（金縛りの間は出ない）
+        if hero_hit(c):
+          return True
       return None
+    if not dmg:  # 金剛でダメージ 0 のときは、何も起きない
+      return None
+    if sk("firm_charm") and rng.random() < sk("firm_charm"):  # 堅固の御守: ダメージを半分に
+      dmg = max(least, W.half_up(dmg * 0.5))
+    limit = c["max_hp"] * 0.3
+    if sk("break_fall") and dmg > limit:  # 受け身: 最大 HP の 30% を超えた分を減らす
+      dmg = W.half_up(limit + (dmg - limit) * sk("break_fall"))
     if sk("decoy") and not d.decoyed:  # 身代わり: 1 日 1 回、受けたダメージを 0
       d.decoyed = True
       d.remember("decoyed")
@@ -2678,6 +2766,8 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
       return None
     hero["hp"] -= dmg
     c["taken"] += dmg
+    c["hit_taken"] = True
+    c["riposte"] = bool(sk("riposte"))  # 切り返し: 次の攻撃が強くなる
     c["biggest"] = max(c["biggest"], dmg)  # その戦いで受けたいちばん大きな一撃（丸薬を使う目安。#433）
     if trait == "drain" and not c["seal_drain"]:  # 精気吸い: 与えたダメージの一部だけ戻る（#368）
       hp = min(full, hp + dmg * value)
@@ -2702,8 +2792,17 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
         c["was_bound"] = True
         d.log("金縛りで体が動かなくなった")
       c["bound"] = True
+    back = W.half_up(dmg * sk("mirror_stance")) if sk("mirror_stance") else 0  # 鏡の構え: 受けたダメージの一部を返す
+    if back:
+      hp -= back
+      if hp <= 0:
+        c["killer"], c["killing_crit"] = True, False
+        return True
     d.use_potion(c["biggest"])
     if not c["bound"] and sk("counter") and rng.random() < sk("counter"):  # 返し技（金縛りの間は出ない）
+      if hero_hit(c):
+        return True
+    if not c["bound"] and sk("retort_charm") and rng.random() < sk("retort_charm"):  # 反撃の御守（#493）
       if hero_hit(c):
         return True
     return None
@@ -2731,9 +2830,12 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
     elif a["bound"]:  # 金縛り: この行動は休む（時刻は進む）
       a["bound"] = False
     else:
-      for _ in range(1 + (rng.random() < extra(a["s"]["spd"] * a["quick"], m["spd"]))):
-        if hero_hit(a):
+      times = 1 + (rng.random() < extra(a["s"]["spd"] * a["quick"], m["spd"]))
+      a["single"] = times == 1  # 一刀の構え（#493）
+      for i in range(times):
+        if hero_hit(a, second=i == 1):
           return True
+      a["single"] = False  # 返し技などの攻撃には効かない
     tau = cf["fatigue_acts"] * (a["s"]["ki"] / G) ** cf["fatigue_pow"]
     a["t"] = ((1 + a["t"] * G / tau) * math.exp(1 / tau) - 1) * tau / G
 

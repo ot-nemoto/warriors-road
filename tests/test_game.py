@@ -3145,12 +3145,12 @@ class SkillTest(unittest.TestCase):
       by_slot.setdefault(sk["slot"], []).append(sk["id"])
     self.assertEqual(sorted(by_slot), sorted((*W.SLOTS, W.ANY_SLOT)))  # 能力のスキルはどの部位にも（#483）
     sizes = {
-      "weapon": 12,
-      "helmet": 13,
-      "shield": 14,
-      "accessory": 13,
+      "weapon": 19,
+      "helmet": 20,
+      "shield": 19,
+      "accessory": 19,
       "any": 7,
-    }  # 対策を #362・#368・#370、流派の分を #412、能力のスキルを #483 で足した
+    }  # 対策を #362・#368・#370、流派の分を #412・#493、能力のスキルを #483 で足した
     for slot, ids in by_slot.items():
       self.assertEqual(len(ids), sizes[slot], slot)
     self.assertFalse([sk["id"] for sk in WORLD["skills"].values() if "kind" in sk])  # 系統はなくした（#366）
@@ -3859,6 +3859,92 @@ class SkillTraitCombatTest(unittest.TestCase):
     self.assertEqual(
       self.compare(self.monster(), ("pierce",)), self.compare(self.monster(), ())
     )  # 硬くなければ効かない
+
+  def fight_on(self, monster, seed, skills=(), hunting=0, war_cry=False, **kw):
+    """fight と同じ。討伐の連戦の途中（hunting 体目まで倒した）か、勝ち鬨の御守の効く戦いにして戦う（#493）。"""
+    state = self.hero(skills, **kw)
+    day = G.Day(self.world, state, START, random.Random(seed))
+    day.gain_exp = lambda exp: None
+    day.hunting, day.chain_kills, day.war_cry = bool(hunting), hunting, war_cry
+    won = G.party_battle([day], dict(monster))
+    return won, state["hero"]["hp"], day.events, day
+
+  def test_style_guard_skills_lower_the_damage(self):
+    # 鍔迫り・鉢金の守りは乱数を引かず、受けるダメージだけが減る（#493）
+    for sid in ("blade_lock", "brow_guard"):
+      self.assert_never_worse(self.compare(self.monster(), (sid,)))
+    self.road(vit=1, atk=1.2)  # 長い戦いにして、HP が 30% を切るようにする
+    self.assert_never_worse(self.compare(self.monster(), ("unbowed",)))  # 不撓
+
+  def test_break_fall_cuts_big_hits(self):
+    # 受け身: 1 回で最大 HP の 30% を超えるダメージだけが減る（#493）
+    self.road(atk=8, vit=0.1)  # 大きな一撃を受けても勝てるよう、物の怪の HP を小さくする
+    self.assert_never_worse(self.compare(self.monster(), ("break_fall",), seeds=range(20)))
+    self.road(atk=0.5)  # 小さい一撃しか受けなければ、効かない
+    self.assertEqual(self.compare(self.monster(), ("break_fall",)), self.compare(self.monster(), ()))
+
+  def test_style_attack_skills_end_the_fight_sooner(self):
+    # 会心・ダメージ・かわし・やり返しが増えて、戦いが短くなり、受けるダメージが減る（#493）
+    self.road(vit=1)
+    for sid in (
+      "iai",
+      "sharp_eye",
+      "keen_sight",
+      "single_stroke",
+      "crit_charm",
+      "flurry",
+      "tailwind_charm",
+      "riposte",
+      "mirror_stance",
+      "retort_charm",
+      "firm_charm",
+      "water_charm",
+      "water_moon",
+      "clear_mirror",
+      "swallow_cut",
+    ):
+      with self.subTest(sid=sid):
+        self.assert_better_on_average(self.compare(self.monster(), (sid,), seeds=range(60), trait="swift"))
+
+  def test_speed_skills_need_to_be_faster(self):
+    # 疾風の太刀・風の衣は、素早さが物の怪より高いときだけ効く（#493）
+    self.road(vit=1, spd=0.5)
+    for sid in ("swift_blade", "wind_cloak"):
+      self.assert_better_on_average(self.compare(self.monster(), (sid,), seeds=range(60)))
+    self.road(spd=3)
+    for sid in ("swift_blade", "wind_cloak"):
+      self.assertEqual(
+        self.compare(self.monster(), (sid,), seeds=range(10)), self.compare(self.monster(), (), seeds=range(10))
+      )
+
+  def test_last_stand_works_below_30_percent(self):
+    self.road(vit=1, atk=1.2)  # 長い戦いにして、HP が 30% を切るようにする（#493）
+    self.assert_better_on_average(self.compare(self.monster(), ("last_stand",), seeds=range(60)))
+
+  def test_chain_skills_work_from_the_second_monster(self):
+    # 気炎・不退の構え: 討伐の連戦で、1 体倒したあとから効く（#493）
+    self.road(vit=1)
+    for sid in ("fervor", "unyielding"):
+      with self.subTest(sid=sid):
+        first = [(self.fight_on(self.monster(), s, (sid,))[1], self.fight(self.monster(), s)[1]) for s in range(20)]
+        self.assertEqual([a for a, _ in first], [b for _, b in first])  # 1 体目は効かない
+        later = [
+          (self.fight_on(self.monster(), s, (sid,), hunting=2)[1], self.fight_on(self.monster(), s, hunting=2)[1])
+          for s in range(60)
+        ]
+        self.assert_better_on_average(later)
+
+  def test_hunting_counts_kills_and_war_cry_charm_carries_to_the_next_fight(self):
+    _, _, _, day = self.fight_on(self.monster(), 1, ("war_cry_charm",), hunting=1)
+    self.assertEqual(day.chain_kills, 2)  # 連戦で倒した数が増える
+    self.assertTrue(day.war_cry)  # 勝ち鬨の御守: 次の戦いに効く
+    self.assertFalse(self.fight_on(self.monster(), 1)[3].war_cry)  # 御守がなければ効かない
+    self.road(vit=1)
+    pairs = [
+      (self.fight_on(self.monster(), s, ("war_cry_charm",), war_cry=True)[1], self.fight(self.monster(), s)[1])
+      for s in range(40)
+    ]
+    self.assert_never_worse(pairs)  # 最初の攻撃だけが強くなる（乱数は引かない）
 
   def test_deflect_and_swarm_guard(self):
     # 受け流し: 凶暴の攻撃の増え分がなくなる（防御は下がったまま）ので、性質のない物の怪より楽になる
