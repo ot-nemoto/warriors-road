@@ -801,9 +801,8 @@ def _check_hero_traits(c: _Check):
       or any(k not in HERO_STATS or not _num_ok(x) for k, x in mult.items())
     ):
       err(f"{where}: name・text（文字列）と mult（{{能力: 正の倍率}}）を書いてください")
-    for key in ("strong_stat", "weak_stat"):  # 同じ ★ の装備を選ぶときの得意・不得意（#244）
-      if key in t and t[key] not in HERO_STATS:
-        err(f"{where}: {key} は {'/'.join(HERO_STATS)} のどれかにしてください")
+    if "strong_stat" in t and t["strong_stat"] not in HERO_STATS:  # 同じ ★ の装備を選ぶときの得意（#244）
+      err(f"{where}: strong_stat は {'/'.join(HERO_STATS)} のどれかにしてください")
 
 
 def _weights_dict_ok(table, keys) -> bool:
@@ -934,8 +933,6 @@ def _check_personalities(c: _Check):
           err(f"{where}: types の {axis} は、personality_types の {axis} の型の ID にしてください")
     for key in sorted(set(p) & {"inn_below", "potion_below", "quest", "spare", "when_full", "stroll_hp"}):
       err(f"{where}: {key} は書かないでください（型 personality_types に書き、types で選ぶ。#423）")
-    if "gear" in p and p["gear"] not in ("grow", "cover", "balance"):  # 書かなければ無難
-      err(f"{where}: gear（同じ ★ の装備の選び方）は grow（伸ばす）・cover（補う）・balance のどれかにしてください")
     sk = p.get("skill")
     rarities = c.raw.get("rarities") if isinstance(c.raw.get("rarities"), list) else []
     if not isinstance(sk, dict) or set(sk) != {"from"}:

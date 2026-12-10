@@ -748,24 +748,22 @@ def equipment_skill_note(world: dict, instance: dict) -> str:
 
 
 def gear_stat(world: dict, state: dict | None) -> str | None:
-  """同じ ★ の装備を選ぶときに重んじる能力（#244）。特性の得意（strong_stat）・不得意（weak_stat。今の特性にはない）を、
-  性格の扱い方（gear: grow＝伸ばす・cover＝補う・balance＝無難）で選ぶ。なければ None（無難）。"""
+  """同じ ★ の装備を選ぶときに重んじる能力: 特性の得意（strong_stat。#244）。得意のない特性（自在）は None。
+  （#499: 性格の装備の選び方（伸ばす・補う・無難）はなくした。どの性格も得意な能力で選ぶ）"""
   if not state:
     return None
-  trait = hero_trait(world, state)
-  how = personality(world, state).get("gear", "balance")
-  return trait.get("strong_stat") if how == "grow" else trait.get("weak_stat") if how == "cover" else None
+  return hero_trait(world, state).get("strong_stat")
 
 
 def gear_key(world: dict, item: dict, state: dict | None = None) -> tuple:
-  """装備の優先順（大きいほど先）: ★ の多さ → 重んじる能力（gear_stat）の固定の能力のスキルか → 安さ。
-  （#237: ★ の多い装備を優先する。#244: 同じ ★ なら、特性と性格で選ぶ。#483: 武具の強さは ★ の数とスキルで決める。
-  値段の高さでは比べない）"""
+  """装備の優先順（大きいほど先）: ★ の多さ → 特性の得意な能力（gear_stat）の固定の能力のスキルか。
+  （#237: ★ の多い装備を優先する。#244: 同じ ★ なら、特性で選ぶ。#483: 武具の強さは ★ の数とスキルで決める。
+  #499: 値段では比べない）"""
   rank = {r: i for i, r in enumerate(world["rarities"])}
   stat = gear_stat(world, state)  # 能力の名前（vit・atk・def・spd・dex・eva・ki）
   fixed = item.get("fixed_skill")
   value = world["skills"][fixed]["value"] if stat and skill_stat(world, fixed) == stat else 0
-  return (rank[item["rarity"]], value, -item.get("price", 0))
+  return (rank[item["rarity"]], value)
 
 
 def instance_order(x: dict) -> tuple:
@@ -1904,7 +1902,7 @@ class Day:
 
   def carry_key(self, x: dict, foes: list[dict] | None = None) -> tuple:
     """持つ装備の順（大きいほうを先に持つ。#405）: 依頼の物の怪（foes）に効く対策スキルの割合 → 依頼の物の怪の弱点を突ける
-    属性の割合（この 2 つは依頼があるときだけ）→ 装備の優先順（gear_key: ★ の多さ → 性格で重んじる能力のスキル…）
+    属性の割合（この 2 つは依頼があるときだけ）→ 装備の優先順（gear_key: ★ の多さ → 特性の得意な能力のスキル）
     → 流派の優先スキル（prefer の前のほうが先）→ 固定スキルがあれば、追加スキルの数 → ID。"""
     hit = sum(self.counters(x, m) for m in foes) / len(foes) if foes else 0.0
     element = self.world["items"][x["id"]].get("element")
@@ -2064,8 +2062,7 @@ class Day:
     # 強い品から順に見る（買える中でいちばん強い品を買い、それより弱い品は買わない）
     for iid in sorted(self.world["places"][town].get("shop", []), key=key, reverse=True):
       item, cur = items[iid], best_owned[items[iid]["slot"]]
-      # 安さは、同じ強さの品をどれから見るかだけに使う。買い替えるのは、安さを除いて強いときだけ（同じ強さは買い直さない）
-      better = cur is None or key(iid)[:-1] > key(cur)[:-1]
+      better = cur is None or key(iid) > key(cur)  # 買い替えるのは、強いときだけ（同じ強さは買い直さない）
       # まだ持っていない属性の武器も買う（依頼の物の怪の弱点を突けるように、蔵に置いて依頼に合わせて持つ）。
       # ただし、蔵の上限（storage_cap）を超えて口入れ屋で手放すことになるときは買わない（#405）
       weapons = [x for x in owned(self.state) if items[x["id"]]["slot"] == "weapon"]

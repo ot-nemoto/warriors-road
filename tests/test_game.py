@@ -494,7 +494,7 @@ class BattleAndItemTest(unittest.TestCase):
 
   def test_best_item_is_equipped(self):
     state = G.new_state(WORLD)
-    state.update(personality="diligent", trait="versatile")  # バランス: 同じ ★ なら安いもの、それも同じなら ID の順
+    state.update(personality="diligent", trait="versatile")  # 自在（得意なし）: 同じ ★ なら ID の順
     state["inventory"] = {"wooden_helm": 1, "iron_helm": 1, "steel_sword": 1}  # 頭の品はどちらも ★ で 400文
     worn = G.equipment(WORLD, state)
     self.assertEqual((worn["weapon"], worn["helmet"], worn["accessory"]), ("steel_sword", "iron_helm", None))
@@ -502,9 +502,9 @@ class BattleAndItemTest(unittest.TestCase):
     self.assertEqual(s["ki"], base["ki"] + 1)  # 鉢金は〔気力 +1〕（#483）
     self.assertEqual(s["atk"], base["atk"] + 1)  # 業物の太刀は〔攻撃 +1〕
     self.assertEqual(s["def"], base["def"])
-    state.update(personality="brave", trait="elusive")  # 空蝉 × 伸ばす: 見切りの上がる編笠（#244）
+    state.update(trait="elusive")  # 空蝉: 見切りの上がる編笠（#244）
     self.assertEqual(G.equipment(WORLD, state)["helmet"], "wooden_helm")
-    state.update(personality="careful", trait="strong")  # 怪力 × 補う: 不得意がないのでバランス
+    state.update(trait="strong")  # 怪力: 頭には攻撃の上がる品がないので、ID の順
     self.assertEqual(G.equipment(WORLD, state)["helmet"], "iron_helm")
 
   def test_rare_item_is_recorded(self):
@@ -589,15 +589,17 @@ class BattleAndItemTest(unittest.TestCase):
   def test_same_rarity_items_follow_the_trait(self):
     state = G.new_state(WORLD)
     state["inventory"] = {"iron_axe": 1, "iron_sword": 1}  # 鉞〔体力 +1〕と打刀〔攻撃 +1〕。どちらも ★ で 400文
-    state.update(personality="diligent", trait="strong")  # バランス: ID の順
+    state.update(personality="diligent", trait="versatile")  # 自在（得意なし）: ID の順
     self.assertEqual(G.equipment(WORLD, state)["weapon"], "iron_axe")
-    state.update(personality="brave")  # 怪力 × 伸ばす: 攻撃の上がる打刀（#244・#483）
+    state.update(trait="strong")  # 怪力: 攻撃の上がる打刀（#244・#483）
     self.assertEqual(G.equipment(WORLD, state)["weapon"], "iron_sword")
-    state.update(trait="sturdy")  # 頑丈 × 伸ばす: 体力の上がる鉞
+    for p in WORLD["season"]["personalities"]:  # どの性格でも同じ（#499: 性格の装備の選び方はなくした）
+      self.assertEqual(G.equipment(WORLD, dict(state, personality=p))["weapon"], "iron_sword", p)
+    state.update(trait="sturdy")  # 頑丈: 体力の上がる鉞
     self.assertEqual(G.equipment(WORLD, state)["weapon"], "iron_axe")
     key = lambda iid: G.gear_key(WORLD, WORLD["items"][iid], state)  # noqa: E731
     self.assertGreater(key("steel_shield"), key("iron_axe"))  # ★ の多さが先
-    self.assertEqual(key("iron_axe"), (0, 1, -400))  # ★ の位・重んじる能力のスキルの値・安さ
+    self.assertEqual(key("iron_axe"), (0, 1))  # ★ の位・得意な能力のスキルの値（#499: 値段では比べない）
 
   def test_extra_stat_skills_add_to_the_stats(self):
     state = G.new_state(WORLD)
@@ -2113,7 +2115,9 @@ class BattleDepthTest(unittest.TestCase):
     }  # 試しの炎の御守は固定スキルのない ★
     WORLD["items"]["x_flame_charm"].update(rarity="common", price=1000)  # setUp で毎回作り直す仮の品
     state.update(personality="diligent")
-    self.assertEqual(G.equipment(WORLD, state)["accessory"], "silkvine_charm")  # 同じ ★ なら安いほう（バランス）
+    self.assertEqual(
+      G.equipment(WORLD, state)["accessory"], "silkvine_charm"
+    )  # 同じ ★ なら ID の順（得意のない特性。#499: 値段では比べない）
     day = day_of(state)
     _, rate, held, acc = day.pick_weapon(self.monster(element="thunder"))  # 雷の相手: その戦いだけ着け替える
     self.assertEqual((acc, rate), ("x_flame_charm", WORLD["season"]["element_rates"]["strong"]))
@@ -2154,20 +2158,20 @@ class BattleDepthTest(unittest.TestCase):
   def test_shop_buys_the_best_item_it_can_afford(self):
     state = self.hero_state()
     state["hero"]["gold"] = 10000
-    state.update(personality="diligent")  # バランス
+    state.update(personality="diligent")
     state["hero"]["potions"] = 3
-    # 頭の品はどちらも ★ で 400 文。先に並ぶ編笠だけを買い、鉢金は買わない（買い直さない。#244）
+    # 頭の品はどちらも ★ で 400 文（得意のない特性）。先に並ぶ編笠だけを買い、鉢金は買わない（買い直さない。#244）
     day_of(state).shop("edo")
     self.assertIn("wooden_helm", ids(state))
     self.assertNotIn("iron_helm", ids(state))
     calm = self.hero_state(gold=10000)
-    calm.update(personality="brave", trait="steadfast")  # 不屈 × 伸ばす: 〔気力 +1〕の鉢金を買う（#483）
+    calm.update(personality="brave", trait="steadfast")  # 不屈: 〔気力 +1〕の鉢金を買う（#483）
     calm["hero"]["potions"] = 3
     day_of(calm).shop("edo")
     self.assertIn("iron_helm", ids(calm))
     self.assertNotIn("wooden_helm", ids(calm))
     guard = self.hero_state(gold=10000)
-    guard.update(personality="brave", trait="guard")  # 鉄壁 × 伸ばす: 〔防御 +1〕の刺子の着物を買う
+    guard.update(personality="brave", trait="guard")  # 鉄壁: 〔防御 +1〕の刺子の着物を買う
     guard["hero"]["potions"] = 3
     day_of(guard).shop("edo")
     self.assertIn("wooden_shield", ids(guard))
@@ -2676,8 +2680,8 @@ class PersonalityTest(unittest.TestCase):
         G.save_state(state, path)
         self.assertIsNone(G.load_state(WORLD, path, "h1")["stay"])
 
-  def test_gear_stat_follows_trait_and_personality(self):
-    state = with_personality("brave")  # 伸ばす
+  def test_gear_stat_follows_the_trait(self):
+    state = with_personality("brave")
     for trait, stat in (
       ("strong", "atk"),
       ("sturdy", "vit"),
@@ -2690,13 +2694,8 @@ class PersonalityTest(unittest.TestCase):
     ):
       state["trait"] = trait
       self.assertEqual(G.gear_stat(WORLD, state), stat, trait)
-    state["personality"] = "careful"  # 補う: 今の特性には不得意（weak_stat）がないので、無難と同じ（#446）
-    for trait in ("strong", "sturdy", "guard"):
-      state["trait"] = trait
-      self.assertIsNone(G.gear_stat(WORLD, state), trait)
-    state["personality"] = "thrifty"  # バランス
-    state["trait"] = "strong"
-    self.assertIsNone(G.gear_stat(WORLD, state))
+    state.update(personality="careful", trait="strong")  # 性格によらない（#499）
+    self.assertEqual(G.gear_stat(WORLD, state), "atk")
     charms = G.instances({"soaring_leaf_charm": 1, "silkvine_charm": 1, "lifeblood_charm": 1})
     for pid, trait, want in (
       ("brave", "swift", "soaring_leaf_charm"),
@@ -2781,7 +2780,6 @@ class PersonalityTest(unittest.TestCase):
         "slot": "weapon",
         "rarity": "rare",
         "fixed_skill": "stat_atk",
-        "price": 200 - 100 * (i % 2),  # 同じ ★★ なら安いほうを先に持つ（gear_key）。x_s1・x_s3 が上
       }
     state = with_personality("diligent")
     area = world["places"][state["place"]]["area"]
@@ -2792,7 +2790,9 @@ class PersonalityTest(unittest.TestCase):
     day.arrange(state["place"])
     self.assertEqual([x["id"] for x in G.carried(state)], ["gengaku_odachi"])
     stored = sorted(x["id"] for x in G.stored(state))
-    self.assertEqual(stored, ["gengaku_odachi", "x_s1", "x_s3"])  # ★★★★ の 2 つ目は残し、スキル付きは強い 2 つまで
+    self.assertEqual(
+      stored, ["gengaku_odachi", "x_s2", "x_s3"]
+    )  # ★★★★ の 2 つ目は残し、スキル付きは持つ順の上の 2 つまで
     self.assertEqual(state["shards"], {area: 2 * world["season"]["shards"]["rare"]})
 
   def test_shards_become_a_stone(self):
@@ -3585,9 +3585,8 @@ class NewCombatTest(unittest.TestCase):
       self.assertIn(f'<div class="k">{name}</div>', page)
 
   def test_traits_keep_the_stat_they_grow(self):
-    # 性格の「伸ばす」で装備を選ぶときの、特性の得意な能力（#244）
+    # 同じ ★ の装備を選ぶときの、特性の得意な能力（#244・#499）
     state = self.hero(trait="strong")
-    state["personality"] = next(k for k, p in self.world["season"]["personalities"].items() if p.get("gear") == "grow")
     self.assertEqual(G.gear_stat(self.world, state), "atk")
     self.assertEqual(G.gear_stat(self.world, dict(state, trait="sturdy")), "vit")
 

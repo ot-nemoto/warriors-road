@@ -1165,13 +1165,6 @@ QUEST_PICK_NAMES = {
 }
 
 
-GEAR_NAMES = {
-  "grow": "伸ばす（特性の得意な能力が上がるもの）",
-  "cover": "補う（特性の不得意な能力が上がるもの。今の特性には不得意がないので、無難と同じ）",
-  "balance": "無難（能力の下がらないもの）",
-}
-
-
 def skill_tag(name: str) -> str:
   """スキルの名前の札（特性と同じ枠）。"""
   return f'<span class="tag">{escape(name)}</span>'
@@ -1312,7 +1305,7 @@ def skill_cards(world: dict, table) -> list[tuple[str, str]]:
 
 
 def personality_table(world: dict, table) -> str:
-  """手引きの「もののふの性格」: 性格ごとの型（身支度・依頼・余った行動）と装備の選び方・鍛冶の表と、型ごとの中身の表（#414・#423）。
+  """手引きの「もののふの性格」: 性格ごとの型（身支度・依頼・余った行動）と鍛冶の表と、型ごとの中身の表（#414・#423）。
   性格の名前は、特性と同じ枠で出す。"""
   season = world["season"]
   ps, types = season.get("personalities") or {}, season.get("personality_types") or {}
@@ -1345,12 +1338,11 @@ def personality_table(world: dict, table) -> str:
     return f'<span class="nw">{escape(text)}</span>'
 
   main = table(
-    ("性格", "身支度", "依頼", "余った行動", "装備の選び方", "鍛冶", "どんな性格か"),
+    ("性格", "身支度", "依頼", "余った行動", "鍛冶", "どんな性格か"),
     [
       (
         skill_tag(p["name"]),
         *(nw(type_name(p, axis)) for axis in W.PERSONALITY_AXES),
-        nw(GEAR_NAMES.get(p.get("gear", "balance"), "").split("（")[0]),
         nw(smith(p)),
         f'<span class="p-text">{escape(p["text"])}</span>',  # せまい画面で細くならないように（表は横にスクロール）
       )
@@ -1384,12 +1376,6 @@ def personality_table(world: dict, table) -> str:
       quest_note,
     ),
     ("余った行動", ("型", "その日の残りの行動"), [(t["name"], spare(t)) for t in types.get("spare", {}).values()], ""),
-    (
-      "装備の選び方",
-      ("型", "同じ ★ の装備から選ぶもの"),
-      [tuple(v.rstrip("）").split("（", 1)) for v in GEAR_NAMES.values()],
-      "",
-    ),
   ]
   sub = "".join(
     f'<h4 class="sub">{escape(title)}</h4>'
@@ -1399,7 +1385,7 @@ def personality_table(world: dict, table) -> str:
   )
   return (
     main
-    + '<p class="note">性格は、身支度・依頼・余った行動の型と、装備の選び方・鍛冶（スキルを付ける装備の ★ の数）の組み合わせで決まる。'
+    + '<p class="note">性格は、身支度・依頼・余った行動の型と、鍛冶（スキルを付ける装備の ★ の数）の組み合わせで決まる。'
     "もののふごとに決まっていて、シーズンが変わっても変わらない。型の中身は下の表のとおり</p>" + sub
   )
 
@@ -1638,7 +1624,7 @@ def build_guide(world: dict) -> str:
       "もののふの特性",
       table(("特性", "効果", "得意"), hero_traits)
       + '<p class="note">旅立ちのときに抽選で決まり、シーズンが変わっても変わらない。'
-      "得意は、同じ ★ の装備のどれを選ぶかに使う（性格が「伸ばす」のとき。その能力のスキルの付いた武具）</p>",
+      "得意は、同じ ★ の装備のどれを選ぶかに使う（その能力のスキルの付いた武具を先に選ぶ。得意のない自在は、流派の優先スキル・追加スキルの数で選ぶ）</p>",
     ),
     ("もののふの性格", personality_table(world, table)),
     ("もののふの流派", style_table(world, table)),
