@@ -459,6 +459,21 @@ class SiteTest(unittest.TestCase):
     self.assertIn('class="place-name"', html)
     self.assertNotIn("localStorage", html)  # 切り替えた状態は覚えない
 
+  def test_only_map_buttons_use_the_wide_class(self):
+    """クラス wide の規則は、絵図のボタン（.zoom button.wide。文字に合った幅にする）だけ。全ページで CSS を共有するので、
+    ほかの規則があると、絵図のボタンも広がる（#497）。"""
+    css = "".join(re.findall(r"<style[^>]*>(.*?)</style>", website.build_map(WORLD, DAY), re.S))
+    selectors = [r.split("{")[0] for r in re.findall(r"[^{}]+\{[^{}]*\}", css)]
+    wide = [x.strip() for sel in selectors for x in sel.split(",") if re.search(r"\.wide(?![\w-])", x)]
+    self.assertTrue(wide)
+    self.assertTrue(all(x.startswith(".zoom button") for x in wide), wide)
+
+  def test_personality_text_keeps_its_width(self):
+    """手引きの性格の表の説明は、せまい画面でも細くならない（#424。クラス名は #497 で p-text に）。"""
+    guide = website.build_guide(WORLD)
+    self.assertIn('<span class="p-text">', guide)
+    self.assertIn(".p-text{display:block;min-width:24em}", guide)
+
   def test_old_map_page_moves_to_the_first_page(self):
     """前の地図のページ（map.html）は、絵図（index.html）へ移すだけのページにする（ブックマークを 404 にしない）。"""
     self.assertIn('<meta http-equiv="refresh" content="0;url=index.html">', website.MOVED_MAP)

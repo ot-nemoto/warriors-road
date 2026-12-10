@@ -121,7 +121,7 @@ th{color:var(--sub);font-weight:normal;font-size:13px;white-space:nowrap}
 .monsters{min-width:820px}
 .num{text-align:right;white-space:nowrap}
 .nw{white-space:nowrap}
-.wide{display:block;min-width:24em}
+.p-text{display:block;min-width:24em}
 .scroll{overflow-x:auto}
 .mark{white-space:nowrap;width:5em}
 .taken{color:var(--hero);white-space:nowrap}
@@ -1352,7 +1352,7 @@ def personality_table(world: dict, table) -> str:
         *(nw(type_name(p, axis)) for axis in W.PERSONALITY_AXES),
         nw(GEAR_NAMES.get(p.get("gear", "balance"), "").split("（")[0]),
         nw(smith(p)),
-        f'<span class="wide">{escape(p["text"])}</span>',  # せまい画面で細くならないように（表は横にスクロール）
+        f'<span class="p-text">{escape(p["text"])}</span>',  # せまい画面で細くならないように（表は横にスクロール）
       )
       for p in ps.values()
     ],
