@@ -738,6 +738,8 @@ class SiteTest(unittest.TestCase):
     for st in WORLD["season"]["styles"].values():
       self.assertIn(f"{escape(st['name'])}<br><small>{escape(st['reading'])}</small>", html)
     self.assertNotIn("装備の選び方", html)  # 性格の装備の選び方はなくした（#499）
+    self.assertNotIn("性格で重んじる", html)
+    self.assertIn("が同じなら、特性の得意で選ぶ", html)
     self.assertIn("得意のない自在は、流派の優先スキル・追加スキルの数で選ぶ", html)
     self.assertNotIn("偏りを避ける", html)
     for name in ("残心", "身軽", "急所見", "狩人の守り"):  # 流派に合うスキル（#412）
