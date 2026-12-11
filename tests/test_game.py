@@ -240,11 +240,21 @@ class QuestTest(unittest.TestCase):
             self.assertEqual(q["report"], town)
             target = WORLD["monsters"][q["monster"]]
             if target.get("elite"):  # 大物の地形は道の地形と合わなくてよい（海坊主は海。行動回数は道によらない。#297）
-              self.assertEqual(q["min_level"], target["level"])  # 物の怪のレベル以上で受けられる
+              self.assertEqual(
+                q["min_level"], target["level"] + 2
+              )  # 物の怪のレベル ＋ level_offset から受けられる（#474）
             else:
               pool = [m for m, _ in WORLD["road_info"][(town, q["place"])]["monsters"]]
               self.assertIn(q["monster"], pool)
               self.assertNotIn("min_level", q)
+
+  def test_big_min_level_is_the_battle_level(self):
+    """大物・主を受けられる Lv は、戦いでの能力を作る伸びの表の Lv（物の怪の Lv ＋ level_offset。最大レベルまで。#474）。"""
+    self.assertEqual(G.big_min_level(WORLD, WORLD["monsters"]["yeti"]), 15)
+    self.assertEqual(G.big_min_level(WORLD, WORLD["monsters"]["den_lord"]), 20)
+    world = copy.deepcopy(WORLD)
+    world["season"]["combat"]["monsters"]["boss"]["level_offset"] = 5
+    self.assertEqual(G.big_min_level(world, world["monsters"]["den_lord"]), world["season"]["max_level"])
 
   def test_elites_are_not_on_roads_and_need_their_level(self):
     elites = [mid for mid, m in WORLD["monsters"].items() if m.get("elite")]
@@ -254,15 +264,18 @@ class QuestTest(unittest.TestCase):
     )
     on_roads = {m for i in WORLD["road_info"].values() for m, _ in i["monsters"]}
     self.assertFalse(on_roads & set(elites))  # 道では出会わない
-    for town, quests in WORLD["town_quests"].items():  # どの大物の依頼も、物の怪のレベルから受けられる
+    offset = WORLD["season"]["combat"]["monsters"]["elite"]["level_offset"]
+    for town, quests in WORLD[
+      "town_quests"
+    ].items():  # どの大物の依頼も、能力がそろう Lv（＋ level_offset）から（#474）
       for quest in quests:
         if quest.get("monster") not in elites:
           continue
         lv = WORLD["monsters"][quest["monster"]]["level"]
         q = G.make_town_quest(WORLD, quest, town, START)
-        self.assertEqual((q["min_level"], q["level"], q["count"]), (lv, [lv, lv], 1), quest["id"])
-        self.assertFalse(G.suitable(q, lv - 1))
-        self.assertTrue(G.suitable(q, lv))
+        self.assertEqual((q["min_level"], q["level"], q["count"]), (lv + offset, [lv, lv], 1), quest["id"])
+        self.assertFalse(G.suitable(q, lv + offset - 1))
+        self.assertTrue(G.suitable(q, lv + offset))
         self.assertTrue(G.quest_ok(WORLD, q, steps=False))
     targets = {q.get("monster") for qs in WORLD["town_quests"].values() for q in qs}
     self.assertLessEqual(set(elites), targets)  # どの大物も、町の依頼で狙える
@@ -272,6 +285,8 @@ class QuestTest(unittest.TestCase):
     old = {k: v for k, v in q.items() if k != "min_level"} | {"count": 5, "level": [2, 2]}
     self.assertFalse(G.quest_ok(WORLD, old, steps=False))
     self.assertFalse(G.quest_ok(WORLD, q | {"count": 5}, steps=False))
+    # 受けられる Lv を変える前（物の怪の Lv から受けられた）の依頼も捨てる（#474）
+    self.assertFalse(G.quest_ok(WORLD, q | {"min_level": 13}, steps=False))
 
   def test_board_has_town_quests_once_a_day(self):
     names = {q["name"] for t in WORLD["town_quests"].values() for q in t}
@@ -1123,7 +1138,7 @@ class PartyQuestTest(unittest.TestCase):
     self.assertEqual(G.town_levels([a, b, c, d]), {"kofu": [14], "nagano": [2, 13]})
 
   def test_elite_quests_need_enough_heroes_in_the_town(self):
-    """Lv13 以上が 2 人いても、別の町にいれば大物の依頼は出ない。同じ町にそろえば、その町の高札にだけ出る（#297）。"""
+    """Lv15 以上が 2 人いても、別の町にいれば大物の依頼は出ない。同じ町にそろえば、その町の高札にだけ出る（#297・#474）。"""
 
     def elites(levels):
       found = set()
@@ -1137,8 +1152,8 @@ class PartyQuestTest(unittest.TestCase):
           }
       return found
 
-    self.assertEqual(elites({"nagano": [13], "kofu": [20]}), set())  # 別々の町にいる
-    self.assertEqual(elites({"kofu": [13, 20], "edo": [3, 15]}), {("kofu", "rock_golem")})
+    self.assertEqual(elites({"nagano": [15], "kofu": [20]}), set())  # 別々の町にいる
+    self.assertEqual(elites({"kofu": [15, 20], "edo": [3, 15], "nagano": [14, 20]}), {("kofu", "rock_golem")})
 
   def test_elite_quests_need_enough_heroes(self):
     def elites(levels):
@@ -1149,10 +1164,10 @@ class PartyQuestTest(unittest.TestCase):
         if self.world["monsters"][q["monster"] or "wild_dog"].get("elite")
       ]
 
-    self.assertFalse(elites([13, 12, 3]))  # Lv13 以上が 1 人だけなら出ない
-    found = elites([13, 20, 3])
+    self.assertFalse(elites([15, 14, 3]))  # Lv15（大物 Lv13 ＋ level_offset 2。#474）以上が 1 人だけなら出ない
+    found = elites([15, 20, 3])
     self.assertTrue(found)
-    self.assertTrue(all(q["party"] == 2 and q["min_level"] == 13 for q in found))
+    self.assertTrue(all(q["party"] == 2 and q["min_level"] == 15 for q in found))
 
   def test_joining_fills_the_party(self):
     guild = G.new_guild()
@@ -1385,7 +1400,9 @@ class PartyQuestTest(unittest.TestCase):
     G.refresh_guild(self.world, guild, START + timedelta(days=1), 1)
     boss = [e for e in guild["towns"]["kofu"] if e["monster"] == "den_lord"]
     self.assertEqual(len(boss), 1)  # 霊場への山道がつながる甲府に、主の依頼が出る（高札の枠とは別）
-    self.assertEqual((boss[0]["place"], boss[0]["party"], boss[0]["min_level"]), ("fuji", 3, 18))
+    self.assertEqual(
+      (boss[0]["place"], boss[0]["party"], boss[0]["min_level"]), ("fuji", 3, 20)
+    )  # 主 Lv18 ＋ level_offset 2（#474）
     self.assertEqual(boss[0]["steps"], [["go", 2], ["hunt", 1], ["back", 2]])
     self.assertTrue(G.quest_ok(self.world, boss[0]))
     self.assertIn("富士山の酒呑童子を討つ", G.quest_text(self.world, boss[0]))
@@ -1401,7 +1418,7 @@ class PartyQuestTest(unittest.TestCase):
     G.refresh_guild(self.world, guild, START + timedelta(days=1), 1)
     boss = [e for e in guild["towns"]["hamamatsu"] if e["monster"] == "akiba_sanjakubo"]
     self.assertEqual(len(boss), 1)
-    self.assertEqual((boss[0]["place"], boss[0]["party"], boss[0]["min_level"]), ("akiba", 3, 18))
+    self.assertEqual((boss[0]["place"], boss[0]["party"], boss[0]["min_level"]), ("akiba", 3, 20))
     self.assertTrue(G.quest_ok(self.world, boss[0]))
     self.assertIn("秋葉山の秋葉三尺坊を討つ", G.quest_text(self.world, boss[0]))
     self.assertFalse([e for t in guild["towns"].values() for e in t if e["monster"] == "den_lord"])

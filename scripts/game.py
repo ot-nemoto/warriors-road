@@ -573,8 +573,14 @@ def boss_town(world: dict, monster: dict) -> str | None:
   return W.boss_town(world["trails"], world["towns"], monster.get("boss"))
 
 
+def big_min_level(world: dict, monster: dict) -> int:
+  """大物・主の依頼を受けられるもののふの Lv: 戦いでの能力を作る伸びの表の Lv（物の怪の Lv ＋ level_offset。battle_level）。
+  それより下では能力が足りず、ほとんど勝てないため（#474）。"""
+  return battle_level(world, monster)
+
+
 def elite_ok(world: dict, quest: dict) -> bool:
-  """大物・主の討伐が、今の決まりで作られた依頼か（受けられるレベルが物の怪のレベルで、倒す数が町の依頼と同じで、
+  """大物・主の討伐が、今の決まりで作られた依頼か（受けられるレベルが big_min_level で、倒す数が町の依頼と同じで、
   人数・★・必要な行動力・達成報酬が今の決まり）。決まりを変える前に貼られた・受けられた依頼は捨てる
   （#297 で ★・行動力・報酬を変えた雪女の依頼、#344 で物の怪を替えた東海の大物の依頼など）。大物・主でなければ True。"""
   target = world["monsters"].get(quest.get("monster"), {})
@@ -601,7 +607,7 @@ def elite_ok(world: dict, quest: dict) -> bool:
     quest.get("rank") == rank
     and quest.get("cost") == cost
     and (quest.get("reward") or {}).get("gold") == gold
-    and quest.get("min_level") == target["level"]
+    and quest.get("min_level") == big_min_level(world, target)
     and quest.get("count") == count
     and quest.get("level") == [target["level"], target["level"]]
     and quest.get("party", 1) == party_size(world, target)
@@ -873,7 +879,7 @@ def draw_quests(
     target = world["monsters"].get(q.get("monster") or "", {})
     if levels is None or q["type"] != "hunt" or not target.get("elite"):
       return True
-    return sum(lv >= target["level"] for lv in levels) >= party_size(world, target)
+    return sum(lv >= big_min_level(world, target) for lv in levels) >= party_size(world, target)
 
   own = [q for q in world["town_quests"].get(town, []) if q["id"] not in (exclude or set()) and ready(q)]
   quests = []
@@ -1062,8 +1068,10 @@ def finish_quest(world: dict, quest: dict, town: str) -> dict:
   if quest["type"] == "hunt":
     quest["steps"] = hunt_steps(world, town, quest["place"])
     target = world["monsters"].get(quest["monster"], {})
-    if target.get("elite") or target.get("boss"):  # 大物・主は、物の怪のレベル以上のもののふだけが、何人かで受ける
-      quest["min_level"] = lvl
+    if target.get("elite") or target.get(
+      "boss"
+    ):  # 大物・主は、big_min_level 以上のもののふだけが、何人かで受ける（#474）
+      quest["min_level"] = big_min_level(world, target)
       quest["party"] = party_size(world, target)
     quest["away"] = 0  # 町から何行動ぶん離れているか（地図に描く位置）
     cost = sum(n for _, n in quest["steps"])
@@ -1230,7 +1238,7 @@ def quest_gap(quest: dict, level: int) -> int:
 def suitable(quest: dict, level: int, levels: list | None = None) -> bool:
   """受けられる依頼か。levels（性格の [下, 上]。もののふの Lv との差。None は下限なし）があれば、依頼の Lv がその範囲のものだけ。
   なければ、依頼のレベルが自分のレベル＋3 を超える、強すぎる依頼だけを避ける（弱すぎる依頼も受ける）。
-  配達は Lv を見ない（いつも範囲に入る）。大物の討伐は、もののふのレベルが物の怪のレベル以上のときだけ受ける（min_level）。"""
+  配達は Lv を見ない（いつも範囲に入る）。大物・主の討伐は、もののふのレベルが min_level（big_min_level）以上のときだけ受ける。"""
   if quest.get("type") == "deliver":  # 配達は Lv を見ない（どんな範囲でも入る）
     return True
   low, high = levels if levels else (None, 3)
@@ -1275,7 +1283,7 @@ def quest_key(world: dict, quest: dict, level: int, rule: dict) -> tuple:
 
 def quest_levels(world: dict, quest: dict, levels: list | None) -> list | None:
   """依頼の型の Lv の範囲を、その依頼に当てはめたもの。主・大物は下限を見ない（Lv が上がっても受けられるように。
-  受けられるのは今と同じく物の怪の Lv 以上から。#427）。"""
+  受けられるのは min_level（big_min_level）から。#427・#474）。"""
   if levels and quest_big(world, quest) < 2:
     return [None, levels[1]]
   return levels
@@ -2491,6 +2499,13 @@ def monster_form(monster: dict) -> str:
   return monster.get("form", "standard")
 
 
+def battle_level(world: dict, monster: dict) -> int:
+  """物の怪の、戦いでの能力を作る伸びの表の Lv（Lv ＋ level_offset。1〜最大レベル）。"""
+  season = world["season"]
+  kind = "boss" if monster.get("boss") else "elite" if monster.get("elite") else "road"
+  return max(1, min(monster["level"] + season["combat"]["monsters"][kind]["level_offset"], season["max_level"]))
+
+
 def battle_monster(world: dict, monster: dict) -> dict:
   """物の怪の、戦いでの能力と最大 HP: 道・大物・主ごとに、Lv ＋ level_offset の伸びの表の値に mult を掛けたもの
   （season.json の combat.monsters）。道の物の怪は、さらに形（form。書いていなければ標準）の倍率を掛ける（#453）。
@@ -2498,7 +2513,7 @@ def battle_monster(world: dict, monster: dict) -> dict:
   season = world["season"]
   kind = "boss" if monster.get("boss") else "elite" if monster.get("elite") else "road"
   rule = season["combat"]["monsters"][kind]
-  level = max(1, min(monster["level"] + rule["level_offset"], season["max_level"]))
+  level = battle_level(world, monster)
   mult = dict(rule["mult"])
   own = rule["forms"][monster_form(monster)]["mult"] if kind == "road" else monster.get("battle", {})
   for k, v in own.items():
