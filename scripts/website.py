@@ -1485,6 +1485,11 @@ def build_guide(world: dict) -> str:
     for n, d in enumerate((world.get("deliveries") or {}).get("dangers", []))
     if d.get("shift")
   )
+  danger_mins = "".join(  # 危ない配達を受けられる Lv（#504）
+    f"。危なさ {n} は Lv{d['min_level']} から受ける"
+    for n, d in enumerate((world.get("deliveries") or {}).get("dangers", []))
+    if d.get("min_level")
+  )
   rules = [
     ("ダメージ", "攻撃 ÷ 相手の防御 に比べて決まる（上下に幅がある。1 より小さくはならない）"),
     (
@@ -1528,7 +1533,7 @@ def build_guide(world: dict) -> str:
       [
         (
           "危ない配達",
-          f"危なさのある配達（高価な品・狙われる品）を運んでいる間は、道で出会う物の怪の Lv が上がる（{shifts}）",
+          f"危なさのある配達（高価な品・狙われる品）を運んでいる間は、道で出会う物の怪の Lv が上がる（{shifts}）{danger_mins}",
         )
       ]
       if shifts

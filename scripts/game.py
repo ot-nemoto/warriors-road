@@ -1239,12 +1239,15 @@ def quest_gap(quest: dict, level: int) -> int:
 def suitable(quest: dict, level: int, levels: list | None = None) -> bool:
   """受けられる依頼か。levels（性格の [下, 上]。もののふの Lv との差。None は下限なし）があれば、依頼の Lv がその範囲のものだけ。
   なければ、依頼のレベルが自分のレベル＋3 を超える、強すぎる依頼だけを避ける（弱すぎる依頼も受ける）。
-  配達は Lv を見ない（いつも範囲に入る）。大物・主の討伐の Lv は戦いでの Lv（quest_level。#502）。討伐に min_level があれば、その Lv から受ける（今の依頼には付かない）。"""
-  if quest.get("type") == "deliver":  # 配達は Lv を見ない（どんな範囲でも入る）
+  配達は Lv を見ない（いつも範囲に入る）。大物・主の討伐の Lv は戦いでの Lv（quest_level。#502）。
+  min_level があれば、配達も討伐も、その Lv から受ける（危なさ 2 の配達は Lv5 から。#504）。"""
+  if level < quest.get("min_level", 0):
+    return False
+  if quest.get("type") == "deliver":  # 配達は Lv の範囲を見ない（どんな範囲でも入る）
     return True
   low, high = levels if levels else (None, 3)
   gap = quest_gap(quest, level)
-  return (low is None or gap >= low) and gap <= high and level >= quest.get("min_level", 0)
+  return (low is None or gap >= low) and gap <= high
 
 
 def level_gap(quest: dict, level: int, levels: list) -> int:
