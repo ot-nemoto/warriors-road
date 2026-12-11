@@ -242,14 +242,14 @@ class QuestTest(unittest.TestCase):
             if target.get("elite"):  # 大物の地形は道の地形と合わなくてよい（海坊主は海。行動回数は道によらない。#297）
               self.assertEqual(
                 q["min_level"], target["level"] + 2
-              )  # 物の怪のレベル ＋ level_offset から受けられる（#474）
+              )  # 物の怪のレベル ＋ level_offset から受けられる（#502）
             else:
               pool = [m for m, _ in WORLD["road_info"][(town, q["place"])]["monsters"]]
               self.assertIn(q["monster"], pool)
               self.assertNotIn("min_level", q)
 
   def test_big_min_level_is_the_battle_level(self):
-    """大物・主を受けられる Lv は、戦いでの能力を作る伸びの表の Lv（物の怪の Lv ＋ level_offset。最大レベルまで。#474）。"""
+    """大物・主を受けられる Lv は、戦いでの能力を作る伸びの表の Lv（物の怪の Lv ＋ level_offset。最大レベルまで。#502）。"""
     self.assertEqual(G.big_min_level(WORLD, WORLD["monsters"]["yeti"]), 15)
     self.assertEqual(G.big_min_level(WORLD, WORLD["monsters"]["den_lord"]), 20)
     world = copy.deepcopy(WORLD)
@@ -267,7 +267,7 @@ class QuestTest(unittest.TestCase):
     offset = WORLD["season"]["combat"]["monsters"]["elite"]["level_offset"]
     for town, quests in WORLD[
       "town_quests"
-    ].items():  # どの大物の依頼も、能力がそろう Lv（＋ level_offset）から（#474）
+    ].items():  # どの大物の依頼も、能力がそろう Lv（＋ level_offset）から（#502）
       for quest in quests:
         if quest.get("monster") not in elites:
           continue
@@ -285,7 +285,7 @@ class QuestTest(unittest.TestCase):
     old = {k: v for k, v in q.items() if k != "min_level"} | {"count": 5, "level": [2, 2]}
     self.assertFalse(G.quest_ok(WORLD, old, steps=False))
     self.assertFalse(G.quest_ok(WORLD, q | {"count": 5}, steps=False))
-    # 受けられる Lv を変える前（物の怪の Lv から受けられた）の依頼も捨てる（#474）
+    # 受けられる Lv を変える前（物の怪の Lv から受けられた）の依頼も捨てる（#502）
     self.assertFalse(G.quest_ok(WORLD, q | {"min_level": 13}, steps=False))
 
   def test_board_has_town_quests_once_a_day(self):
@@ -1138,7 +1138,7 @@ class PartyQuestTest(unittest.TestCase):
     self.assertEqual(G.town_levels([a, b, c, d]), {"kofu": [14], "nagano": [2, 13]})
 
   def test_elite_quests_need_enough_heroes_in_the_town(self):
-    """Lv15 以上が 2 人いても、別の町にいれば大物の依頼は出ない。同じ町にそろえば、その町の高札にだけ出る（#297・#474）。"""
+    """Lv15 以上が 2 人いても、別の町にいれば大物の依頼は出ない。同じ町にそろえば、その町の高札にだけ出る（#297・#502）。"""
 
     def elites(levels):
       found = set()
@@ -1164,7 +1164,7 @@ class PartyQuestTest(unittest.TestCase):
         if self.world["monsters"][q["monster"] or "wild_dog"].get("elite")
       ]
 
-    self.assertFalse(elites([15, 14, 3]))  # Lv15（大物 Lv13 ＋ level_offset 2。#474）以上が 1 人だけなら出ない
+    self.assertFalse(elites([15, 14, 3]))  # Lv15（大物 Lv13 ＋ level_offset 2。#502）以上が 1 人だけなら出ない
     found = elites([15, 20, 3])
     self.assertTrue(found)
     self.assertTrue(all(q["party"] == 2 and q["min_level"] == 15 for q in found))
@@ -1402,7 +1402,7 @@ class PartyQuestTest(unittest.TestCase):
     self.assertEqual(len(boss), 1)  # 霊場への山道がつながる甲府に、主の依頼が出る（高札の枠とは別）
     self.assertEqual(
       (boss[0]["place"], boss[0]["party"], boss[0]["min_level"]), ("fuji", 3, 20)
-    )  # 主 Lv18 ＋ level_offset 2（#474）
+    )  # 主 Lv18 ＋ level_offset 2（#502）
     self.assertEqual(boss[0]["steps"], [["go", 2], ["hunt", 1], ["back", 2]])
     self.assertTrue(G.quest_ok(self.world, boss[0]))
     self.assertIn("富士山の酒呑童子を討つ", G.quest_text(self.world, boss[0]))

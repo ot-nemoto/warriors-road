@@ -575,7 +575,7 @@ def boss_town(world: dict, monster: dict) -> str | None:
 
 def big_min_level(world: dict, monster: dict) -> int:
   """大物・主の依頼を受けられるもののふの Lv: 戦いでの能力を作る伸びの表の Lv（物の怪の Lv ＋ level_offset。battle_level）。
-  それより下では能力が足りず、ほとんど勝てないため（#474）。"""
+  それより下では能力が足りず、ほとんど勝てないため（#502）。"""
   return battle_level(world, monster)
 
 
@@ -1070,7 +1070,7 @@ def finish_quest(world: dict, quest: dict, town: str) -> dict:
     target = world["monsters"].get(quest["monster"], {})
     if target.get("elite") or target.get(
       "boss"
-    ):  # 大物・主は、big_min_level 以上のもののふだけが、何人かで受ける（#474）
+    ):  # 大物・主は、big_min_level 以上のもののふだけが、何人かで受ける（#502）
       quest["min_level"] = big_min_level(world, target)
       quest["party"] = party_size(world, target)
     quest["away"] = 0  # 町から何行動ぶん離れているか（地図に描く位置）
@@ -1283,7 +1283,7 @@ def quest_key(world: dict, quest: dict, level: int, rule: dict) -> tuple:
 
 def quest_levels(world: dict, quest: dict, levels: list | None) -> list | None:
   """依頼の型の Lv の範囲を、その依頼に当てはめたもの。主・大物は下限を見ない（Lv が上がっても受けられるように。
-  受けられるのは min_level（big_min_level）から。#427・#474）。"""
+  受けられるのは min_level（big_min_level）から。#427・#502）。"""
   if levels and quest_big(world, quest) < 2:
     return [None, levels[1]]
   return levels

@@ -1477,7 +1477,7 @@ def build_guide(world: dict) -> str:
   elements, rates = world["elements"], cfg["element_rates"]
   element_rows = [(tag(f"{e['name']}属性"), escape(e.get("ore", "-"))) for e in elements.values()]  # 属性と鉱石
   potion = cfg["potion"]
-  offsets = {k: r["level_offset"] for k, r in cfg["combat"]["monsters"].items()}  # 大物・主を受けられる Lv の差（#474）
+  offsets = {k: r["level_offset"] for k, r in cfg["combat"]["monsters"].items()}  # 大物・主を受けられる Lv の差（#502）
   shifts = "・".join(  # 危ない配達で上がる物の怪の Lv（配達の設定がない世界では、行を出さない）
     f"危なさ {n} は +{d['shift']}"
     for n, d in enumerate((world.get("deliveries") or {}).get("dangers", []))
@@ -1547,7 +1547,7 @@ def build_guide(world: dict) -> str:
       "大物",
       "道では出会わない。町の討伐の依頼で、何人かで狙って戦う（1 人では勝てない）。"
       f"依頼は、物の怪のレベル ＋ {offsets['elite']} 以上のもののふだけが受けられ（戦いでの能力はこのレベルのもののふと同じくらい。"
-      "それより下ではほとんど勝てない。#474）、"
+      "それより下ではほとんど勝てない。#502）、"
       "その日の朝に、その町に受けられるもののふが人数分いるときだけ高札に出る（道の途中のもののふは数えない）",
     ),
     (
