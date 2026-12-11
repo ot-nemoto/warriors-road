@@ -133,7 +133,7 @@ def stay_over(world: dict, state: dict, d: date) -> bool:
 def pick_quest(world: dict, board: list, state: dict, rng: random.Random, taken=()) -> dict | None:
   """高札（board）から、もののふが選ぶ依頼（なければ None）。受付中で、まだ入っていない依頼のうち、性格の Lv の範囲に合う
   ものを、依頼の型の選び方で並べる（#427）。範囲に合う依頼がなければ、範囲より弱い依頼のうち範囲にいちばん近い Lv のもの
-  （範囲より強い依頼は受けない。大物は Lv が足りなければ受けない）。性格がなければランダム。taken はその日に受けた依頼の ID。"""
+  （範囲より強い依頼は受けない。大物・主も、依頼の Lv（戦いでの Lv）が範囲の上限を超えれば受けない。#502）。性格がなければランダム。taken はその日に受けた依頼の ID。"""
   level, me = state["hero"]["level"], personality(world, state)
   levels = me.get("quest", {}).get("levels")
   open_ = [  # 受付中の依頼だけ（受注中のものは受けられない）
@@ -573,14 +573,8 @@ def boss_town(world: dict, monster: dict) -> str | None:
   return W.boss_town(world["trails"], world["towns"], monster.get("boss"))
 
 
-def big_min_level(world: dict, monster: dict) -> int:
-  """大物・主の依頼を受けられるもののふの Lv: 戦いでの能力を作る伸びの表の Lv（物の怪の Lv ＋ level_offset。battle_level）。
-  それより下では能力が足りず、ほとんど勝てないため（#502）。"""
-  return battle_level(world, monster)
-
-
 def elite_ok(world: dict, quest: dict) -> bool:
-  """大物・主の討伐が、今の決まりで作られた依頼か（受けられるレベルが big_min_level で、倒す数が町の依頼と同じで、
+  """大物・主の討伐が、今の決まりで作られた依頼か（依頼の Lv が戦いでの Lv（battle_level）で、受けられる Lv の下限がなく、倒す数が町の依頼と同じで、
   人数・★・必要な行動力・達成報酬が今の決まり）。決まりを変える前に貼られた・受けられた依頼は捨てる
   （#297 で ★・行動力・報酬を変えた雪女の依頼、#344 で物の怪を替えた東海の大物の依頼など）。大物・主でなければ True。"""
   target = world["monsters"].get(quest.get("monster"), {})
@@ -607,9 +601,9 @@ def elite_ok(world: dict, quest: dict) -> bool:
     quest.get("rank") == rank
     and quest.get("cost") == cost
     and (quest.get("reward") or {}).get("gold") == gold
-    and quest.get("min_level") == big_min_level(world, target)
+    and "min_level" not in quest  # 受けるかは性格の範囲で決める（#502）
     and quest.get("count") == count
-    and quest.get("level") == [target["level"], target["level"]]
+    and quest.get("level") == [battle_level(world, target)] * 2
     and quest.get("party", 1) == party_size(world, target)
   )
 
@@ -852,9 +846,13 @@ def exp_need(world: dict, level: int) -> int:
 
 
 def quest_level(world: dict, quest: dict) -> int | None:
-  """依頼のレベル。討伐は狙う物の怪のレベル。配達は Lv を持たない（None。選ぶときも Lv を見ない。#150）。"""
+  """依頼のレベル。討伐は狙う物の怪のレベル。大物・主は、戦いでの能力の Lv（物の怪の Lv ＋ level_offset。battle_level。
+  大物 15・主 20）にして、通常の討伐と同じく、性格の範囲で受ける Lv が決まるようにする（#502）。
+  配達は Lv を持たない（None。選ぶときも Lv を見ない。#150）。"""
   target = world["monsters"].get(quest.get("monster")) if quest.get("type") == "hunt" else None
-  return target["level"] if target else None
+  if not target:
+    return None
+  return battle_level(world, target) if target.get("elite") or target.get("boss") else target["level"]
 
 
 # ---- 口入れ屋の依頼 ---------------------------------------------------------------------
@@ -870,8 +868,8 @@ def draw_quests(
   枠ごとにレアリティ（★〜）を重みで選び、その町の依頼から選ぶ。その町に当たったレアリティの依頼がなければ
   1 つ下に落とす。町の依頼は高札に 1 度に 1 つだけ出て（exclude は高札に残っている町の依頼の ID）、
   足りない枠には共通の依頼（templates）が入る。
-  levels（その町にいるもののふたちの今の Lv）を渡すと、何人かで受ける大物の依頼は、その町に受けられるもののふが
-  人数分いるときだけ出す（#72・#297）。"""
+  levels（その町にいるもののふたちが受ける討伐の Lv の上限。town_levels）を渡すと、何人かで受ける大物の依頼は、
+  その町に受けるもののふが人数分いるときだけ出す（#72・#297・#502）。"""
   ranks = world["quest_ranks"]
   rng = random.Random(f"board-{d.isoformat()}-{season}-{town}")
 
@@ -879,7 +877,7 @@ def draw_quests(
     target = world["monsters"].get(q.get("monster") or "", {})
     if levels is None or q["type"] != "hunt" or not target.get("elite"):
       return True
-    return sum(lv >= big_min_level(world, target) for lv in levels) >= party_size(world, target)
+    return sum(reach >= battle_level(world, target) for reach in levels) >= party_size(world, target)
 
   own = [q for q in world["town_quests"].get(town, []) if q["id"] not in (exclude or set()) and ready(q)]
   quests = []
@@ -926,13 +924,19 @@ def new_guild() -> dict:
   return {"season": None, "towns": {}, "refreshed": {}}
 
 
-def town_levels(states) -> dict[str, list[int]]:
-  """町ごとの、その町にいるもののふの Lv（大物の依頼を高札に出すかの抽選に使う。#297）。
+def quest_reach(world: dict, state: dict) -> int:
+  """もののふが受ける討伐の Lv の上限（Lv ＋ 性格の範囲の上限。性格がなければ Lv ＋ 3。suitable と同じ）。"""
+  levels = personality(world, state).get("quest", {}).get("levels")
+  return state["hero"]["level"] + (levels[1] if levels else 3)
+
+
+def town_levels(world: dict, states) -> dict[str, list[int]]:
+  """町ごとの、その町にいるもののふが受ける討伐の Lv の上限（quest_reach。大物の依頼を高札に出すかの抽選に使う。#297・#502）。
   道の途中のもののふ（road がある）は、どの町にもいないとして数えない。別の依頼を受けているもののふは数える。"""
   levels: dict[str, list[int]] = {}
   for st in states:
     if not st.get("road") and isinstance(st.get("place"), str):
-      levels.setdefault(st["place"], []).append(st["hero"]["level"])
+      levels.setdefault(st["place"], []).append(quest_reach(world, st))
   return {town: sorted(lvs) for town, lvs in sorted(levels.items())}
 
 
@@ -983,13 +987,13 @@ def refresh_guild(world: dict, guild: dict, d: date, season: int, towns: list[st
       if e["status"] == "open" and not e.get("members") and last_open_day(world, e) < d:
         continue  # 誰も受けないまま受付が終わった
       renew_quest_texts(world, e)  # 物の怪の名前が変わったら、文も合わせる
-      if e["status"] == "open":  # 物の怪のレベルが変わったら、依頼のレベルも合わせる
+      if e["status"] == "open":  # 物の怪のレベルが変わったら、依頼のレベルも合わせる（大物・主は battle_level）
         lv = quest_level(world, e)
         e["level"] = [lv, lv] if lv is not None else None
       kept.append(e)
     exclude = {e["template"] for e in kept}
     slots = max(0, quests_per_day(world, town) - sum(not str(e["template"]).startswith("boss-") for e in kept))
-    levels = guild.get("levels")  # 町ごとの、その町にいるもののふの Lv（ないときは人数を問わない）
+    levels = guild.get("levels")  # 町ごとの、その町にいるもののふが受ける討伐の Lv の上限（ないときは人数を問わない）
     new = draw_quests(world, town, d, season, slots, exclude, None if levels is None else levels.get(town, []))
     for mid in guild.get("awake") or []:  # 目覚めた主の依頼（高札の枠とは別に貼る）
       target = world["monsters"].get(mid, {})
@@ -1068,10 +1072,7 @@ def finish_quest(world: dict, quest: dict, town: str) -> dict:
   if quest["type"] == "hunt":
     quest["steps"] = hunt_steps(world, town, quest["place"])
     target = world["monsters"].get(quest["monster"], {})
-    if target.get("elite") or target.get(
-      "boss"
-    ):  # 大物・主は、big_min_level 以上のもののふだけが、何人かで受ける（#502）
-      quest["min_level"] = big_min_level(world, target)
+    if target.get("elite") or target.get("boss"):  # 大物・主は、何人かで受ける（受ける Lv は性格の範囲で決まる。#502）
       quest["party"] = party_size(world, target)
     quest["away"] = 0  # 町から何行動ぶん離れているか（地図に描く位置）
     cost = sum(n for _, n in quest["steps"])
@@ -1238,7 +1239,7 @@ def quest_gap(quest: dict, level: int) -> int:
 def suitable(quest: dict, level: int, levels: list | None = None) -> bool:
   """受けられる依頼か。levels（性格の [下, 上]。もののふの Lv との差。None は下限なし）があれば、依頼の Lv がその範囲のものだけ。
   なければ、依頼のレベルが自分のレベル＋3 を超える、強すぎる依頼だけを避ける（弱すぎる依頼も受ける）。
-  配達は Lv を見ない（いつも範囲に入る）。大物・主の討伐は、もののふのレベルが min_level（big_min_level）以上のときだけ受ける。"""
+  配達は Lv を見ない（いつも範囲に入る）。大物・主の討伐の Lv は戦いでの Lv（quest_level。#502）。min_level（危ない配達）があれば、その Lv から受ける。"""
   if quest.get("type") == "deliver":  # 配達は Lv を見ない（どんな範囲でも入る）
     return True
   low, high = levels if levels else (None, 3)
@@ -1283,7 +1284,7 @@ def quest_key(world: dict, quest: dict, level: int, rule: dict) -> tuple:
 
 def quest_levels(world: dict, quest: dict, levels: list | None) -> list | None:
   """依頼の型の Lv の範囲を、その依頼に当てはめたもの。主・大物は下限を見ない（Lv が上がっても受けられるように。
-  受けられるのは min_level（big_min_level）から。#427・#502）。"""
+  受け始める Lv は、上限（依頼の Lv − 上限。#502）で決まる。#427）。"""
   if levels and quest_big(world, quest) < 2:
     return [None, levels[1]]
   return levels

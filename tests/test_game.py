@@ -240,21 +240,34 @@ class QuestTest(unittest.TestCase):
             self.assertEqual(q["report"], town)
             target = WORLD["monsters"][q["monster"]]
             if target.get("elite"):  # 大物の地形は道の地形と合わなくてよい（海坊主は海。行動回数は道によらない。#297）
-              self.assertEqual(
-                q["min_level"], target["level"] + 2
-              )  # 物の怪のレベル ＋ level_offset から受けられる（#502）
+              # 依頼の Lv は戦いでの Lv（物の怪のレベル ＋ level_offset）。受け始める Lv は性格で決まる（#502）
+              self.assertEqual(q["level"], [target["level"] + 2] * 2)
+              self.assertNotIn("min_level", q)
             else:
               pool = [m for m, _ in WORLD["road_info"][(town, q["place"])]["monsters"]]
               self.assertIn(q["monster"], pool)
               self.assertNotIn("min_level", q)
 
-  def test_big_min_level_is_the_battle_level(self):
-    """大物・主を受けられる Lv は、戦いでの能力を作る伸びの表の Lv（物の怪の Lv ＋ level_offset。最大レベルまで。#502）。"""
-    self.assertEqual(G.big_min_level(WORLD, WORLD["monsters"]["yeti"]), 15)
-    self.assertEqual(G.big_min_level(WORLD, WORLD["monsters"]["den_lord"]), 20)
+  def test_big_quest_level_is_the_battle_level(self):
+    """大物・主の依頼の Lv は、戦いでの能力を作る伸びの表の Lv（物の怪の Lv ＋ level_offset。最大レベルまで。#502）。"""
+    level = lambda world, mid: G.quest_level(world, {"type": "hunt", "monster": mid})  # noqa: E731
+    self.assertEqual((level(WORLD, "yeti"), level(WORLD, "den_lord"), level(WORLD, "wild_dog")), (15, 20, 1))
     world = copy.deepcopy(WORLD)
     world["season"]["combat"]["monsters"]["boss"]["level_offset"] = 5
-    self.assertEqual(G.big_min_level(world, world["monsters"]["den_lord"]), world["season"]["max_level"])
+    self.assertEqual(level(world, "den_lord"), world["season"]["max_level"])
+
+  def test_big_quests_start_at_the_personality_reach(self):
+    """大物（Lv15）・主（Lv20）を受け始める Lv は、通常の討伐と同じく性格の範囲の上限で決まる（#502）。"""
+    town = "nagano"
+    q = G.make_town_quest(WORLD, next(q for q in WORLD["town_quests"][town] if q.get("monster") == "yeti"), town, START)
+    for personality, start in (("careful", 15), ("thrifty", 14), ("adventurous", 13), ("brave", 12)):
+      state = G.new_state(WORLD, "h")
+      state["personality"] = personality
+      for level, ok in ((start - 1, False), (start, True), (20, True)):  # 上の Lv でも受ける（下限は見ない）
+        state["hero"]["level"] = level
+        picked = G.pick_quest(WORLD, [dict(q, status="open", id="q1")], state, random.Random(0))
+        self.assertEqual(picked is not None, ok, (personality, level))
+        self.assertEqual(G.quest_reach(WORLD, state) >= 15, ok, (personality, level))
 
   def test_elites_are_not_on_roads_and_need_their_level(self):
     elites = [mid for mid, m in WORLD["monsters"].items() if m.get("elite")]
@@ -265,17 +278,15 @@ class QuestTest(unittest.TestCase):
     on_roads = {m for i in WORLD["road_info"].values() for m, _ in i["monsters"]}
     self.assertFalse(on_roads & set(elites))  # 道では出会わない
     offset = WORLD["season"]["combat"]["monsters"]["elite"]["level_offset"]
-    for town, quests in WORLD[
-      "town_quests"
-    ].items():  # どの大物の依頼も、能力がそろう Lv（＋ level_offset）から（#502）
+    for town, quests in WORLD["town_quests"].items():  # どの大物の依頼も、Lv は能力がそろう Lv（＋ level_offset。#502）
       for quest in quests:
         if quest.get("monster") not in elites:
           continue
         lv = WORLD["monsters"][quest["monster"]]["level"]
         q = G.make_town_quest(WORLD, quest, town, START)
-        self.assertEqual((q["min_level"], q["level"], q["count"]), (lv + offset, [lv, lv], 1), quest["id"])
-        self.assertFalse(G.suitable(q, lv + offset - 1))
-        self.assertTrue(G.suitable(q, lv + offset))
+        self.assertEqual((q.get("min_level"), q["level"], q["count"]), (None, [lv + offset] * 2, 1), quest["id"])
+        self.assertFalse(G.suitable(q, lv + offset - 1, [None, 0]))
+        self.assertTrue(G.suitable(q, lv + offset, [None, 0]))
         self.assertTrue(G.quest_ok(WORLD, q, steps=False))
     targets = {q.get("monster") for qs in WORLD["town_quests"].values() for q in qs}
     self.assertLessEqual(set(elites), targets)  # どの大物も、町の依頼で狙える
@@ -1135,7 +1146,9 @@ class PartyQuestTest(unittest.TestCase):
     b["place"] = "kofu"
     c["road"] = {"to": "kofu", "left": 1}  # 道の途中のもののふは、どの町にも数えない
     a["quest"] = {"type": "deliver"}  # 別の依頼を受けていても数える
-    self.assertEqual(G.town_levels([a, b, c, d]), {"kofu": [14], "nagano": [2, 13]})
+    self.assertEqual(G.town_levels(self.world, [a, b, c, d]), {"kofu": [14], "nagano": [2, 13]})  # 慎重は Lv のまま
+    b["personality"] = "brave"  # 勇猛は Lv ＋ 3 の討伐まで受ける（#502）
+    self.assertEqual(G.town_levels(self.world, [a, b, c, d]), {"kofu": [17], "nagano": [2, 13]})
 
   def test_elite_quests_need_enough_heroes_in_the_town(self):
     """Lv15 以上が 2 人いても、別の町にいれば大物の依頼は出ない。同じ町にそろえば、その町の高札にだけ出る（#297・#502）。"""
@@ -1164,10 +1177,12 @@ class PartyQuestTest(unittest.TestCase):
         if self.world["monsters"][q["monster"] or "wild_dog"].get("elite")
       ]
 
-    self.assertFalse(elites([15, 14, 3]))  # Lv15（大物 Lv13 ＋ level_offset 2。#502）以上が 1 人だけなら出ない
+    self.assertFalse(
+      elites([15, 14, 3])
+    )  # Lv15（大物 Lv13 ＋ level_offset 2。#502）の討伐を受けるのが 1 人だけなら出ない
     found = elites([15, 20, 3])
     self.assertTrue(found)
-    self.assertTrue(all(q["party"] == 2 and q["min_level"] == 15 for q in found))
+    self.assertTrue(all(q["party"] == 2 and q["level"] == [15, 15] and "min_level" not in q for q in found))
 
   def test_joining_fills_the_party(self):
     guild = G.new_guild()
@@ -1401,7 +1416,7 @@ class PartyQuestTest(unittest.TestCase):
     boss = [e for e in guild["towns"]["kofu"] if e["monster"] == "den_lord"]
     self.assertEqual(len(boss), 1)  # 霊場への山道がつながる甲府に、主の依頼が出る（高札の枠とは別）
     self.assertEqual(
-      (boss[0]["place"], boss[0]["party"], boss[0]["min_level"]), ("fuji", 3, 20)
+      (boss[0]["place"], boss[0]["party"], boss[0]["level"]), ("fuji", 3, [20, 20])
     )  # 主 Lv18 ＋ level_offset 2（#502）
     self.assertEqual(boss[0]["steps"], [["go", 2], ["hunt", 1], ["back", 2]])
     self.assertTrue(G.quest_ok(self.world, boss[0]))
@@ -1418,7 +1433,7 @@ class PartyQuestTest(unittest.TestCase):
     G.refresh_guild(self.world, guild, START + timedelta(days=1), 1)
     boss = [e for e in guild["towns"]["hamamatsu"] if e["monster"] == "akiba_sanjakubo"]
     self.assertEqual(len(boss), 1)
-    self.assertEqual((boss[0]["place"], boss[0]["party"], boss[0]["min_level"]), ("akiba", 3, 20))
+    self.assertEqual((boss[0]["place"], boss[0]["party"], boss[0]["level"]), ("akiba", 3, [20, 20]))
     self.assertTrue(G.quest_ok(self.world, boss[0]))
     self.assertIn("秋葉山の秋葉三尺坊を討つ", G.quest_text(self.world, boss[0]))
     self.assertFalse([e for t in guild["towns"].values() for e in t if e["monster"] == "den_lord"])
@@ -1816,7 +1831,7 @@ class GuildBoardTest(unittest.TestCase):
     for town, quests in WORLD["town_quests"].items():
       for quest in quests:
         if quest["type"] == "hunt":
-          lv = WORLD["monsters"][quest["monster"]]["level"]
+          lv = G.quest_level(WORLD, quest)  # 大物は戦いでの Lv（#502）
           self.assertEqual(G.make_town_quest(WORLD, quest, town, START)["level"], [lv, lv], quest["id"])
     q = next(q for i in range(200) for q in [common_hunt("kofu", 2, i)] if q["level"] == [5, 5])
     self.assertFalse(G.suitable(q, 1))  # Lv5 の物の怪の討伐: Lv1 では受けない、Lv2 から受ける

@@ -631,7 +631,9 @@ def build_guild(world: dict, entries: list[tuple[dict, dict]], today: date, guil
   ):
     # まだ誰も進めていない・その日の高札になっていない: その日の朝の高札を見せる（保存はしない）
     guild = copy.deepcopy(guild) if guild.get("season") == season else game.new_guild()
-    guild["levels"] = game.town_levels(st for _, st in entries)  # 毎日の実行と同じく、町ごとの居場所と Lv で抽選する
+    guild["levels"] = game.town_levels(
+      world, (st for _, st in entries)
+    )  # 毎日の実行と同じく、町ごとの居場所と Lv で抽選する
     game.refresh_guild(world, guild, today, season)
   places = world["places"]
 
@@ -642,7 +644,7 @@ def build_guild(world: dict, entries: list[tuple[dict, dict]], today: date, guil
     for e in sorted(guild.get("towns", {}).get(town, []), key=lambda e: -e["rank"]):
       mark, _, rest = game.quest_text(world, e).partition(" ")
       notes = (
-        ([f"{e['party']} 人で受ける依頼（Lv{e.get('min_level')} から）"] if e.get("party", 1) > 1 else [])
+        ([f"{e['party']} 人で受ける依頼"] if e.get("party", 1) > 1 else [])
         + ([f"「{escape(e['text'])}」"] if e.get("text") else [])
         + (["前のもののふが失敗した依頼"] if e.get("returned") else [])
       )
@@ -1353,7 +1355,7 @@ def personality_table(world: dict, table) -> str:
     "依頼は、どの型も先に主、次に大物の討伐を選び、そのあと型の「先に選ぶ種類」（討伐か配達か）、Lv、★ の順で選ぶ。"
     "同じ条件で並んだら、高札の上のものを選ぶ。選ぶ依頼の Lv は討伐だけで見る"
     "（配達は Lv を見ず、どの型の範囲にも入る。Lv を比べるときは自分と同じ Lv として数える）。"
-    "主・大物の討伐は、範囲の下限を見ない（どの性格も、受けられる Lv（大物・主の説明のとおり）になってから受ける）。"
+    "主・大物の討伐は、範囲の下限を見ない（Lv が上がっても受ける。受け始める Lv は、範囲の上限で決まる）。"
     "Lv の範囲に合う依頼がなければ、範囲より弱い依頼のうち、範囲にいちばん近い Lv の依頼を受ける（範囲より強い依頼は受けない）"
   )
   kinds = [
@@ -1477,7 +1479,7 @@ def build_guide(world: dict) -> str:
   elements, rates = world["elements"], cfg["element_rates"]
   element_rows = [(tag(f"{e['name']}属性"), escape(e.get("ore", "-"))) for e in elements.values()]  # 属性と鉱石
   potion = cfg["potion"]
-  offsets = {k: r["level_offset"] for k, r in cfg["combat"]["monsters"].items()}  # 大物・主を受けられる Lv の差（#502）
+  offsets = {k: r["level_offset"] for k, r in cfg["combat"]["monsters"].items()}  # 大物・主の依頼の Lv の差（#502）
   shifts = "・".join(  # 危ない配達で上がる物の怪の Lv（配達の設定がない世界では、行を出さない）
     f"危なさ {n} は +{d['shift']}"
     for n, d in enumerate((world.get("deliveries") or {}).get("dangers", []))
@@ -1550,15 +1552,15 @@ def build_guide(world: dict) -> str:
     (
       "大物",
       "道では出会わない。町の討伐の依頼で、何人かで狙って戦う（1 人では勝てない）。"
-      f"依頼は、物の怪のレベル ＋ {offsets['elite']} 以上のもののふだけが受けられ（戦いでの能力はこのレベルのもののふと同じくらい。"
-      "それより下ではほとんど勝てない。#502）、"
+      f"依頼の Lv は、物の怪のレベル ＋ {offsets['elite']}（戦いでの能力は、このレベルのもののふと同じくらい）。"
+      "通常の討伐と同じく、性格によって、受け始める Lv が変わる。"
       "その日の朝に、その町に受けられるもののふが人数分いるときだけ高札に出る（道の途中のもののふは数えない）",
     ),
     (
       "主",
       "道では出会わない。霊場の奥にいて、霊場と同じ地方の大物が討たれ続けると目覚め、霊場への山道がつながる町に、"
       "何人かで受ける依頼が出る。"
-      f"依頼は、物の怪のレベル ＋ {offsets['boss']} 以上のもののふだけが受けられる。倒すと、その地方の大物を数え直す",
+      f"依頼の Lv は、物の怪のレベル ＋ {offsets['boss']}（受け始める Lv は性格で変わる）。倒すと、その地方の大物を数え直す",
     ),
     (
       "何人かで受ける依頼",
