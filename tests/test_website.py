@@ -851,6 +851,9 @@ class SiteTest(unittest.TestCase):
     self.assertIn("防は Lv1 で 26、Lv20 で 70", html)
     self.assertIn("攻は Lv1 で 26、Lv20 で 50", html)
     self.assertNotIn('aria-label="属性の三すくみ"', html)  # 輪になっていなければ、三すくみの図は出さない
+    world["season"]["combat"]["monsters"]["elite"]["level_offset"] = 3  # 大物の依頼の Lv の差（#502）
+    self.assertIn("依頼の Lv は、物の怪のレベル ＋ 3（戦いでの能力", website.build_guide(world))
+    self.assertIn("依頼の Lv は、物の怪のレベル ＋ 2（受け始める Lv は性格で変わる）", html)
 
   def test_boss_without_an_area_is_in_the_other_group(self):
     world = copy.deepcopy(WORLD)
