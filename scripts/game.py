@@ -2650,6 +2650,7 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
   - 戦いの規模 G（双方の 7 つの能力の相乗平均の相乗平均）と、会心・回避の物差し P（器用さ・見切りで同じく）。
     物の怪は、性質で変える前の能力（base）で計算する。戦うときの能力は、性質で変えたもの（m）
   - 動く順は「次に動く時刻」の早い順。疲れで、動くたびに間隔がのびる（気力が高いほどのびにくい）
+  - 疲れで、攻撃と防御も下がる（ダメージだけ。会心・回避・続けての攻撃には効かない。#474）
   - 1 回の行動で 1 回攻撃し、相手より速ければ、確率で 2 回。攻撃ごとに、回避 → ダメージ（四捨五入、最低 1）→ 会心
   - スキルと物の怪の性質（#447）
   乱数は 1 人目のもののふのもの（d.rng）を使う。"""
@@ -2673,6 +2674,13 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
   if first:
     mon["t"] = 0.0
   alive = list(sides)
+  clock = 0.0  # 今の時刻（いま動いている者の時刻）
+
+  def tau(x: dict) -> float:  # 疲れにくさ（気力が高いほど大きい）
+    return cf["fatigue_acts"] * (x["s"]["ki"] / G) ** cf["fatigue_pow"]
+
+  def worn(x: dict) -> float:  # 疲れで攻撃・防御に掛ける倍率（始まりは 1。時がたつほど下がる。#474）
+    return (1 + clock * G / tau(x)) ** -cf["fatigue_dmg"]
 
   def extra(spd: float, foe: float) -> float:  # 続けて攻撃する確率
     return min(1.0, cf["extra_k"] * max(0.0, spd / foe - 1) ** cf["extra_pow"])
@@ -2703,7 +2711,7 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
   def hero_hit(c: dict, second: bool = False) -> bool:  # もののふの 1 回の攻撃。物の怪を倒したら True
     nonlocal hp
     d, sk = c["day"], c["day"].skill
-    mult = c["rate"] * c["pierce"] * c["beast_hunt"] * c["trait_blade"]
+    mult = c["rate"] * c["pierce"] * c["beast_hunt"] * c["trait_blade"] * worn(c) / worn(mon)  # 疲れ（#474）
     crit_p = c["crit_p"]
     if d.skill("finisher") and hp <= full * 0.2:  # とどめ
       mult *= d.skill("finisher")
@@ -2754,7 +2762,7 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
     atk = c["matk"]
     if trait == "wounded" and hp <= full * 0.5 and not c["calm_beast"]:  # 手負い: 半分を切ると攻撃が強くなる
       atk *= value
-    mult = 1.0
+    mult = worn(mon) / worn(c)  # 疲れ（#474）
     if sk("element_guard") and monster.get("element"):  # 魔除け
       mult *= sk("element_guard")
     if sk("parry") and c["s"]["spd"] >= m["spd"]:  # 受け太刀
@@ -2851,6 +2859,7 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
 
   while True:
     a = min((x for x in actors if x is mon or not x["down"]), key=lambda x: (x["t"], not (x is mon and first)))
+    clock = a["t"]
     if a is mon:
       c = alive[0] if len(alive) == 1 else rng.choice(alive)
       zanshin = bool(c["zanshin"] and c["after_crit"])  # 残心: 自分の会心のあと、次にこのもののふが攻撃されるとき
@@ -2878,8 +2887,8 @@ def _fight(sides: list[dict], monster: dict, base: dict, m: dict) -> bool:
         if hero_hit(a, second=i == 1):
           return True
       a["single"] = False  # 返し技などの攻撃には効かない
-    tau = cf["fatigue_acts"] * (a["s"]["ki"] / G) ** cf["fatigue_pow"]
-    a["t"] = ((1 + a["t"] * G / tau) * math.exp(1 / tau) - 1) * tau / G
+    k = tau(a)
+    a["t"] = ((1 + a["t"] * G / k) * math.exp(1 / k) - 1) * k / G
 
 
 def deliver_events(state: dict, events: list[str], today: date) -> None:

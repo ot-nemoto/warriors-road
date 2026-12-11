@@ -539,6 +539,9 @@ class ValidateTest(unittest.TestCase):
   def test_combat_is_checked(self):
     # 戦いの計算の係数と、物の怪の仮の能力の作り方（season.json の combat。#446）
     self.assertError(lambda r: r["season"]["combat"]["coef"].pop("damage"), ["combat.coef"])
+    self.assertError(
+      lambda r: r["season"]["combat"]["coef"].pop("fatigue_dmg"), ["combat.coef"]
+    )  # 疲れの攻撃・防御への効き（#474）
     self.assertError(lambda r: r["season"]["combat"]["coef"].update(spread=1.5), ["combat.coef", "1 以下"])
     self.assertError(lambda r: r["season"]["combat"]["coef"].update(hp_per_vit=0.5), ["hp_per_vit"])
     self.assertError(lambda r: r["season"]["combat"]["coef"].update(damage=True), ["combat.coef"])
