@@ -83,6 +83,7 @@ COMBAT_COEF = (  # 戦いの計算の係数（season.json の combat.coef。ど�
   "extra_pow",
   "fatigue_acts",
   "fatigue_pow",
+  "fatigue_dmg",
 )
 MONSTER_KINDS = ("road", "elite", "boss")  # 物の怪の戦いの能力の作り方（道・大物・主。season.json の combat.monsters）
 QUEST_TYPES = ("hunt", "deliver")

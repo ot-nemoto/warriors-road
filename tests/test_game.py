@@ -2322,8 +2322,8 @@ class BattleDepthTest(unittest.TestCase):
 
   def test_traits_grow_on_level_up(self):
     # 伸びの表 × 特性の倍率（四捨五入して見る）。最大 HP は体力 × 10（#438・#446）
-    self.assertEqual(self.grown("strong", 1), (120, 14, 12, 12, 12, 12, 12))  # 攻撃 12 × 1.2 = 14.4
-    self.assertEqual(self.grown("versatile", 1), (124, 12, 12, 12, 12, 12, 12))  # どれも × 1.03（体力 12.36）
+    self.assertEqual(self.grown("strong", 1), (260, 31, 26, 26, 26, 26, 26))  # 攻撃 26 × 1.2 = 31.2
+    self.assertEqual(self.grown("versatile", 1), (268, 27, 27, 27, 27, 27, 27))  # どれも × 1.03（体力 26.78）
     self.assertEqual(self.grown("versatile", 20), (618, 62, 62, 62, 62, 62, 62))
     self.assertEqual(self.grown("sturdy", 20), (720, 60, 60, 60, 60, 60, 60))  # 体力 × 1.2（#481）
     self.assertEqual(self.grown("strong", 20), (600, 72, 60, 60, 60, 60, 60))  # 攻撃 × 1.2
@@ -2333,16 +2333,18 @@ class BattleDepthTest(unittest.TestCase):
     self.assertEqual(self.grown("elusive", 20), (600, 60, 60, 60, 60, 72, 60))  # 見切り × 1.2
     self.assertEqual(self.grown("steadfast", 20), (600, 60, 60, 60, 60, 60, 72))  # 気力 × 1.2
     self.assertEqual(
-      self.grown("versatile", 15), (402, 40, 40, 40, 40, 40, 40)
-    )  # Lv15 の表 39 × 1.03 ＝ 40.17（HP 401.7）
+      self.grown("versatile", 15), (494, 49, 49, 49, 49, 49, 49)
+    )  # Lv15 の表 48 × 1.03 ＝ 49.44（HP 494.4）
 
   def test_level_stats_follow_the_growth_table(self):
     season = WORLD["season"]
     for stat in W.HERO_STATS:
       self.assertEqual([G.level_stats(WORLD, None, lv)[stat] for lv in range(1, 21)], season["growth"][stat])
-    self.assertAlmostEqual(G.level_stats(WORLD, "strong", 2)["atk"], 15.6)  # 13 × 1.2（特性を掛けた値は小数のまま）
-    growth = season["growth"]["atk"]  # 1 Lv ごとに同じ倍率（Lv1 12 → Lv20 60。#462）の値を、四捨五入した整数（#479）
-    self.assertEqual(growth, [W.half_up(12 * 5 ** (i / 19)) for i in range(20)])
+    self.assertAlmostEqual(G.level_stats(WORLD, "strong", 2)["atk"], 33.6)  # 28 × 1.2（特性を掛けた値は小数のまま）
+    growth = season["growth"][
+      "atk"
+    ]  # Lv20 の 60 から、1 Lv ごとに同じ倍率（1.044 倍。#474）の値を、四捨五入した整数（#479）
+    self.assertEqual(growth, [W.half_up(60 / 1.044 ** (19 - i)) for i in range(20)])
     self.assertEqual(G.level_stats(WORLD, None, 99), G.level_stats(WORLD, None, 20))  # 最大レベルまで
 
   def test_level_stops_at_the_max(self):
@@ -3567,7 +3569,7 @@ class NewCombatTest(unittest.TestCase):
     shown, base = G.shown_stats(self.world, state)
     self.assertTrue(all(isinstance(x, int) for x in (*shown.values(), *base.values())))
     self.assertEqual(shown["dex"], W.half_up(self.world["season"]["growth"]["dex"][14] * 1.2))
-    self.assertEqual(shown["def"] - base["def"], 1)  # 39 + 1 = 40（基本は 39）
+    self.assertEqual(shown["def"] - base["def"], 1)  # 48 + 1 = 49（基本は 48）
 
   def test_site_pages_can_be_built(self):
     import view
@@ -3577,7 +3579,7 @@ class NewCombatTest(unittest.TestCase):
     self.assertIn("能力", website.hero_stats(self.world, state))
     line = next(x for x in view.build_text(self.world, state).splitlines() if x.startswith("最大HP "))
     self.assertNotIn(".", line)  # 能力は整数で出す
-    self.assertIn("器用さ 48（基本 47）", line)  # 技巧: 器用さ 39 × 1.2 ＋ 千手の御守〔器用さ +1〕＝ 47.8
+    self.assertIn("器用さ 59（基本 58）", line)  # 技巧: 器用さ 48 × 1.2 ＋ 千手の御守〔器用さ +1〕＝ 58.6（基本 57.6）
     for name in ("体力", "攻撃", "防御", "素早さ", "見切り", "気力"):  # 7 つの能力（#449）
       self.assertIn(f"{name} ", line)
     page = website.hero_stats(self.world, state)
@@ -3651,6 +3653,28 @@ class NewCombatTest(unittest.TestCase):
         self.assertTrue(G.party_battle([G.Day(self.world, state, START, random.Random(seed))], dict(m)))
         left.append(state["hero"]["hp"] / G.stats(self.world, state)["max_hp"])
       self.assertTrue(0.75 <= sum(left) / len(left) <= 0.85, (form, sum(left) / len(left)))
+
+  def test_fatigue_lowers_attack_and_defense(self):
+    # 疲れは、動く間隔のほかに攻撃と防御も下げる（#474）。気力の高い不屈は疲れにくいので、疲れの効きが強いほど、
+    # 長い戦い（体力が多く疲れにくい、粘りの物の怪）での自在との差が大きくなる
+    def left(fatigue, trait):
+      world = copy.deepcopy(WORLD)
+      world["season"]["combat"]["coef"]["fatigue_dmg"] = fatigue
+      self.world = world
+      m = dict(world["monsters"]["wild_bison"], form="tenacious")
+      out = 0.0
+      for seed in range(200):
+        state = self.hero(trait=trait, level=m["level"])
+        G.party_battle([G.Day(world, state, START, random.Random(seed))], dict(m))
+        out += state["hero"]["hp"] / G.stats(world, state)["max_hp"]
+      return out / 200
+
+    try:
+      weak = left(0.01, "steadfast") - left(0.01, "versatile")
+      strong = left(0.6, "steadfast") - left(0.6, "versatile")
+    finally:
+      self.world = WORLD
+    self.assertGreater(strong, weak + 0.05)
 
   def test_party_fights_the_boss(self):
     # 仮の主（酒呑童子。Lv18 → Lv20 の表から）: Lv20 の 3 人なら勝つこともあり、1 人ではまず勝てない
