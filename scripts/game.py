@@ -1239,7 +1239,7 @@ def quest_gap(quest: dict, level: int) -> int:
 def suitable(quest: dict, level: int, levels: list | None = None) -> bool:
   """受けられる依頼か。levels（性格の [下, 上]。もののふの Lv との差。None は下限なし）があれば、依頼の Lv がその範囲のものだけ。
   なければ、依頼のレベルが自分のレベル＋3 を超える、強すぎる依頼だけを避ける（弱すぎる依頼も受ける）。
-  配達は Lv を見ない（いつも範囲に入る）。大物・主の討伐の Lv は戦いでの Lv（quest_level。#502）。min_level（危ない配達）があれば、その Lv から受ける。"""
+  配達は Lv を見ない（いつも範囲に入る）。大物・主の討伐の Lv は戦いでの Lv（quest_level。#502）。討伐に min_level があれば、その Lv から受ける（今の依頼には付かない）。"""
   if quest.get("type") == "deliver":  # 配達は Lv を見ない（どんな範囲でも入る）
     return True
   low, high = levels if levels else (None, 3)
@@ -2156,7 +2156,7 @@ class Day:
       )
       self.log(f"{name}の口入れ屋で依頼を受けた: {quest_text(self.world, quest)}（行動力 {quest['cost']}{party}）")
       self.arrange(town, quest)  # 依頼に合わせて、蔵の装備と入れ替える（#234）
-    else:  # 受けられる依頼がない（どれも性格の範囲より強い・大物の Lv が足りない・ほかのもののふに取られた）ので、旅に出る
+    else:  # 受けられる依頼がない（どれも性格の範囲より強い・ほかのもののふに取られた）ので、旅に出る
       quest = patrol(self.world, self.state, self.rng)
       self.state["taken"].append(f"{self.today.isoformat()}-patrol")  # 旅もその日の 1 回に数える
       self.log(f"{name}の口入れ屋には受けられる依頼がない。{self.world['places'][quest['place']]['name']}へ旅に出る")

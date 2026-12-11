@@ -2530,7 +2530,9 @@ class PersonalityTest(unittest.TestCase):
     self.assertFalse(G.suitable(q, 4, [None, 0]))  # 自分より強い依頼は受けない（慎重）
     self.assertTrue(G.suitable(q, 2, [None, 3]))
     self.assertFalse(G.suitable(q, 8, [-2, 0]))  # 弱すぎる依頼も受けない（勤勉）
-    self.assertFalse(G.suitable({"level": [5, 5], "min_level": 6}, 5, [None, 3]))  # 大物は Lv 以上から
+    self.assertFalse(G.suitable({"level": [5, 5], "min_level": 6}, 5, [None, 3]))  # min_level があれば、その Lv から
+    self.assertFalse(G.suitable({"level": [15, 15]}, 14, [None, 0]))  # 大物（Lv15）: 慎重は Lv15 から（#502）
+    self.assertTrue(G.suitable({"level": [15, 15]}, 12, [None, 3]))  # 勇猛は Lv12 から
 
   def board_pick(self, personality, levels, ranks):
     """討伐だけの高札（Lv と ★ を作り直す）から、Lv5 のもののふが受ける依頼と、高札の並び。"""
@@ -2590,9 +2592,9 @@ class PersonalityTest(unittest.TestCase):
     self.assertEqual([G.quest_big(WORLD, q) for q in big], [2, 2, 1, 0])
 
   def test_elite_ignores_the_lower_level_limit(self):
-    # 勤勉（堅実: Lv −2〜0）は Lv20 で、Lv13 の大物の討伐を、範囲の下限を見ずに受ける（#427）
+    # 勤勉（堅実: Lv −2〜0）は Lv20 で、Lv15 の大物の討伐を、範囲の下限を見ずに受ける（#427・#502）
     elite = next(m for m, x in WORLD["monsters"].items() if x.get("elite") and not x.get("boss"))
-    lv = WORLD["monsters"][elite]["level"]
+    lv = G.battle_level(WORLD, WORLD["monsters"][elite])
     self.assertEqual(G.quest_levels(WORLD, {"type": "hunt", "monster": elite}, [-2, 0]), [None, 0])
     self.assertEqual(G.quest_levels(WORLD, {"type": "hunt", "monster": "tokai_05a"}, [-2, 0]), [-2, 0])
     self.assertIsNone(G.quest_levels(WORLD, {"type": "hunt", "monster": elite}, None))
@@ -2607,13 +2609,11 @@ class PersonalityTest(unittest.TestCase):
     ]
     entries = guild["towns"][town]
     entries[0].update(level=[20, 20], rank=1, min_level=0)
-    entries[1].update(
-      monster=elite, level=[lv, lv], rank=1, min_level=lv, party=G.party_size(WORLD, WORLD["monsters"][elite])
-    )
+    entries[1].update(monster=elite, level=[lv, lv], rank=1, party=G.party_size(WORLD, WORLD["monsters"][elite]))
     G.Day(WORLD, state, START, random.Random(0), guild).take_quest(town)
     self.assertEqual(entries[1].get("members"), [state["id"]])  # 大物の枠に入る
     self.assertEqual(entries[0]["status"], "open")
-    # Lv が物の怪の Lv に足りなければ受けない（min_level は今のまま）
+    # 依頼の Lv（戦いでの Lv）が範囲の上限を超えれば受けない（勤勉は上限 0。#502）
     entries[1].pop("members")
     state.update(quest=None, taken=[])
     state["hero"]["level"] = lv - 1
@@ -2640,7 +2640,7 @@ class PersonalityTest(unittest.TestCase):
     G.Day(WORLD, state, START, random.Random(0), guild).take_quest(town)
     picked = next(e for e in entries if e["status"] == "held")
     self.assertEqual(picked["level"][0], 7)  # 範囲より弱い依頼のうち、いちばん近い Lv7
-    # 大物（min_level）は、範囲より弱い依頼でも Lv が足りなければ受けない
+    # min_level のある依頼は、範囲より弱い依頼でも Lv が足りなければ受けない
     for e in entries:
       e.update(status="open", holder=None)
     entries[1].update(level=[9, 9], min_level=13)
