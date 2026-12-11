@@ -791,6 +791,27 @@ class RoadTest(unittest.TestCase):
         self.assertEqual(q.get("min_level", 0), dv["dangers"][q["danger"]]["min_level"])  # 危なさ 2 は Lv5 から
         self.assertEqual(q["reward"]["exp"], 0)
 
+  def test_dangerous_delivery_needs_its_min_level(self):
+    """危なさ 2 の配達は Lv5 から受ける。危なさ 0・1 は Lv1 でも受ける。配達の Lv の範囲は見ない（#504）。"""
+    t = next(x for x in WORLD["quests"] if x["type"] == "deliver")
+    found = {}
+    for i in range(200):
+      q = G.make_quest(WORLD, t, "edo", START, random.Random(i), 3 if i % 2 else 1)
+      found.setdefault(q["danger"], q)
+    self.assertEqual(set(found), {0, 1, 2})
+    for danger, start in ((0, 1), (1, 1), (2, 5)):
+      q = found[danger]
+      for personality, levels in (("brave", [None, 3]), ("careful", [None, 0]), (None, None)):
+        self.assertEqual(G.suitable(q, start, levels), True, (danger, personality))
+        if start > 1:
+          self.assertFalse(G.suitable(q, start - 1, levels), (danger, personality))
+      state = G.new_state(WORLD, "h")
+      state["personality"] = "careful"
+      for level in range(max(1, start - 1), start + 1):  # 高札の選び方（範囲に合わないときの選び直しを含む）でも同じ
+        state["hero"]["level"] = level
+        picked = G.pick_quest(WORLD, [dict(q, status="open", id="q1")], state, random.Random(0))
+        self.assertEqual(picked is not None, level >= start, (danger, level))
+
   def test_delivery_danger_raises_monster_levels_on_the_way(self):
     t = next(x for x in WORLD["quests"] if x["type"] == "deliver")
     quest = next(

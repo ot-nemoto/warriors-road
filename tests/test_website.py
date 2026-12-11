@@ -929,6 +929,7 @@ class SiteTest(unittest.TestCase):
     html = website.build_guide(world)
     self.assertNotIn("危ない配達", html)
     self.assertIn("危ない配達", website.build_guide(WORLD))
+    self.assertIn("（危なさ 1 は +2・危なさ 2 は +4）。危なさ 2 は Lv5 から受ける", website.build_guide(WORLD))  # #504
 
   def test_guide_page_without_elements(self):
     world = copy.deepcopy(WORLD)
